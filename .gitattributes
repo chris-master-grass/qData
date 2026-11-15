@@ -3,3 +3,11 @@
 
 # 排除 sql 目录下的所有文件
 sql/** -linguist-detectable
+
+# Use LF for cross-platform text files.
+* text=auto eol=lf
+*.sh text eol=lf
+
+# Check out Windows Command Prompt scripts with CRLF.
+*.bat text eol=crlf
+*.cmd text eol=crlf
