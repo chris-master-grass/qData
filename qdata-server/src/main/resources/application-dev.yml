@@ -29,7 +29,7 @@ spring:
     # Database index
     database: 0
     # Password
-    password:
+    password: '${REDIS_PASSWORD:J98%FHF#9h@e88h9fre9}'
     # Connection timeout
     timeout: 10s
     lettuce:
@@ -45,8 +45,8 @@ spring:
   rabbitmq:
     host: 127.0.0.1
     port: 5672
-    username: username
-    password: password
+    username: '${SPRING_RABBITMQ_USERNAME:admin}'
+    password: '${SPRING_RABBITMQ_PASSWORD:Ej^iUNFLp9MQouc1}'
     listener:
       simple:
         acknowledge-mode: manual
@@ -119,7 +119,7 @@ mysql:
   # JDBC driver class name
   driver-class-name: com.mysql.cj.jdbc.Driver
   # Primary database JDBC connection URL
-  url: jdbc:mysql://mysql:3306/qdata?useUnicode=true&characterEncoding=utf8&zeroDateTimeBehavior=convertToNull&useSSL=true&serverTimezone=GMT%2B8
+  url: jdbc:mysql://127.0.0.1:3306/qdata?useUnicode=true&characterEncoding=utf8&zeroDateTimeBehavior=convertToNull&useSSL=true&serverTimezone=GMT%2B8
   # Primary database username
   username: root
   # Primary database password

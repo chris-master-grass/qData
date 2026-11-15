@@ -62,7 +62,8 @@ export default defineConfig(({ mode, command }) => {
     },
     // Vite related configuration
     server: {
-      port: 81,
+      // port: 81,
+      port: 32001,
       host: true,
       open: true,
       proxy: {
