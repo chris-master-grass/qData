@@ -30,6 +30,23 @@ docker --context desktop-linux compose -f docker-compose-mysql.yml --profile dm8
 | `127.0.0.1:1521` | Oracle 水质监测，qData 中数据库名称为 `ORACLE_DEMO`，页面显示的模式名称字段为 SID `xe` |
 | `127.0.0.1:15236` | 达梦的 `ODS`、`DWD`、`DWS`、`ADS` 和 `WATER_TP` |
 
+## 运行数据质量任务
+
+先启动并等待 DolphinScheduler 的 PostgreSQL 导入内置工作流，再启动调度组件和存储异常明细的 MongoDB：
+
+```bash
+docker --context desktop-linux compose -f docker-compose-mysql.yml --profile local \
+  up -d --wait dolphinscheduler-postgresql
+docker --context desktop-linux compose -f docker-compose-mysql.yml --profile local \
+  up -d mongodb dolphinscheduler-api dolphinscheduler-master dolphinscheduler-worker
+```
+
+主服务配置使用 DolphinScheduler「数据质量」项目 `147372832245312`。新任务的回调通过 `host.docker.internal:8083` 访问宿主机上的质量服务。Worker 也将原工作流使用的 `qdata-service-quality` 映射到宿主机。修改主服务的 `application-dev.yml` 后，需要重新运行 IDEA 中的 `QDataApplication` 才会应用配置。
+
+在 qData 的 **数据资产 → 数据质量 → 数据质量任务**，对 `水文监测水位数据（原始库）_ods_hyd_water_level_20250922160649` 点 **执行一次**。任务完成后，在 **质量任务日志** 找到这次执行，打开详情并查看规则的异常明细。该演示任务检查 `ODS.ODS_HYD_WATER_LEVEL` 中水位是否在 100 到 200 之间，初始演示数据有 1000 条不符合规则。
+
+DolphinScheduler 首次加载演示库后会恢复种子库中遗留的流程实例，可能自动生成质量日志。验证页面手动执行时，按点击时间查看新日志。
+
 ## 重启、重建与备份
 
 修改 Compose 后，重新执行对应的 `up -d` 即可让 Compose 应用变更。明确要重建两个演示容器时执行：

@@ -48,6 +48,8 @@ nbdist/
 ######################################################################
 # Others
 *.log
+/logs/
+/qdata-service-quality/logs/
 *.xml.versionsBackup
 *.swp
 

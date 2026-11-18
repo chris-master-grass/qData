@@ -163,11 +163,11 @@ ds:
   # Scheduler API prefix
   base_url: http://127.0.0.1:12345/dolphinscheduler
   # Data quality service component HTTP address
-  quality_url: http://127.0.0.1:8083/quality/qualityTaskExecutor/runExecuteTask
+  quality_url: http://host.docker.internal:8083/quality/qualityTaskExecutor/runExecuteTask
   # Metadata collection task API prefix
   mc_url: http://localhost:8080/mc/taskExecutor/runExecuteTask
   # DolphinScheduler project code for data quality tasks
-  http_quality_projectCode: 134799536571008
+  http_quality_projectCode: 147372832245312
   # DolphinScheduler project code for metadata collection tasks
   http_mc_projectCode: 173091707675808
   # Scheduler token (can be modified as needed)

@@ -89,7 +89,7 @@ export function validationValidDataSql(data) {
 //Execute once
 export function startDppQualityTask(id) {
   return request({
-    url: `/dpp/qualityTask//startDppQualityTask/${id}`,
+    url: `/dpp/qualityTask/startDppQualityTask/${id}`,
     method: 'put',
   })
 }
