@@ -132,9 +132,6 @@
             </el-dropdown-menu>
           </template>
         </el-dropdown>
-        <div class="right-menu-item hover-effect" @click="openDocumentation">
-          <svg-icon iconClass="bzzx" style="font-size: 18px" />
-        </div>
         <!-- ------------------------------- Reporting for work ---------------------------------- -->
         <el-popover
           trigger="hover"
@@ -204,9 +201,8 @@
                 <div class="message-list">
                   <div
                     class="msg-item"
-                    v-for="(msg, index) in noticeList"
-                    :key="index"
-                    v-show="msg.entityType == 1"
+                    v-for="msg in notifications"
+                    :key="msg.noticeId"
                     @click="handleMessage(msg)"
                   >
                     <img
@@ -219,6 +215,12 @@
                       <div class="time">{{ msg.time }}</div>
                     </div>
                   </div>
+                  <el-empty
+                    v-if="!notifications.length"
+                    :image-size="100"
+                    :description="td('common.noMessage')"
+                    class="empty-block"
+                  />
                 </div>
               </el-tab-pane>
               <el-tab-pane :label="t('sys.dashboard.announcement')" name="third">
@@ -226,9 +228,8 @@
                 <div class="message-list">
                   <div
                     class="msg-item"
-                    v-for="(msg, index) in noticeList"
-                    :key="index"
-                    v-show="msg.entityType == 2"
+                    v-for="msg in announcements"
+                    :key="msg.noticeId"
                     @click="handleMessage(msg)"
                   >
                     <img
@@ -241,6 +242,12 @@
                       <div class="time">{{ msg.time }}</div>
                     </div>
                   </div>
+                  <el-empty
+                    v-if="!announcements.length"
+                    :image-size="100"
+                    :description="td('common.noMessage')"
+                    class="empty-block"
+                  />
                 </div>
               </el-tab-pane>
             </el-tabs>
@@ -289,9 +296,6 @@
               >
                 <span>{{ t('sys.dashboard.layoutSettings') }}</span>
               </el-dropdown-item>
-<!--               <el-dropdown-item command="about">-->
-<!--                                <span>{{ t('sys.dashboard.aboutUs') }}</span>-->
-<!--                            </el-dropdown-item>-->
               <el-dropdown-item divided command="logout">
                 <span>{{ t('sys.dashboard.logout') }}</span>
               </el-dropdown-item>
@@ -300,50 +304,6 @@
         </el-dropdown>
       </div>
     </div>
-
-    <el-dialog
-      :title="t('sys.dashboard.aboutUs')"
-      class="about-dialog"
-      v-model="activeOpen"
-      append-to-body
-      align-center
-    >
-      <div class="about-content-wrapper">
-        <img
-          src="@/assets/images/system/login/logo-qdata.png"
-          alt="qData Logo"
-          class="logo"
-        />
-        <div class="about-title">
-          {{ t('sys.dashboard.version') }}:v{{ version }}
-          <!-- <span class="version-badge"></span> -->
-        </div>
-        <div class="copyright">©{{ year }}{{ td('login.info.companyName') }}{{ td('login.info.copyrightOwner') }}</div>
-      </div>
-
-      <template #footer>
-        <div class="about-footer">
-          <div v-if="!needUpdate" class="status-text">
-            {{ t('sys.dashboard.version') }}{{ version }}{{ t('sys.dashboard.isLatestVersion') }}
-          </div>
-          <div v-else class="status-text">
-            {{ t('sys.dashboard.latestVersion') }}:
-            <a
-              href="javascript:void(0)"
-              @click.prevent="openUpdateLog"
-              rel="noopener noreferrer"
-              class="update-link"
-            >
-              v{{ latestVersion }}
-            </a>
-          </div>
-          <div class="head-btns">
-            <el-button type="primary" @click="openUpdateLog">
-              {{ t('sys.dashboard.updateLog') }}</el-button>
-          </div>
-        </div>
-      </template>
-    </el-dialog>
   </div>
 </template>
 
@@ -381,12 +341,10 @@ import usePermissionStore from "@/store/system/permission";
 import { getRoutersDpp } from "@/api/system/menu";
 import { useLocale } from "@/composables/useLocale";
 import useLocaleStore from "@/store/system/locale.js";
-import packageInfo from "../../../package.json";
 
 const { t, locale } = useI18n();
 const { changeLocale } = useLocale();
 const localeStore = useLocaleStore();
-import { getCurrentAppVersion,addVersionTrack } from "@/api/system/update/update.js";
 // import {listProject, getProject} from "@/api/project/projectBase/project";
 // import {listReport, getReport, delReport, addReport, updateReport} from "@/api/project/report/report";
 // Authentication mode
@@ -418,10 +376,6 @@ const activeMsg = ref("first");
 const projectId = ref("");
 const permissionStore = usePermissionStore();
 
-const needUpdate = ref(false);
-const currentVersion = ref("");
-const latestVersion = ref("");
-const { name, version, description, author } = packageInfo;
 // All routing information
 const routers = computed(() => permissionStore.topbarRouters);
 //-----------------------The following job application contents-------------------------
@@ -705,6 +659,8 @@ const isProjectDisabled = (projectId, currentRow) => {
 const msgCount = ref(0);
 const messages = ref([]);
 const noticeList = ref([]);
+const notifications = computed(() => noticeList.value.filter(item => item.noticeType == 1));
+const announcements = computed(() => noticeList.value.filter(item => item.noticeType == 2));
 const sessionValue = ref(null);
 getMessageNum(); // Mainly get news for the first time
 
@@ -723,7 +679,6 @@ const initWebSocket = () => {
     console.log("---------- response.rows-------------", response);
     response.rows.forEach((item) => {
       item.title = item.noticeTitle;
-      item.entityType = item.noticeType;
       item.time =
         item.updateTime != undefined && item.updateTime != null
           ? formatTimestamp(item.updateTime)
@@ -803,16 +758,6 @@ onMounted(() => {
   initWebSocket();
   console.log(userStore);
   listProject();
-  /*getCurrentAppVersion().then((res) => {
-    if (res.data != null) {
-      // Is it the latest version?
-      needUpdate.value = res.data.needUpdate;
-      //Local version number
-      currentVersion.value = res.data.currentVersion;
-      //Latest version number
-      latestVersion.value = res.data.latestVersion;
-    }
-  });*/
 });
 // Page logout
 onBeforeUnmount(() => {
@@ -844,16 +789,6 @@ const handleClick = (tab) => {
   const label = tab.props.label;
   activeMsg.value = tab.props.name;
 };
-// Help documentation
-function openDocumentation() {
-  const lang = localeStore.getCurrentLocale.lang || locale.value;
-  const localePathMap = {
-    "en-US": "/en",
-    "ja-JP": "/ja",
-  };
-  const localePath = localePathMap[lang] || "";
-  window.open(`https://community.qdata.tech${localePath}/docs/overview/introduction.html`, "_blank");
-}
 function toggleSideBar() {
   appStore.toggleSideBar();
 }
@@ -865,24 +800,6 @@ async function handleLanguageChange(lang) {
   window.location.reload();
 }
 
-const activeOpen = ref(false);
-
-function handleAboutUs() {
-  activeOpen.value = true;
-}
-
-function openUpdateLog() {
-  addVersionTrack({
-    name,
-    currVersion: version,
-    description,
-    author,
-  }).catch((error) => {
-    console.error("Add version track failed:", error);
-  });
-  window.open("https://gitee.com/qiantongtech/qData/releases", "_blank");
-}
-
 function handleCommand(command) {
   switch (command) {
     case "setLayout":
@@ -890,11 +807,6 @@ function handleCommand(command) {
       break;
     case "logout":
       logout();
-      break;
-    case "about":
-      // Jump to about us page
-      // window.open('https://qiantong.tech/', '_blank');
-      handleAboutUs();
       break;
     default:
       break;
@@ -1235,166 +1147,6 @@ function clearNotification() {
     &:last-child {
       border-left: 1px solid #e6e6e6;
     }
-  }
-}
-
-#custom-header {
-  background-color: rgb(248, 248, 248);
-}
-
-.el-dialog__header.show-close {
-  text-align: left !important;
-  padding: 9px 620px 9px 20px !important;
-  background: rgb(248, 248, 248) !important;
-}
-
-.el-dialog__body {
-  height: 500px;
-}
-
-/* Make sure the style is effective and increase the priority of the selector */
-.rounded-button,
-.rounded-button .el-button {
-  border-radius: 2px !important;
-}
-
-.about-content-wrapper {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  //padding: 27px 0;
-  //gap: 16px;
-
-  .logo {
-    height: 34px;
-    width: 146px;
-    margin-top: 27px;
-  }
-
-  .about-title {
-    margin-top: 20px;
-    font-family: PingFang SC;
-    font-weight: 600;
-    font-size: 22px;
-    color: #333333;
-
-    .version-badge {
-      background-color: #409eff;
-      color: white;
-      padding: 2px 8px;
-      border-radius: 4px;
-      margin-left: 6px;
-    }
-  }
-
-  .copyright {
-    margin-top: 27px;
-    font-family: PingFang SC;
-    font-weight: 500;
-    font-size: 16px;
-    color: #6e7a97;
-  }
-}
-
-.about-footer {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-top: 35px;
-  border-top: 1px solid var(--el-border-color-light); // Using Element Plus theme variables
-
-  .status-text {
-    font-family: PingFang SC;
-    font-weight: 600;
-    font-size: 18px;
-    color: #333333;
-  }
-  .update-link {
-    color: #126bed; // Element Plus primary color, you can also use var(--el-color-primary)
-    text-decoration: underline;
-    cursor: pointer;
-    font-size: 18px;
-    transition: color 0.2s;
-
-    &:hover {
-      color: #66b1ff; // Color brightens on mouseover
-    }
-
-    &:active {
-      color: #3a8ee6; // The color becomes darker when clicked
-    }
-  }
-  .head-btns {
-    img {
-      margin-right: 6px;
-    }
-    .currImg {
-      display: inline-block;
-    }
-
-    .act {
-      display: none;
-    }
-
-    .el-button {
-      height: 34px;
-      width: 114px;
-      border-radius: 4px !important;
-      font-size: 18px;
-      font-family: PingFang SC;
-      font-weight: 600;
-      color: #ffffff;
-
-      &:hover {
-        .act {
-          display: inline-block;
-        }
-
-        .currImg {
-          display: none;
-        }
-      }
-    }
-  }
-}
-.markdown-content {
-  padding: 0 15px 15px 15px;
-}
-</style>
-
-<style lang="scss">
-.about-dialog:not(.is-fullscreen) {
-  margin: auto !important;
-  width: 600px;
-  height: 300px;
-  padding: 0;
-  .el-dialog__header {
-    height: 47px !important;
-    background: #f8f8f8 !important;
-    line-height: 47px;
-    padding-left: 27px;
-    color: #333333;
-    padding-bottom: 0px;
-    font-family: PingFang SC;
-    .el-dialog__close {
-      font-size: 18px;
-      color: #6a6a6a;
-      font-weight: bold;
-    }
-
-    .el-dialog__title {
-      font-size: 18px;
-      font-weight: 600;
-      color: #333333;
-    }
-  }
-  .el-dialog__footer {
-    padding-top: 0px;
-  }
-  .about-footer {
-    padding: 11px 32px;
   }
 }
 </style>

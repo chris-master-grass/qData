@@ -1,40 +1,5 @@
 // Universal translation (buttons, messages, forms, display tags)
 export default {
-  license: {
-    title: '开源协议',
-    text: {
-      intro: [
-        'qData 依据 Apache License 2.0 提供，并受以下针对 qData 的特定附加条件约束：',
-        '在本协议中，“qData” 是指整个软件项目，包括但不限于其前端、后端、API 及相关文档的全部或部分内容。',
-        '在本协议中，“制作方” 是指江苏千桐科技有限公司。'
-      ],
-      terms: [
-        {
-          title: '您可以将 qData 用于商业目的，但不得移除、隐藏或修改 qData 中显示的 qData 标识、版权声明、许可声明或归属信息。',
-          desc: [
-            '如果您希望移除、隐藏、遮蔽、替换或修改上述标识、版权声明、许可声明或归属信息，包括但不限于白标使用、OEM 分发、品牌重塑或将 qData 作为其他产品展示，您必须向制作方另行申请商业许可。'
-          ]
-        },
-        {
-          title: '作为贡献者，您应当同意：',
-          desc: [
-            'a. 制作方可根据需要调整开源协议，使其更为严格或宽松。',
-            'b. 您贡献的代码可能被用于商业目的，包括但不限于其云服务业务运营。'
-          ]
-        }
-      ],
-      notice: {
-        before: '除上述特定条件外，其他所有权利和限制均遵循 Apache License 2.0 协议。有关 Apache License 2.0 的详细信息，请访问 ',
-        link: 'http://www.apache.org/licenses/LICENSE-2.0',
-        linkText: 'http://www.apache.org/licenses/LICENSE-2.0',
-        after: '。'
-      },
-      footer: [
-        '本产品的交互设计受外观专利保护。',
-        '© 2025 江苏千桐科技有限公司'
-      ]
-    }
-  },
   button: {
     add: '新增',
     cancel: '取消',
@@ -67,9 +32,7 @@ export default {
     update: '修改',
     upload: '上传',
     neverShow: '不再展示',
-    view: '查看',
-    aware:'我已知晓',
-    commercialAuthorization:'商用授权'
+    view: '查看'
   },
   error: {
     code401: '认证失败，无法访问系统资源',
@@ -152,7 +115,7 @@ export default {
     selectRecord: '请选择要删除的数据'
   },
   html: {
-    appTitle: 'qData开源数据中台'
+    appTitle: 'qData数据中台'
   },
   // show
   display: {

@@ -1,5 +1,12 @@
 // Login page translation (form, greeting, bottom information)
 export default {
+  scene: {
+    tagline: '不止于代码，共创数据治理新范式',
+    governance: '数据治理',
+    governanceDesc: '标准统一，质量为先',
+    value: '价值驱动',
+    valueDesc: '数据赋能，决策智能'
+  },
   // form
   title: '账号登录',
   username: '用户名',
@@ -44,12 +51,6 @@ export default {
   // Bottom information
   info: {
     welcome: '欢迎使用本系统',
-    message: '开箱即用的数据中台',
-    phoneContact: '联系电话：',
-    emailContact: '电子邮箱：',
-    chromeHint: '为保证最佳浏览效果，请使用',
-    chromeHint2: '浏览器，点击下载安装',
-    copyrightOwner: '版权所有',
-    companyName: '江苏千桐科技有限公司'
+    message: '开箱即用的数据中台'
   }
 }

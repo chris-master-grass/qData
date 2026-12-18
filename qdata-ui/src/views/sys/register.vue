@@ -86,10 +86,6 @@
         </div>
       </el-form-item>
     </el-form>
-    <!--  bottom  -->
-    <div class="el-register-footer">
-      <span>Copyright © 2018-2024 qdata.vip All Rights Reserved.</span>
-    </div>
   </div>
 </template>
 
@@ -220,18 +216,6 @@ getCode();
     cursor: pointer;
     vertical-align: middle;
   }
-}
-.el-register-footer {
-  height: 40px;
-  line-height: 40px;
-  position: fixed;
-  bottom: 0;
-  width: 100%;
-  text-align: center;
-  color: #fff;
-  font-family: Arial;
-  font-size: 12px;
-  letter-spacing: 1px;
 }
 .register-code-img {
   height: 40px;

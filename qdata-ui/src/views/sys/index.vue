@@ -107,6 +107,7 @@
             </el-link>
           </div>
           <div class="border-item-body">
+            <el-empty v-if="module6 && !module6.length" :image-size="60" :description="td('common.noMessage')" />
             <div class="module-item" v-for="(item, index) in module6" :key="index" @click="goxinwen(item)">
               <dict-tag :options="sys_notice_type" :value="item.noticeType" />
               <div class="value" :title="item.noticeTitle">
@@ -170,62 +171,6 @@
         </div>
       </el-col>
     </el-row>
-
-    <!-- License agreement pop-up window -->
-    <el-dialog
-      v-model="licenseDialogVisible"
-      :title="td('common.license.title')"
-      :close-on-click-modal="false"
-      :show-close="false"
-      @close="handleLicenseClose"
-    >
-      <div class="license-content">
-        <p v-for="item in tm('common.license.text.intro')" :key="item" class="license-paragraph">
-          {{ item }}
-        </p>
-
-        <div
-          v-for="(item, index) in tm('common.license.text.terms')"
-          :key="item.title"
-          class="license-term"
-        >
-          <div class="license-term-title">
-            <span class="license-term-index">{{ index + 1 }}</span>
-            <span>{{ item.title }}</span>
-          </div>
-          <p v-for="desc in item.desc" :key="desc" class="license-term-desc">
-            {{ desc }}
-          </p>
-        </div>
-
-        <div class="license-notice">
-          <span>{{ tm('common.license.text.notice').before }}</span>
-          <a
-            :href="tm('common.license.text.notice').link"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            {{ tm('common.license.text.notice').linkText }}
-          </a>
-          <span>{{ tm('common.license.text.notice').after }}</span>
-        </div>
-
-        <p v-for="item in tm('common.license.text.footer')" :key="item" class="license-footer-text">
-          {{ item }}
-        </p>
-      </div>
-      <template #footer>
-        <el-button @click="toPolicy">{{ td('common.button.commercialAuthorization') }}</el-button>
-        <el-button
-          type="primary"
-          class="license-aware-btn"
-          :disabled="licenseCountdown > 0"
-          @click="handleLicenseClose"
-        >
-          {{ licenseCountdown > 0 ? `${td('common.button.aware')} (${licenseCountdown}s)` : td('common.button.aware') }}
-        </el-button>
-      </template>
-    </el-dialog>
   </div>
 </template>
 
@@ -241,7 +186,7 @@ import Weather from '@/components/Weather/index.vue';
 
 import { useTimeGreeting } from '@/composables/useTimeGreeting'
 const { greeting, message } = useTimeGreeting()
-const { td, locale, tm } = useDefaultLang();
+const { td, locale } = useDefaultLang();
 
 // Monitor language changes and re-render charts
 watch(locale, () => {
@@ -305,62 +250,6 @@ const getAssetsFile = (url) => {
 };
 
 const carousel = ref(null);
-
-// License pop-up window logic
-const LICENSE_CACHE_KEY = 'qdata_license_acknowledged';
-const LICENSE_COUNTDOWN_SECONDS = 10;
-const licenseDialogVisible = ref(false);
-const licenseCountdown = ref(0);
-let licenseCountdownTimer = null;
-
-function clearLicenseCountdown() {
-  if (licenseCountdownTimer) {
-    clearInterval(licenseCountdownTimer);
-    licenseCountdownTimer = null;
-  }
-}
-
-function startLicenseCountdown() {
-  clearLicenseCountdown();
-  licenseCountdown.value = LICENSE_COUNTDOWN_SECONDS;
-  licenseCountdownTimer = setInterval(() => {
-    if (licenseCountdown.value <= 1) {
-      clearLicenseCountdown();
-      licenseCountdown.value = 0;
-      return;
-    }
-
-    licenseCountdown.value -= 1;
-  }, 1000);
-}
-
-/**
- * Check whether the user has agreed to the License agreement
- */
-function checkLicense() {
-  const acknowledged = localStorage.getItem(LICENSE_CACHE_KEY);
-  if (!acknowledged) {
-    licenseDialogVisible.value = true;
-    startLicenseCountdown();
-  }
-}
-
-/**
- * Handle License pop-up window closing event
- * Record that the user has agreed to the License agreement
- */
-function handleLicenseClose() {
-  clearLicenseCountdown();
-  localStorage.setItem(LICENSE_CACHE_KEY, 'true');
-  licenseDialogVisible.value = false;
-}
-
-/**
- * Jump to License agreement page
- */
-function toPolicy() {
-  window.open("https://community.qdata.tech/business/policy.html");
-}
 
 const prevSlide = () => {
   carousel.value.prev();
@@ -853,9 +742,7 @@ function initModule5() {
   chartIntances.push(intance);
 }
 
-const module6 = ref([
-
-]);
+const module6 = ref(null);
 
 function initModule6() {
   let query = {
@@ -1020,7 +907,6 @@ window.addEventListener("resize", chartIntancesResize);
 
 onBeforeUnmount(() => {
   window.removeEventListener("resize", chartIntancesResize);
-  clearLicenseCountdown();
 });
 
 // Get the current instance
@@ -1040,7 +926,6 @@ onMounted(() => {
   initModule6();
   initModule8();
   getxljtcont();
-  checkLicense();
   instance.appContext.config.globalProperties.$bus.on(
     "getsidebarStatus",
     () => {
@@ -1316,10 +1201,6 @@ onMounted(() => {
     .el-carousel__arrow--right {
       display: none;
     }
-  }
-
-  :deep(.el-dialog__body) {
-    padding: 20px !important;
   }
 }
 
@@ -1957,124 +1838,6 @@ onMounted(() => {
     font-size: 14px;
     color: #135afb;
   }
-}
-
-.license-content {
-  padding: 8px 24px 0;
-  color: rgba(0, 0, 0, 0.82);
-  font-family: PingFang SC, Microsoft YaHei, Helvetica Neue, Arial, sans-serif;
-  font-size: 14px;
-  line-height: 1.8;
-
-  .license-paragraph,
-  .license-term-desc,
-  .license-footer-text {
-    margin: 0;
-    white-space: pre-wrap;
-    word-break: break-word;
-  }
-
-  .license-paragraph {
-    margin-bottom: 18px;
-  }
-
-  .license-paragraph:first-child {
-    margin-bottom: 20px;
-    color: rgba(0, 0, 0, 0.9);
-    font-size: 16px;
-    font-weight: 600;
-    line-height: 1.6;
-  }
-
-  .license-term {
-    padding: 18px 18px 17px 16px;
-    background: linear-gradient(180deg, #ffffff 0%, #fbfdff 100%);
-    border: 1px solid #d8e0ed;
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95);
-  }
-
-  .license-term + .license-term {
-    margin-top: 8px;
-  }
-
-  .license-term-title {
-    display: flex;
-    align-items: flex-start;
-    gap: 10px;
-    color: rgba(0, 0, 0, 0.9);
-    font-weight: 600;
-    line-height: 1.7;
-  }
-
-  .license-term-index {
-    flex: 0 0 20px;
-    width: 20px;
-    height: 20px;
-    margin-top: 2px;
-    border-radius: 50%;
-    background: #1767ff;
-    color: #ffffff;
-    font-size: 12px;
-    font-weight: 600;
-    line-height: 20px;
-    text-align: center;
-  }
-
-  .license-term-desc {
-    margin-top: 14px;
-    padding-left: 30px;
-    color: rgba(0, 0, 0, 0.78);
-  }
-
-  .license-term-desc + .license-term-desc {
-    margin-top: 2px;
-  }
-
-  .license-notice {
-    position: relative;
-    margin-top: 8px;
-    padding: 12px 16px 12px 44px;
-    color: rgba(0, 0, 0, 0.78);
-    background: #fbfdff;
-    border: 1px solid #cddcff;
-    line-height: 1.8;
-    word-break: break-word;
-
-    a {
-      color: #1767ff;
-      text-decoration: none;
-    }
-  }
-
-  .license-notice::before {
-    content: "i";
-    position: absolute;
-    width: 18px;
-    height: 18px;
-    margin-left: -30px;
-    margin-top: 3px;
-    border: 1px solid #1767ff;
-    border-radius: 50%;
-    color: #1767ff;
-    font-size: 13px;
-    font-weight: 600;
-    line-height: 17px;
-    text-align: center;
-  }
-
-  .license-footer-text {
-    margin-top: 18px;
-    color: rgba(0, 0, 0, 0.82);
-    font-weight: 600;
-  }
-
-  .license-footer-text:last-child {
-    margin-bottom: 12px;
-  }
-}
-
-.license-aware-btn {
-  min-width: 120px;
 }
 </style>
 <style lang="scss" scoped>

@@ -1,5 +1,12 @@
 // ログインページ翻訳（フォーム、挨拶、フッター情報）
 export default {
+  scene: {
+    tagline: 'コードに縛られず、共にデータガバナンスの新しいスタンダードを創造する',
+    governance: 'データガバナンス',
+    governanceDesc: '標準統一、品質を優先',
+    value: '価値を最大化',
+    valueDesc: 'データに力を与え、意思決定をインテリジェントに'
+  },
   // フォーム
   title: 'アカウントログイン',
   username: 'ユーザー名',
@@ -44,12 +51,6 @@ export default {
   // フッター情報
   info: {
     welcome: '本システムへようこそ',
-    message: 'すぐに使えるデータミドルプラットフォーム',
-    phoneContact: '連絡先電話：',
-    emailContact: '連絡先メール：',
-    chromeHint: '最適な閲覧体験のため、',
-    chromeHint2: 'ブラウザをご利用ください。クリックしてダウンロード',
-    copyrightOwner: '著作権所有',
-    companyName: '江蘇千桐科技有限公司'
+    message: 'すぐに使えるデータミドルプラットフォーム'
   }
 }

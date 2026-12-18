@@ -1,5 +1,12 @@
 // Login page translation (forms, greetings, footer info)
 export default {
+  scene: {
+    tagline: 'Beyond Code, Co-creating a New Paradigm of Data Governance',
+    governance: 'Data Governance',
+    governanceDesc: 'Unified standards, quality first',
+    value: 'Value-Driven',
+    valueDesc: 'Data empowerment, intelligent decision-making'
+  },
   // Form
   title: 'Account Login',
   username: 'Username',
@@ -44,12 +51,6 @@ export default {
   // Footer info
   info: {
     welcome: 'Welcome to the system',
-    message: 'Out-of-the-box Data Middle Platform',
-    phoneContact: 'Contact Phone: ',
-    emailContact: 'Contact Email: ',
-    chromeHint: 'For the best browsing experience, please use',
-    chromeHint2: 'browser, click to download',
-    copyrightOwner: 'All Rights Reserved',
-    companyName: 'Jiangsu Qiantong Technology Co., Ltd.'
+    message: 'Out-of-the-box Data Middle Platform'
   }
 }

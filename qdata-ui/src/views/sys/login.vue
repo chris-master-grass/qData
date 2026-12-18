@@ -148,6 +148,19 @@
                                         }"
                           />
                         </svg>
+                        <div class="scene-heading">
+                          <h1>{{ td('common.html.appTitle') }}</h1>
+                          <p>{{ td('login.scene.tagline') }}</p>
+                        </div>
+                        <div class="scene-features">
+                          <div v-for="feature in features" :key="feature.key" class="scene-feature">
+                            <span class="feature-icon"><img :src="feature.icon" alt="" /></span>
+                            <div>
+                              <strong>{{ td(`login.scene.${feature.key}`) }}</strong>
+                              <p>{{ td(`login.scene.${feature.key}Desc`) }}</p>
+                            </div>
+                          </div>
+                        </div>
                       </div>
                       <div v-else class="swiper-slide" :style="getBackgroundStyle(item)"></div>
                         </el-carousel-item>
@@ -178,7 +191,7 @@
                 </div>
               </div>
             </div>
-          <div>
+            <div class="login-body">
                 <div class="greeting">
                     <div class="entry_period">{{ td('login.greeting.greetingHello') }}，{{ greeting }}！</div>
                     <div class="entry_greeting">{{ td('login.greeting.greetingMessage') }}</div>
@@ -227,95 +240,6 @@
                             <el-text type="primary" @click="dialogVisible = true">{{ td('login.forgetPassword') }}</el-text>
                         </div>
                     </el-form>
-                </div>
-            </div>
-            <div>
-                <div class="description">
-                    <div class="contact" style="float: left">
-                        <img src="@/assets/images/system/login/form-phone.png" />
-                        <div>
-                            <p>{{ td('login.info.phoneContact') }}</p>
-                            <p>
-                                {{
-                                    contentDetail && contentDetail.contactNumber
-                                        ? contentDetail.contactNumber
-                                        : '400-660-8208'
-                                }}
-                            </p>
-                        </div>
-                    </div>
-                    <div class="contact" style="margin-left: 24px">
-                        <img src="@/assets/images/system/login/form-email.png" />
-                        <div>
-                            <p>{{ td('login.info.emailContact') }}</p>
-                            <p>
-                                {{
-                                    contentDetail && contentDetail.email
-                                        ? contentDetail.email
-                                        : 'sales@qiantong.tech'
-                                }}
-                            </p>
-                        </div>
-                    </div>
-                </div>
-                <div class="chrome-wrap">
-                    <img src="@/assets/images/system/login/img-goge-icon.png" style="height: 20px" />
-                    <span style="color: #888; font-size: 12px; line-height: 0; margin-left: 10px">{{ td('login.info.chromeHint') }}</span>
-                    <span style="color: #ee2223; font-size: 12px; line-height: 0">Chrome</span>
-                    <span style="color: #888; font-size: 12px; line-height: 0">{{ td('login.info.chromeHint2') }}</span>
-                    <a href="https://www.google.cn/chrome/" target="_blank">
-                        <div style="
-                                margin-left: 15px;
-                                display: flex;
-                                flex-direction: column;
-                                align-items: center;
-                            ">
-                            <img id="window_img" src="@/assets/images/system/login/icon-window.svg"
-                                style="height: 25px" />
-                            <span style="
-                                    color: #888;
-                                    font-size: 12px;
-                                    line-height: 0;
-                                    margin-top: 7px;
-                                ">Window</span>
-                        </div>
-                    </a>
-                    <a href="https://www.google.cn/chrome/" target="_blank">
-                        <div style="
-                                margin-left: 15px;
-                                display: flex;
-                                flex-direction: column;
-                                align-items: center;
-                            ">
-                            <img id="mac_img" src="@/assets/images/system/login/icon-mac.svg" style="height: 25px" />
-                            <span style="
-                                    color: #888;
-                                    font-size: 12px;
-                                    line-height: 0;
-                                    margin-top: 7px;
-                                ">Mac</span>
-                        </div>
-                    </a>
-                </div>
-                <div class="bottom-info">
-                    <div class="copy-right" style="cursor: pointer;">
-                        <a href="https://qiantong.tech/" target="_blank">
-                            Copyright© {{ new Date().getFullYear() }}
-                            <span style="color: #2666fb">{{ td('login.info.companyName') }}</span>
-                            {{ td('login.info.copyrightOwner') }}
-                        </a>
-                    </div>
-
-                    <div class="record" @click="goKtPage()">
-                        <img src="https://www.asktempo.com/statics/images/an.png" alt="" />
-                        <!--            Su ICP No. 2022008519-1-->
-                        &nbsp;&nbsp;
-                        {{
-                            contentDetail && contentDetail.recordNumber
-                                ? contentDetail.recordNumber
-                                : '苏ICP备2022008519号-3'
-                        }}
-                    </div>
                 </div>
             </div>
         </div>
@@ -369,7 +293,7 @@ import { encrypt, decrypt } from '@/utils/jsencrypt';
 import useUserStore from '@/store/system/user.js';
 import useLocaleStore from '@/store/system/locale.js';
 import { useLocale } from '@/composables/useLocale';
-import { useLocaleImage } from '@/composables/useLocaleImage';
+import sceneBackground from '@/assets/images/system/login/qdata-scene/background.png';
 import { useTimeGreeting } from '@/composables/useTimeGreeting';
 import { getContent } from '@/api/system/system/content';
 import defaultLogo from '@/assets/images/system/login/logo-qdata.png';
@@ -383,13 +307,11 @@ import bottomChip from '@/assets/images/system/login/qdata-scene/chip-bottom.png
 import leftNode from '@/assets/images/system/login/qdata-scene/network-node-left.png';
 import lowerLeftNode from '@/assets/images/system/login/qdata-scene/network-node-lower-left.png';
 import rightNode from '@/assets/images/system/login/qdata-scene/network-node-right.png';
-import opennessIcon from '@/assets/images/system/login/qdata-scene/openness-shield-no-border.png';
 import governanceIcon from '@/assets/images/system/login/qdata-scene/governance-network-no-border.png';
 import valueIcon from '@/assets/images/system/login/qdata-scene/value-bars-no-border.png';
 
 const { td } = useDefaultLang();
 const { changeLocale } = useLocale();
-const { getImage } = useLocaleImage();
 const { greeting } = useTimeGreeting();
 const userStore = useUserStore();
 const localeStore = useLocaleStore();
@@ -431,16 +353,15 @@ const sceneItems = [
     { name: 'left-node', src: leftNode, x: 180, y: 600, width: 94, height: 113, motion: 'static', duration: '0s', delay: '0s' },
     { name: 'lower-left-node', src: lowerLeftNode, x: 285, y: 620, width: 91, height: 131, motion: 'static', duration: '0s', delay: '0s' },
     { name: 'right-node', src: rightNode, x: 800, y: 684, width: 131, height: 148, motion: 'static', duration: '0s', delay: '0s' },
-    { name: 'openness', src: opennessIcon, x: 138, y: 992, width: 90, height: 93, motion: 'vertical-a', duration: '9.8s', delay: '-3.3s' },
-    { name: 'governance', src: governanceIcon, x: 505, y: 989, width: 90, height: 100, motion: 'vertical-b', duration: '11.4s', delay: '-6.1s' },
-    { name: 'value', src: valueIcon, x: 852, y: 984, width: 120, height: 100, motion: 'vertical-c', duration: '6.3s', delay: '-10.2s' }
 ];
 
-const defaltImglist = ref([
-    { id: 1, image: getImage('login/banner-zt.png'), animated: true },
-]);
-// Render the bundled scene immediately. Remote carousel configuration is loaded in the background.
-const loginimglist = ref(defaltImglist.value);
+const features = [
+    { key: 'governance', icon: governanceIcon },
+    { key: 'value', icon: valueIcon }
+];
+
+// Remote carousel settings can replace the bundled scene once loaded.
+const loginimglist = ref([{ id: 1, image: sceneBackground, animated: true }]);
 
 const getBackgroundStyle = (item) => {
     return {
@@ -455,7 +376,6 @@ const loginRules = computed(() => ({
 }));
 
 const logo = ref(defaultLogo);
-const contentDetail = ref(null);
 
 const preloadImage = (src) => new Promise((resolve, reject) => {
     const image = new Image();
@@ -472,7 +392,6 @@ const fetchContent = async () => {
         const res = await getContent(1);
         if (res.code == 200) {
             const data = res.data;
-            contentDetail.value = data;
             const sysLogo = data.loginLogo;
             if (sysLogo) {
                 preloadImage(sysLogo)
@@ -574,11 +493,6 @@ function handleFPCodeClick() {
             codeFlag.value = false;
         }
     }, 1000);
-}
-//Click on the registration number to adjust the Ministry of Industry and Information Technology
-function goKtPage() {
-    // Open link in new window
-    window.open('https://beian.miit.gov.cn/#/Integrated/index', '_blank'); // Open link in new window
 }
 </script>
 
@@ -685,7 +599,7 @@ function goKtPage() {
 .login-two {
     height: 100%;
     width: 100%;
-    min-width: 1300px;
+    min-width: 1200px;
     overflow: auto;
     display: flex;
 
@@ -769,38 +683,8 @@ function goKtPage() {
 
     .left-content {
         width: 55%;
-        min-height: 750px;
-
-        .contents {
-            position: absolute;
-            margin: 6% 0px 0px 13%;
-            letter-spacing: 0em;
-            font-family: 'sharp';
-
-            .title {
-                font-size: 53px;
-                margin-bottom: -5px;
-                color: #000000;
-            }
-
-            .enTitle {
-                font-size: 19px;
-                margin-bottom: 70px;
-                color: #000000;
-            }
-
-            .digest {
-                font-size: 28px;
-                color: #000000;
-            }
-
-            .content {
-                width: 78%;
-                font-size: 18px;
-                line-height: 40px;
-                color: #000000;
-            }
-        }
+        max-width: max(850px, 130vh);
+        min-height: 660px;
 
         .leftSwiper {
             width: 100%;
@@ -822,6 +706,85 @@ function goKtPage() {
                 position: relative;
                 overflow: hidden;
                 background: #eaf3ff;
+                container-type: size;
+            }
+
+            .scene-heading {
+                position: absolute;
+                top: 9%;
+                left: 12%;
+                right: 6%;
+                color: #11266a;
+                font-family: Arial, "Microsoft YaHei", sans-serif;
+
+                h1 {
+                    margin: 0;
+                    font-size: clamp(26px, 4.35cqmin, 54px);
+                    line-height: 1.2;
+                    font-weight: 700;
+                }
+
+                p {
+                    margin: 1.1cqh 0 0;
+                    font-size: clamp(14px, 2.2cqmin, 28px);
+                    font-weight: 600;
+                }
+            }
+
+            .scene-features {
+                position: absolute;
+                inset: auto 0 0;
+                // Follow the curved band as the SVG crops vertically on wide screens.
+                height: min(20%, calc(50% - 27.5cqw));
+                display: flex;
+                justify-content: center;
+                align-items: center;
+                gap: 11cqw;
+                padding-bottom: clamp(0px, 35cqh - 29cqw, 4cqh);
+                color: white;
+            }
+
+            .scene-feature {
+                display: flex;
+                align-items: center;
+                gap: 1.6cqw;
+                max-width: 39%;
+
+                strong {
+                    font-size: clamp(15px, 2.25cqmin, 28px);
+                    font-weight: 600;
+                }
+
+                p {
+                    font-size: clamp(12px, 1.8cqmin, 22px);
+                    line-height: 1.5;
+                    margin: 0.7cqh 0 0;
+                    text-wrap: balance;
+                }
+            }
+
+            .feature-icon {
+                --icon-size: clamp(42px, 6.8cqmin, 84px);
+                width: var(--icon-size);
+                height: var(--icon-size);
+                flex: none;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                border: 1.5px solid rgba(255, 255, 255, 0.62);
+                border-radius: 50%;
+
+                img {
+                    flex: none;
+                    width: 115%;
+                    animation: qdata-float-vertical-b 11.4s ease-in-out infinite alternate;
+                }
+            }
+
+            .scene-feature:last-child img {
+                width: 145%;
+                animation-name: qdata-float-vertical-c;
+                animation-duration: 6.3s;
             }
 
             .qdata-scene__canvas {
@@ -883,9 +846,6 @@ function goKtPage() {
             .qdata-scene__item--d { animation-name: qdata-float-d; }
             .qdata-scene__item--e { animation-name: qdata-float-e; }
             .qdata-scene__item--f { animation-name: qdata-float-f; }
-            .qdata-scene__item--vertical-a { animation-name: qdata-float-vertical-a; }
-            .qdata-scene__item--vertical-b { animation-name: qdata-float-vertical-b; }
-            .qdata-scene__item--vertical-c { animation-name: qdata-float-vertical-c; }
 
             .swiper-imagesize {
                 width: 100%;
@@ -910,13 +870,17 @@ function goKtPage() {
 
     .right-content {
         width: 45%;
-        min-height: 750px;
+        flex-grow: 1;
+        min-height: 660px;
         background: #fff;
         position: relative;
         padding: 30px 0 20px 0;
         display: flex;
         flex-direction: column;
-        justify-content: space-between;
+
+        .login-body {
+            margin-block: auto;
+        }
 
         .logo {
             //width: 100px;
@@ -994,69 +958,6 @@ function goKtPage() {
             padding: 12px 20px;
             // margin-top: 10px;
         }
-
-        .description {
-            margin-top: 30px;
-            margin-left: 15%;
-
-            .contact {
-                font-size: 14px;
-                color: #666666;
-                display: flex;
-                align-items: center;
-                height: 42px;
-                line-height: 42px;
-                width: 173px;
-
-                img {
-                    width: 32px;
-                    height: 32px;
-                    margin-right: 16px;
-                }
-
-                p {
-                    height: 20px;
-                    line-height: 20px;
-                    font-size: 16px;
-                    // font-weight: 500px;
-                    color: #000000;
-                    margin: 0;
-                }
-
-                p:first-child {
-                    font-weight: 500px;
-                    font-size: 14px;
-                    color: #6d6d6d;
-                }
-            }
-        }
-
-        .chrome-wrap {
-            display: flex;
-            margin-left: 15%;
-            align-items: center;
-            margin-top: 8px;
-        }
-
-        .bottom-info {
-            margin-top: 20px;
-            margin-left: 15%;
-            height: 17px;
-            font-size: 12px;
-            font-weight: 400px;
-            left: 0px;
-            color: #6d6d6d;
-            line-height: 17px;
-            display: flex;
-            align-items: center;
-
-            .record {
-                cursor: pointer;
-                margin-left: 20px;
-                display: flex;
-                align-items: center;
-            }
-        }
     }
 }
 
@@ -1109,14 +1010,6 @@ function goKtPage() {
     100% { transform: translateY(6px); }
 }
 
-@keyframes qdata-float-vertical-a {
-    0% { transform: translateY(0); }
-    18% { transform: translateY(-3px); }
-    43% { transform: translateY(2px); }
-    71% { transform: translateY(-4px); }
-    100% { transform: translateY(1px); }
-}
-
 @keyframes qdata-float-vertical-b {
     0% { transform: translateY(0); }
     24% { transform: translateY(3px); }
@@ -1135,7 +1028,8 @@ function goKtPage() {
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .login-two .qdata-scene__item {
+    .login-two .qdata-scene__item,
+    .login-two .scene-feature .feature-icon img {
         animation: none;
     }
 
@@ -1162,9 +1056,12 @@ function goKtPage() {
         .right-content {
             width: 100%;
             min-height: 300px;
-            justify-content: flex-start;
             align-items: center;
             padding: 20px 14px 20px 14px;
+
+            .login-body {
+                margin-block: 0;
+            }
 
             .logo {
                 margin-left: 0;
@@ -1200,37 +1097,6 @@ function goKtPage() {
                 .code-class {
                     width: 55%;
                 }
-            }
-
-            .description {
-                width: 100%;
-                margin-left: 0;
-                margin-top: 10px;
-
-                .contact {
-                    width: 48%;
-
-                    img {
-                        width: 28px;
-                        height: 28px;
-                        margin-right: 12px;
-                    }
-
-                    p {
-                        font-size: 12px;
-                    }
-                }
-            }
-
-            .chrome-wrap {
-                margin-left: 0;
-                display: none;
-            }
-
-            .bottom-info {
-                margin-left: 0;
-                margin-top: 10px;
-                flex-direction: column;
             }
         }
     }
