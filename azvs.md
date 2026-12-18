@@ -30,6 +30,22 @@ docker --context desktop-linux compose -f docker-compose-mysql.yml --profile dm8
 | `127.0.0.1:1521` | Oracle 水质监测，qData 中数据库名称为 `ORACLE_DEMO`，页面显示的模式名称字段为 SID `xe` |
 | `127.0.0.1:15236` | 达梦的 `ODS`、`DWD`、`DWS`、`ADS` 和 `WATER_TP` |
 
+## 在 IDEA 中启动 Java 服务
+
+本机用 IDEA 打开 `/storage/project_qData/qData`。先启动上面的 Docker 依赖。需要执行数据质量任务时，也要启动下一节的调度组件和 MongoDB。
+
+三个服务都停止时，选 **qData 全部启动** 一次运行三个后端。已有服务在运行时，只启动缺少的 Spring Boot 配置。前端仍在 `qdata-ui` 目录用 `npm run dev` 启动，访问 [http://127.0.0.1:32001/](http://127.0.0.1:32001/)。
+
+| Spring Boot 配置 | IDEA 模块 | 端口 |
+| --- | --- | --- |
+| `QDataApplication` | `qdata-server` | 8080 |
+| `QualityApplication` | `qdata-service-quality` | 8083 |
+| `QDataAiApplication` | `qdata-ai-server` | 8087 |
+
+本机的 `.idea/` 已保存这些配置，Git 会忽略该目录。三个服务都使用项目 SDK **Temurin 17** 和默认的 `dev` 环境，工作目录为项目根目录。Maven 保留主项目和质量服务的 Java 8 字节码目标，AI 服务的字节码目标为 17。
+
+如果重建 IDEA 项目，需要同时加载根目录和 `qdata-service-ai/` 下的两个 `pom.xml`。将 Project SDK 设为 17，模块继承项目 SDK。只改运行配置的 JRE 仍可能让 AI 模块用 JDK 8 编译。主项目的证书工具依赖 `sun.security.x509`，本机已在 Java Compiler 中关闭 `Use '--release' option for cross-compilation`，并在主服务的 VM options 保留 `--add-exports=java.base/sun.security.x509=ALL-UNNAMED` 和 `-Doracle.jdbc.timezoneAsRegion=false`。主服务和质量服务还使用 `--add-opens=java.base/java.lang.invoke=ALL-UNNAMED` 兼容 MyBatis-Plus。
+
 ## 运行数据质量任务
 
 先启动并等待 DolphinScheduler 的 PostgreSQL 导入内置工作流，再启动调度组件和存储异常明细的 MongoDB：

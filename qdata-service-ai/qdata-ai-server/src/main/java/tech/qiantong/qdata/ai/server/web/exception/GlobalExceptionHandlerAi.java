@@ -28,12 +28,15 @@ import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingPathVariableException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 import tech.qiantong.qdata.common.constant.HttpStatus;
 import tech.qiantong.qdata.common.core.domain.AjaxResult;
 import tech.qiantong.qdata.common.exception.DemoModeException;
 import tech.qiantong.qdata.common.exception.ServiceException;
+import tech.qiantong.qdata.common.exception.enums.GlobalErrorCodeConstants;
 import tech.qiantong.qdata.common.utils.MessageUtils;
 import tech.qiantong.qdata.common.utils.StringUtils;
 import tech.qiantong.qdata.common.utils.html.EscapeUtil;
@@ -49,6 +52,13 @@ import tech.qiantong.qdata.common.utils.html.EscapeUtil;
 public class GlobalExceptionHandlerAi
 {
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandlerAi.class);
+
+    @ExceptionHandler(NoResourceFoundException.class)
+    @ResponseStatus(org.springframework.http.HttpStatus.NOT_FOUND)
+    public AjaxResult handleMissingResource()
+    {
+        return AjaxResult.error(HttpStatus.NOT_FOUND, GlobalErrorCodeConstants.NOT_FOUND.getMsg());
+    }
 
     /**
      * Permission verification exception

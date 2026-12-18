@@ -29,7 +29,7 @@ import tech.qiantong.qdata.common.utils.MessageUtils;
  * Business exception error code, occupies [1 000 000 000, +∞), see {@link ServiceErrorCodeRange}
  *
  * i18n internationalization: getMsg() preferentially reads from the resource file (key = "error.{code}"). If it cannot find it, the default message passed in the constructor is used.
- * Resource file: qdata-server/src/main/resources/i18n/messages*.properties
+ * Resource file: qdata-framework/qdata-common/src/main/resources/i18n/messages*.properties
  *
  * @author qdata
  */

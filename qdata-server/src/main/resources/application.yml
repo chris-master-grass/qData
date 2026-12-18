@@ -81,7 +81,7 @@ spring:
   # Resource information
   messages:
     # Internationalized resource file path (multiple modules are loaded, searched in order, the one that matches first takes effect)
-    # messages: qdata-server public messages (system exception/user authentication/file upload)
+    # messages: qdata-common shared messages (system exception/user authentication/file upload)
     # system-messages: System module exclusive (data permissions, etc.)
     # dm-messages: Exclusive to DM module (data import/subject field, etc.)
     # dg-messages: Exclusive to DG module (data governance/desensitization, etc.)
@@ -91,8 +91,7 @@ spring:
     # dpp-messages: Exclusive to DPP module (data development/ETL/scheduling, etc.)
     # ds-messages: Exclusive to DS module (data service/API, etc.)
     # mc-messages: exclusive to MC module (metadata collection/scheduling, etc.)
-    # quality-messages: exclusive to the data quality module
-    basename: i18n/messages,i18n/system-messages,i18n/dm-messages,i18n/dg-messages,i18n/att-messages,i18n/da-messages,i18n/dp-messages,i18n/dpp-messages,i18n/ds-messages,i18n/mc-messages,i18n/quality-messages,i18n/log-messages,i18n/etl-messages
+    basename: i18n/messages,i18n/system-messages,i18n/dm-messages,i18n/dg-messages,i18n/att-messages,i18n/da-messages,i18n/dp-messages,i18n/dpp-messages,i18n/ds-messages,i18n/mc-messages,i18n/log-messages,i18n/etl-messages
     encoding: UTF-8
   profiles:
     active: dev  # The environment activated by default, which can be overridden at startup

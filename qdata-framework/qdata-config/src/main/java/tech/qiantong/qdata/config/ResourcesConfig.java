@@ -19,6 +19,7 @@
 package tech.qiantong.qdata.config;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.Ordered;
@@ -47,8 +48,15 @@ public class ResourcesConfig implements WebMvcConfigurer
     @Autowired
     private RepeatSubmitInterceptor repeatSubmitInterceptor;
 
+    @Value("${spring.thymeleaf.enabled:true}")
+    private boolean thymeleafEnabled;
+
     @Override
     public void addViewControllers(ViewControllerRegistry registry) {
+        if (!thymeleafEnabled) {
+            return;
+        }
+
         // Backend page configuration
         registry.addViewController("/index").setViewName("admin/index.html");
         registry.addViewController("/").setViewName("admin/index.html");

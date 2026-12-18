@@ -23,6 +23,10 @@ custom:
 
 # Spring configuration
 spring:
+  # Vite serves the UI separately in development.
+  thymeleaf:
+    enabled: false
+    check-template-location: false
   # redis configuration
   redis:
     # Address
