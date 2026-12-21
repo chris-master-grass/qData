@@ -1,0 +1,7 @@
+-Dfile.encoding=UTF-8
+-Doracle.jdbc.timezoneAsRegion=false
+--add-exports=java.base/sun.security.x509=ALL-UNNAMED
+--add-opens=java.base/java.lang.invoke=ALL-UNNAMED
+--add-opens=java.base/java.lang=ALL-UNNAMED
+-Dspring.profiles.active=dev
+-Dspring.config.additional-location=file:./dev/.local/application.properties

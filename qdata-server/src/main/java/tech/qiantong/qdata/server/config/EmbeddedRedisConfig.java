@@ -44,9 +44,12 @@ public class EmbeddedRedisConfig {
     @Value("${spring.profiles.active}")
     private String active;
 
+    @Value("${qdata.embedded-redis.enabled:true}")
+    private boolean embeddedRedisEnabled;
+
     @PostConstruct
     public void startRedis() throws IOException, InterruptedException {
-        if ("dev".equals(active)) {
+        if (embeddedRedisEnabled && "dev".equals(active)) {
             int redisPort = 12138;
             if (isPortAvailable(redisPort)) {
                 redisServer = new RedisServer(redisPort);

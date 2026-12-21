@@ -22,6 +22,10 @@ import createVitePlugins from "./vite/plugins";
 
 // https://vitejs.dev/config/
 export default defineConfig(({ mode, command }) => {
+  const mainTarget = process.env.QDATA_MAIN_PORT
+    ? `http://127.0.0.1:${process.env.QDATA_MAIN_PORT}` : "http://localhost:8080";
+  const aiTarget = process.env.QDATA_AI_PORT
+    ? `http://127.0.0.1:${process.env.QDATA_AI_PORT}` : "http://localhost:8087";
   const env = loadEnv(mode, process.cwd());
   const { VITE_APP_ENV, VITE_APP_FLOW_API } = env;
   return {
@@ -63,18 +67,18 @@ export default defineConfig(({ mode, command }) => {
     // Vite related configuration
     server: {
       // port: 81,
-      port: 32001,
+      port: Number(process.env.QDATA_UI_PORT || 32001),
       host: true,
       open: true,
       proxy: {
         // https://cn.vitejs.dev/config/#server-proxy
         "/dev-api": {
-          target: "http://localhost:8080",
+          target: mainTarget,
           changeOrigin: true,
           rewrite: (p) => p.replace(/^\/dev-api/, ""),
         },
         "/dev-ai": {
-          target: "http://localhost:8087",
+          target: aiTarget,
           // target: "http://192.168.20.115:8080",
           // target: "https://qdata-pro.qiantong.tech/prod-api/",
           // target: "http://110.42.38.62:30001/prod-api/",
@@ -82,11 +86,11 @@ export default defineConfig(({ mode, command }) => {
           rewrite: (p) => p.replace(/^\/dev-ai/, ""),
         },
         "/jmreport": {
-          target: "http://localhost:8080",
+          target: mainTarget,
           changeOrigin: true,
         },
         "/v3/api-docs": {
-          target: "http://localhost:8080",
+          target: mainTarget,
           changeOrigin: true,
           rewrite: (p) => p.replace("", ""),
         },

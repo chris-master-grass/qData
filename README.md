@@ -108,6 +108,9 @@ qData provides two editions: **Professional Edition** and **Open-Source Edition*
 > 👉 For **Open-Source Edition brand authorization** or **Professional Edition consultation**, see [💼 Licensing Details](https://community.qdata.tech/business/policy.html).
 
 ## 🚀 Quick Start
+
+For this repository, follow the [Windows and Linux local development guide](dev/README.md) (中文).
+
 If this is your first time using qData, we recommend exploring it in the following order:
 
 1. **Online demo**: Sign in to the demo environment to explore the main features without installing anything.

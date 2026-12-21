@@ -1,0 +1,82 @@
+# Only empty development volumes receive the seed SQL. Never bind a shared database.
+name: qdata-dev-${QD_INSTANCE:?Run node dev/init.mjs first}
+services:
+  mysql:
+    image: mysql:8.0
+    command: --event-scheduler=OFF --lower-case-table-names=1 --character-set-server=utf8mb4 --collation-server=utf8mb4_general_ci
+    ports: ["127.0.0.1:${QD_MYSQL_PORT}:3306"]
+    environment:
+      MYSQL_DATABASE: qdata
+      MYSQL_USER: qdev
+      MYSQL_PASSWORD: ${QD_DB_PASSWORD:?}
+      MYSQL_ROOT_PASSWORD: ${QD_ROOT_PASSWORD:?}
+      TZ: Asia/Shanghai
+    volumes:
+      - mysql:/var/lib/mysql
+      - ./00-import.sql:/docker-entrypoint-initdb.d/00-import.sql:ro
+      - ../sql/mysql/initialization/latest初始化.sql:/docker-entrypoint-initdb.d/01-qdata.sql:ro
+      - ./.local/02-local.sql:/docker-entrypoint-initdb.d/02-local.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_PASSWORD mysql --protocol=tcp -h 127.0.0.1 -u qdev qdata -Nse 'SELECT COUNT(*) FROM system_user WHERE user_id=1' | grep -qx 1"]
+      interval: 5s
+      timeout: 8s
+      retries: 24
+      start_period: 900s
+  redis:
+    image: redis:6-alpine
+    ports: ["127.0.0.1:${QD_REDIS_PORT}:6379"]
+    environment:
+      REDISCLI_AUTH: ${QD_REDIS_PASSWORD:?}
+    command: ["sh", "-c", "exec redis-server --requirepass $$REDISCLI_AUTH"]
+    volumes: ["redis:/data"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 15
+  rabbit:
+    image: rabbitmq:3.12.14-management
+    hostname: rabbit
+    ports: ["127.0.0.1:${QD_MQ_PORT}:5672"]
+    environment:
+      RABBITMQ_DEFAULT_USER: qdev
+      RABBITMQ_DEFAULT_PASS: ${QD_MQ_PASSWORD:?}
+    volumes: ["rabbit:/var/lib/rabbitmq"]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 10s
+      timeout: 10s
+      retries: 18
+  graph:
+    image: neo4j:4.4.40
+    ports: ["127.0.0.1:${QD_GRAPH_PORT}:7687"]
+    environment:
+      NEO4J_AUTH: neo4j/${QD_GRAPH_PASSWORD:?}
+      NEO4J_dbms_memory_heap_initial__size: 256m
+      NEO4J_dbms_memory_heap_max__size: 512m
+      NEO4J_dbms_memory_pagecache_size: 128m
+    volumes: ["graph:/data", "graph-logs:/logs"]
+    healthcheck:
+      test: ["CMD-SHELL", "cypher-shell -u neo4j -p \"$${NEO4J_AUTH#*/}\" 'RETURN 1;' >/dev/null"]
+      interval: 10s
+      timeout: 12s
+      retries: 18
+  mongo:
+    profiles: ["quality"]
+    image: ${QDATA_MONGO_IMAGE:-mongo:4.4}
+    ports: ["127.0.0.1:${QD_MONGO_PORT}:27017"]
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: qdev
+      MONGO_INITDB_ROOT_PASSWORD: ${QD_MONGO_PASSWORD:?}
+    volumes: ["mongo:/data/db", "mongo-config:/data/configdb"]
+    healthcheck:
+      test: ["CMD", "mongo", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 5s
+      retries: 24
+volumes:
+  mysql:
+  redis:
+  rabbit:
+  graph:
+  graph-logs:
+  mongo:
+  mongo-config:

@@ -65,6 +65,7 @@ nbdist/
 
 # Caches and thumbnails
 Icon?
+!/qdata-ui/src/assets/icons/
 ._*
 
 # Spotlight search index
@@ -115,3 +116,12 @@ qdata-server/docker/qdata-server.jar
 qdata-service-quality/docker/qdata-service-quality.jar
 **/.flattened-pom.xml
 **/dependency-reduced-pom.xml
+
+# Local development only. Never commit generated credentials.
+/dev/.local/
+/dev/.env
+/dev/node_modules/
+/config/application-dev.properties
+/.vscode/
+/qdata-server/logs/
+/qdata-service-ai/qdata-ai-server/logs/

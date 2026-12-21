@@ -1,0 +1,5 @@
+{
+  "name": "qdata-local-init",
+  "private": true,
+  "dependencies": { "bcryptjs": "3.0.2" }
+}

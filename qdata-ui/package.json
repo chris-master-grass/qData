@@ -7,6 +7,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:local": "node --env-file=../dev/.local/ui.env node_modules/vite/bin/vite.js --host 127.0.0.1 --strictPort",
     "build:prod": "vite build",
     "build:stage": "vite build --mode staging",
     "preview": "vite preview",
