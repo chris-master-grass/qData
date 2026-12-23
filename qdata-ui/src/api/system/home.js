@@ -28,3 +28,12 @@ export function homeList(query) {
   })
 }
 
+export function getDashboard(projectId, projectCode) {
+  return request({
+    url: '/system/dashboard/overview',
+    method: 'get',
+    params: { projectId, projectCode },
+    timeout: 10000,
+    headers: { hideErrorMessage: true }
+  })
+}

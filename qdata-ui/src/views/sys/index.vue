@@ -55,12 +55,13 @@
       <el-col :xs="24" :sm="24" :md="18" :lg="18" class="home-gutter">
         <!-- Module 3 -->
         <div class="module-3">
-          <div class="module-item" v-for="(item, index) in module1" :key="index">
+          <div class="module-item" v-for="item in module1" :key="item.key" :title="item.scope">
             <!-- <router-link to="/sy/index"> -->
             <div class="module-item-t">
               <div class="module-item-t-l">
                 <div class="name">{{ item.name }}</div>
-                <span>{{ item.value }}</span>
+                <span v-if="item.data">{{ item.data.total }}</span>
+                <small v-else class="metric-state">{{ item.message }}</small>
               </div>
               <img :src="item.img" class="module-item-t-r" />
             </div>
@@ -68,8 +69,9 @@
 
             <div class="module-item-border"></div>
             <div class="module-item-data">
-              <span class="data-label">{{ td('sys.dashboard.weekOverWeek') }}</span>
-              <span :class="[item.up ? 'data-up' : 'data-down']">{{ item.speed }}%
+              <span class="data-label" :title="labels.period">{{ labels.change }}</span>
+              <span :class="item.change.direction ? 'data-' + item.change.direction : 'data-equal'">
+                {{ item.change.text }}
               </span>
             </div>
           </div>
@@ -82,18 +84,20 @@
                 <!-- <el-link type="primary" :underline="false">See more </el-link> -->
               </div>
               <div class="border-item-body">
-                <div class="chart-container" ref="module5ChartRef"></div>
+                <div v-if="snapshot?.calls.state === 'ok'" class="chart-container" ref="module5ChartRef"></div>
+                <div v-else class="chart-message">{{ stateText(snapshot?.calls) }}</div>
               </div>
             </div>
           </el-col>
           <el-col :xs="24" :sm="24" :md="12" :lg="12">
             <div class="module-8 border-item">
               <div class="border-item-head">
-                <span class="head-title">{{ td('sys.dashboard.governanceDataTrend') }}</span>
+                <span class="head-title" :title="labels.scope">{{ labels.governance }}</span>
                 <!-- <el-link type="primary" :underline="false">See more </el-link> -->
               </div>
               <div class="border-item-body">
-                <div class="chart-container" ref="module8ChartRef"></div>
+                <div v-if="hasGovernance" class="chart-container" ref="module8ChartRef"></div>
+                <div v-else class="chart-message">{{ stateText(snapshot?.nodes) }}</div>
               </div>
             </div>
           </el-col>
@@ -146,26 +150,32 @@
       <el-col :xs="24" :sm="24" :md="24" :lg="24">
         <div class="module-10 border-item">
           <div class="border-item-head">
-            <span class="head-title">{{ td('sys.dashboard.monitorStatus') }}</span>
-            <!-- <el-link type="primary" :underline="false">See more </el-link> -->
+            <span class="head-title" :title="labels.monitoring">{{ td('sys.dashboard.monitorStatus') }} ⓘ</span>
+            <div class="dashboard-update">
+              <span v-if="snapshot">{{ labels.updated }} {{ snapshot.updatedAt.replace('T', ' ') }} (UTC+8)</span>
+              <el-button link type="primary" :loading="phase === 'loading'" @click="refreshDashboard">
+                {{ snapshot ? labels.refresh : labels.retry }}
+              </el-button>
+            </div>
           </div>
           <div class="cards">
-            <div v-for="item in statusList" :key="item.title" class="card">
+            <div v-for="item in statusList" :key="item.key" :title="labels.monitoring" class="card">
               <div class="icon-title">
                 <img :src="item.icon" class="module-item-t-r" />
                 <div class="title-text">{{ item.name }}</div>
               </div>
-              <div class="stats">
+              <div v-if="item.data" class="stats">
                 <div class="stat-box normal-box">
-                  <div class="num">{{ item.normal }}</div>
-                  <div class="label">{{ td('sys.dashboard.normal') }}</div>
+                  <div class="num">{{ item.data.positive }}</div>
+                  <div class="label">{{ item.key === 'database' ? labels.enabled : labels.success }}</div>
                 </div>
-
                 <div class="stat-box abnormal-box">
-                  <div class="num">{{ item.error }}</div>
-                  <div class="label">{{ td('sys.dashboard.abnormal') }}</div>
+                  <div class="num">{{ item.data.negative }}</div>
+                  <div class="label">{{ item.key === 'database' ? labels.disabled : labels.failure }}</div>
                 </div>
               </div>
+              <small v-else class="metric-state">{{ item.message }}</small>
+              <small v-if="Number(item.data?.unknown)">{{ labels.unknown }} {{ item.data.unknown }}</small>
             </div>
           </div>
         </div>
@@ -188,20 +198,48 @@ import { useTimeGreeting } from '@/composables/useTimeGreeting'
 const { greeting, message } = useTimeGreeting()
 const { td, locale } = useDefaultLang();
 
-// Monitor language changes and re-render charts
-watch(locale, () => {
-  // Destroy existing chart instance
-  chartIntances.forEach((instance) => {
-    instance.dispose();
-  });
-  chartIntances.length = 0;
-  // Reinitialize the chart
-  initModule5();
-  initModule8();
-});
+import { getDashboard } from '@/api/system/home'
+import { dailyValues, weeklyChange } from './dashboard/metrics'
+import zh from '@/locales/zh-CN/team/dashboard'
+import en from '@/locales/en-US/team/dashboard'
+import ja from '@/locales/ja-JP/team/dashboard'
+
+const labels = computed(() => ({ 'zh-CN': zh, 'en-US': en, 'ja-JP': ja }[locale.value] || zh))
+const snapshot = ref(null)
+const phase = ref('loading')
+const hasGovernance = computed(() => snapshot.value?.calls.state === 'ok' || snapshot.value?.nodes.state === 'ok')
+let revision = 0
+
+function stateText(metric) {
+  return labels.value[metric?.state || phase.value] || labels.value.unavailable
+}
+
+async function refreshDashboard() {
+  const requestId = ++revision
+  snapshot.value = null
+  phase.value = 'loading'
+  try {
+    const { data } = await getDashboard(userStore.projectId || undefined, userStore.projectCode || undefined)
+    if (requestId !== revision) return
+    if (!data?.totals || !data.monitors || !data.calls || !data.nodes || data.dates?.length !== 7) {
+      throw new Error('Invalid dashboard response')
+    }
+    snapshot.value = data
+    phase.value = 'ready'
+  } catch {
+    if (requestId === revision) phase.value = navigator.onLine ? 'unavailable' : 'offline'
+  }
+}
+
+function offline() {
+  revision++
+  snapshot.value = null
+  phase.value = 'offline'
+}
 
 // eslint-disable-next-line no-unused-vars
 import {
+  computed,
   onBeforeUnmount,
   onMounted,
   ref,
@@ -223,25 +261,8 @@ const { sys_notice_type } = proxy.useDict("sys_notice_type");
 import { useRouter } from "vue-router";
 
 const router = useRouter();
-async function routeTo(link, query = {}) {
-  if (link && link.indexOf("http") !== -1) {
-    window.location.href = link;
-    return;
-  }
-
-  if (link) {
-    if (link === router.currentRoute.value.path) {
-      window.location.reload();
-    } else {
-      try {
-        await router.push({ path: link, query });
-        // Refresh after successful jump
-        window.location.reload();
-      } catch (err) {
-        console.error("Route navigation failed:", err);
-      }
-    }
-  }
+function routeTo(path, query) {
+  return router.push({ path, query })
 }
 
 const getAssetsFile = (url) => {
@@ -254,31 +275,20 @@ const carousel = ref(null);
 const prevSlide = () => {
   carousel.value.prev();
 };
-const statusList = [
-  {
-    name: td('sys.dashboard.database'),
-    icon: getAssetsFile("icon-db.svg"),
-    normal: 0,
-    error: 0,
-    highlight: true,
-  },
-  { name: td('sys.dashboard.batchCollection'), icon: getAssetsFile("icon-batch.svg"), normal: 2, error: 8 },
-  { name: td('sys.dashboard.taskOrchestration'), icon: getAssetsFile("icon-task.svg"), normal: 0, error: 0 },
-  {
-    name: td('sys.dashboard.realtimeCollection'),
-    icon: getAssetsFile("icon-realtime.svg"),
-    normal: 1,
-    error: 0,
-  },
-  { name: td('sys.dashboard.apiTestSuite'), icon: getAssetsFile("icon-api-one.svg"), normal: 4, error: 0 },
-  {
-    name: td('sys.dashboard.dataDevelopment'),
-    icon: getAssetsFile("icon-dev.svg"),
-    normal: 0,
-    error: 0,
-    highlight: true,
-  },
-];
+const statusList = computed(() => [
+  ['database', 'database', 'icon-db.svg'],
+  ['batch', 'batchCollection', 'icon-batch.svg'],
+  ['job', 'taskOrchestration', 'icon-task.svg'],
+  ['realtime', 'realtimeCollection', 'icon-realtime.svg'],
+  ['api', null, 'icon-api-one.svg'],
+  ['development', 'dataDevelopment', 'icon-dev.svg'],
+].map(([key, title, icon]) => {
+  const metric = snapshot.value?.monitors[key]
+  return {
+    key, icon: getAssetsFile(icon), name: title ? td('sys.dashboard.' + title) : labels.value.calls,
+    data: metric?.data, message: stateText(metric)
+  }
+}))
 
 const nextSlide = () => {
   carousel.value.next();
@@ -297,45 +307,24 @@ const chartIntances = [];
 // eslint-disable-next-line no-unused-vars
 const appStore = useAppStore();
 const userStore = useUserStore();
-const module1 = ref([
+const module1 = computed(() => [
+  ['integration', 'dataIntegrationTask', 'img-one.png'],
+  ['development', 'dataDevTask', 'img-two.png'],
+  ['job', 'dataJobTask', 'img-three.png'],
+  ['asset', 'dataAsset', 'img-four.png'],
+  ['api', 'apiService', 'img-five.png'],
+].map(([key, title, image]) => {
+  const metric = snapshot.value?.totals[key]
+  return {
+    key, name: td('sys.dashboard.' + title), img: getAssetsFile(image),
+    scope: ['asset', 'api'].includes(key) ? labels.value.global : labels.value.project,
+    data: metric?.data, message: stateText(metric), change: weeklyChange(metric?.data, labels.value)
+  }
+}))
+
+const entranceList = computed(() => [
   {
-    name: td('sys.dashboard.dataIntegrationTask'),
-    value: 126,
-    up: true,
-    speed: 12,
-    img: getAssetsFile("img-one.png"),
-  },
-  {
-    name: td('sys.dashboard.dataDevTask'),
-    value: 72,
-    up: true,
-    speed: 2,
-    img: getAssetsFile("img-two.png"),
-  },
-  {
-    name: td('sys.dashboard.dataJobTask'),
-    value: 164,
-    up: true,
-    speed: 9,
-    img: getAssetsFile("img-three.png"),
-  },
-  {
-    name: td('sys.dashboard.dataAsset'),
-    value: 76,
-    up: true,
-    speed: 10,
-    img: getAssetsFile("img-four.png"),
-  },
-  {
-    name: td('sys.dashboard.apiService'),
-    value: 18,
-    up: false,
-    speed: 10,
-    img: getAssetsFile("img-five.png"),
-  },
-]);
-const entranceList = [
-  {
+    key: 'database',
     name: td('sys.dashboard.dataConnection'),
     path: "/da/datasource",
     query: { type: "0" },
@@ -344,6 +333,7 @@ const entranceList = [
     icon: getAssetsFile("img-connect.png"),
   },
   {
+    key: 'asset',
     name: td('sys.dashboard.assetMap'),
     path: "/da/asset",
     query: {},
@@ -352,23 +342,24 @@ const entranceList = [
     icon: getAssetsFile("img-map.png"),
   },
   {
+    key: 'integration',
     name: td('sys.dashboard.dataIntegration'),
     path: "/dpp/task/integratioTask",
     query: {},
-    TYPE: 1,
     perm: ["dpp:integratioTask:list"],
     color: "color-orange",
     icon: getAssetsFile("img-integration.png"),
   },
   {
+    key: 'development',
     name: td('sys.dashboard.dataDevelopment'),
     path: "/dpp/task/developTask",
     query: {},
-    TYPE: 3,
     perm: ["dpp:developTask:list"],
     icon: getAssetsFile("img-develop.png"),
   },
   {
+    key: 'api',
     name: td('sys.dashboard.apiManagement'),
     path: "/ds/api",
     query: {},
@@ -376,7 +367,11 @@ const entranceList = [
     color: "color-pale-blue",
     icon: getAssetsFile("img-api.png"),
   },
-];
+].filter(item => {
+  const metric = item.key === 'database' ? snapshot.value?.monitors.database : snapshot.value?.totals[item.key]
+  return metric?.state !== 'denied' && router.getRoutes().some(route => route.path === item.path)
+    && (!['integration', 'development'].includes(item.key) || Boolean(metric))
+}))
 
 //News jump
 function goxinwen(row) {
@@ -663,6 +658,7 @@ const module5ChartRef = ref(null);
 function initModule5() {
   const intance = echarts.init(module5ChartRef.value, "macarons");
   intance.setOption({
+    tooltip: { trigger: 'axis' },
     grid: {
       top: "20%",
       bottom: 40,
@@ -685,7 +681,7 @@ function initModule5() {
     },
     xAxis: {
       type: "category",
-      data: ["04.01", "04.2", "04.03", "04.04", "04.05", "04.06", "04.07"],
+      data: snapshot.value.dates.map(date => date.slice(5)),
       axisTick: {
         show: false,
       },
@@ -706,10 +702,9 @@ function initModule5() {
     },
     yAxis: {
       type: "value",
-      max: 1000,
+      minInterval: 1,
       name: `${td('home.echart.unit')}: ${td('home.echart.times')}`,
       nameLocation: "end",
-      interval: 250,
       nameTextStyle: {
         color: "rgba(0,0,0,0.85)",
         fontSize: 14,
@@ -735,7 +730,7 @@ function initModule5() {
             },
           ]),
         },
-        data: [800, 550, 740, 450, 800, 730, 600],
+        data: dailyValues(snapshot.value.dates, snapshot.value.calls, 'calls'),
       },
     ],
   });
@@ -761,181 +756,98 @@ function initModule6() {
 const module8ChartRef = ref(null);
 
 function initModule8() {
-  const instance = echarts.init(module8ChartRef.value, "macarons");
-
-  instance.setOption({
-    legend: {
-      show: true,
-      itemGap: 10, // Reduce legend spacing
-      data: [td('home.dataAggregation'), td('home.dataCleaning'), td('home.dataSharing')],
-      icon: "circle",
-      itemWidth: 6,
-      itemHeight: 6,
-      right: "4%",
-      top: "2%",
-      textStyle: {
-        color: "rgba(0,0,0,0.65)",
-        fontSize: 14,
-        lineHeight: 30,
-        fontFamily: "PingFangSC, PingFang SC",
-        padding: [5, 0, 0, 5],
-      },
-      selected: {
-        [td('home.dataAggregation')]: true,
-        [td('home.dataCleaning')]: true,
-        [td('home.dataSharing')]: true,
-      },
-    },
-    grid: {
-      top: "20%",
-      bottom: 40,
-      right: "4%",
-    },
-    xAxis: {
-      type: "category",
-      data: ["04.01", "04.02", "04.03", "04.04", "04.05", "04.06", "04.07"],
-      axisTick: {
-        show: false,
-      },
-      splitLine: {
-        show: false,
-      },
-      axisLine: {
-        show: true,
-        lineStyle: {
-          color: "rgba(0,0,0,0.15)",
-          width: 1,
-          type: "solid",
-        },
-      },
-      axisLabel: {
-        margin: 14,
-        fontSize: 12,
-        color: "rgba(0,0,0,0.65)",
-        fontFamily: "PingFangSC, PingFang SC",
-      },
-    },
-    yAxis: {
-      type: "value",
-      max: 1000,
-      name: `${td('home.echart.unit')}: ${td('home.echart.tenThousandEntries')}`,
-      nameLocation: "end",
-      interval: 250,
-      nameTextStyle: {
-        color: "rgba(0,0,0,0.85)",
-        align: "left",
-        fontSize: 14,
-        padding: [0, 0, 10, -38],
-        fontFamily: "PingFangSC, PingFang SC",
-      },
-    },
-    series: [
-      {
-        name: td('home.dataAggregation'),
-        type: "line",
-        data: [250, 100, 780, 60, 760, 200, 260],
-        symbolSize: 8,
-        itemStyle: {
-          color: "#427afd",
-          borderColor: "#427afd",
-          borderWidth: 1,
-        },
-        lineStyle: {
-          color: "#5285fd",
-        },
-        areaStyle: {
-          color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-            { offset: 0, color: "rgba(204, 220, 254,1)" },
-            { offset: 1, color: "rgba(204, 220, 254,0)" },
-          ]),
-        },
-      },
-      {
-        name: td('home.dataCleaning'),
-        type: "line",
-        data: [0, 0, 0, 0, 0, 0, 0], // Use 0 placeholders to prevent the legend from turning gray.
-        symbolSize: 8,
-        itemStyle: {
-          color: "#fa7f6f",
-          borderColor: "#fa7f6f",
-          borderWidth: 1,
-        },
-        lineStyle: {
-          color: "#fa7f6f",
-        },
-        areaStyle: {
-          color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-            { offset: 0, color: "rgba(250, 127, 111,1)" },
-            { offset: 1, color: "rgba(250, 127, 111,0)" },
-          ]),
-        },
-      },
-      {
-        name: td('home.dataSharing'),
-        type: "line",
-        data: [0, 0, 0, 0, 0, 0, 0], // Same as above
-        symbolSize: 8,
-        itemStyle: {
-          color: "#72cddc",
-          borderColor: "#72cddc",
-          borderWidth: 1,
-        },
-        lineStyle: {
-          color: "#72cddc",
-        },
-        areaStyle: {
-          color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-            { offset: 0, color: "rgba(114, 205, 220,1)" },
-            { offset: 1, color: "rgba(114, 205, 220,0)" },
-          ]),
-        },
-      },
+  const chart = echarts.init(module8ChartRef.value, "macarons")
+  const { dates, calls, nodes } = snapshot.value
+  const text = labels.value
+  const series = [
+    [nodes, 'outputs', text.outputs, '#427afd', 0],
+    [nodes, 'cleanings', text.cleanings, '#fa7f6f', 0],
+    [calls, 'sharedRows', text.shared, '#40babe', 1],
+  ].filter(([metric]) => metric.state === 'ok').map(([metric, field, name, color, yAxisIndex]) => ({
+    name, type: 'line', yAxisIndex, color, symbolSize: 7,
+    data: dailyValues(dates, metric, field),
+    areaStyle: { opacity: 0.06 }
+  }))
+  chart.setOption({
+    tooltip: { trigger: 'axis' },
+    legend: { type: 'scroll', top: 8, icon: 'circle' },
+    grid: { top: 66, bottom: 24, left: 15, right: 15, containLabel: true },
+    xAxis: { type: 'category', data: dates.map(date => date.slice(5)) },
+    yAxis: [
+      { type: 'value', name: text.runs, minInterval: 1, show: nodes.state === 'ok' },
+      { type: 'value', name: text.rows, minInterval: 1, show: calls.state === 'ok', splitLine: { show: false } },
     ],
-  });
-
-  chartIntances.push(instance);
+    series
+  })
+  chartIntances.push(chart)
 }
 
 function chartIntancesResize() {
-  console.log(chartIntances);
-  chartIntances.forEach((intance) => {
-    intance.resize();
-  });
+  chartIntances.forEach(chart => chart.resize())
 }
 
-window.addEventListener("resize", chartIntancesResize);
+function disposeCharts() {
+  chartIntances.splice(0).forEach(chart => chart.dispose())
+}
+
+watch([snapshot, locale], () => {
+  disposeCharts()
+  if (module5ChartRef.value && snapshot.value?.calls.state === 'ok') initModule5()
+  if (module8ChartRef.value && hasGovernance.value) initModule8()
+}, { flush: 'post' })
+
+watch(() => [userStore.id, userStore.projectId, userStore.projectCode], refreshDashboard, { immediate: true })
 
 onBeforeUnmount(() => {
-  window.removeEventListener("resize", chartIntancesResize);
-});
-
-// Get the current instance
-const instance = getCurrentInstance();
-
-// Remove event listener when component is destroyed
-onBeforeUnmount(() => {
-  instance.appContext.config.globalProperties.$bus.off(
-    "getsidebarStatus",
-    callback
-  );
-});
+  revision++
+  window.removeEventListener('resize', chartIntancesResize)
+  window.removeEventListener('online', refreshDashboard)
+  window.removeEventListener('offline', offline)
+  proxy.$bus.off('getsidebarStatus', chartIntancesResize)
+  disposeCharts()
+})
 
 onMounted(() => {
-  // initModule4();
-  initModule5();
-  initModule6();
-  initModule8();
-  getxljtcont();
-  instance.appContext.config.globalProperties.$bus.on(
-    "getsidebarStatus",
-    () => {
-      window.addEventListener("resize", chartIntancesResize);
-    }
-  );
-});
+  initModule6()
+  getxljtcont()
+  window.addEventListener('resize', chartIntancesResize)
+  window.addEventListener('online', refreshDashboard)
+  window.addEventListener('offline', offline)
+  proxy.$bus.on('getsidebarStatus', chartIntancesResize)
+})
 </script>
 
 <style scoped lang="scss">
+.chart-message, .metric-state, .dashboard-update {
+  color: #697386;
+  font-size: 13px;
+  font-family: inherit;
+}
+.chart-message {
+  display: grid;
+  height: 100%;
+  place-items: center;
+}
+.dashboard-update {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.module-10 .cards .card .stats .stat-box {
+  padding: 15px 4px;
+  .label { width: auto; }
+}
+.module-10 .card .metric-state { margin: auto; }
+.module-3 .module-item .module-item-data {
+  gap: 4px;
+  font-size: 12px;
+}
+.module-3 .module-item .module-item-data .data-label {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 .home-gutter {
   position: relative;
 

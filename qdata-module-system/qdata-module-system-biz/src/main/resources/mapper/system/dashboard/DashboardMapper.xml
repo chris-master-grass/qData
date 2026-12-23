@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="tech.qiantong.qdata.module.system.dal.mapper.dashboard.DashboardMapper">
+    <select id="canAccess" resultType="boolean">
+        SELECT COUNT(*) FROM ATT_PROJECT p
+        WHERE p.ID = #{projectId} AND p.CODE = #{projectCode} AND p.DEL_FLAG = '0'
+        <if test="!admin">
+            AND p.VALID_FLAG = '1' AND EXISTS (
+                SELECT 1 FROM ATT_PROJECT_USER_REL r
+                WHERE r.PROJECT_ID = p.ID AND r.USER_ID = #{userId}
+                    AND r.DEL_FLAG = '0' AND r.VALID_FLAG = '1'
+            )
+        </if>
+    </select>
+
+    <!-- Only global grants may expose non-project lists such as the asset map and API log. -->
+    <select id="grants" resultType="string">
+        SELECT DISTINCT m.perms FROM system_menu m
+        JOIN system_role_menu rm ON rm.menu_id = m.menu_id
+        JOIN system_role r ON r.role_id = rm.role_id
+        JOIN system_user_role ur ON ur.role_id = r.role_id
+        WHERE ur.user_id = #{userId} AND r.status = '0' AND r.del_flag = '0' AND m.status = '0'
+          AND (rm.project_id = 0
+            <if test="projectId != null">
+                OR (rm.project_id = #{projectId} AND m.perms LIKE 'dpp:%')
+            </if>
+          )
+    </select>
+
+    <select id="total" resultType="tech.qiantong.qdata.module.system.controller.admin.dashboard.vo.DashboardVO$Total">
+        SELECT COUNT(*) AS total,
+            COUNT(CASE WHEN CREATE_TIME &gt;= #{recent} AND CREATE_TIME &lt; #{until} THEN 1 END) AS recent,
+            COUNT(CASE WHEN CREATE_TIME &gt;= #{previous} AND CREATE_TIME &lt; #{recent} THEN 1 END) AS previous
+        FROM
+        <choose>
+            <when test='kind == "asset"'>DA_ASSET WHERE DEL_FLAG = '0'</when>
+            <when test='kind == "api"'>DS_API WHERE DEL_FLAG = '0'</when>
+            <otherwise>
+                DPP_ETL_TASK WHERE DEL_FLAG = '0' AND STATUS NOT IN ('-2', '-3') AND TYPE = #{kind}
+                    AND PROJECT_ID = #{projectId} AND PROJECT_CODE = #{projectCode}
+            </otherwise>
+        </choose>
+    </select>
+
+    <select id="sources" resultType="tech.qiantong.qdata.module.system.controller.admin.dashboard.vo.DashboardVO$Outcome">
+        SELECT COUNT(CASE WHEN VALID_FLAG = '1' THEN 1 END) AS positive,
+               COUNT(CASE WHEN VALID_FLAG = '0' THEN 1 END) AS negative
+        FROM DA_DATASOURCE WHERE DEL_FLAG = '0'
+    </select>
+
+    <!-- Only completed instances count. Inconsistent end time / status is shown separately. -->
+    <select id="executions" resultType="tech.qiantong.qdata.module.system.controller.admin.dashboard.vo.DashboardVO$Outcome">
+        SELECT COUNT(CASE WHEN STATUS = '7' THEN 1 END) AS positive,
+               COUNT(CASE WHEN STATUS = '6' THEN 1 END) AS negative,
+               COUNT(CASE WHEN STATUS NOT IN ('6','7') OR STATUS IS NULL THEN 1 END) AS unknown
+        FROM DPP_ETL_TASK_INSTANCE
+        WHERE PROJECT_ID = #{projectId} AND PROJECT_CODE = #{projectCode}
+            AND TASK_TYPE = #{kind} AND DEL_FLAG = '0'
+            AND END_TIME &gt;= #{today} AND END_TIME &lt; #{until}
+    </select>
+
+    <!-- A seven-day interval never repeats a day of month. Avoid loading individual call records. -->
+    <select id="calls" resultType="tech.qiantong.qdata.module.system.controller.admin.dashboard.vo.DashboardVO$Daily">
+        SELECT DAY(CALLER_START_DATE) AS dayNumber, COUNT(*) AS calls,
+               COUNT(CASE WHEN STATUS = '1' THEN 1 END) AS successes,
+               COUNT(CASE WHEN STATUS = '0' THEN 1 END) AS failures,
+               CASE WHEN COUNT(CASE WHEN STATUS = '1' AND CALLER_SIZE IS NULL THEN 1 END) = 0
+                    THEN SUM(CASE WHEN STATUS = '1' THEN CALLER_SIZE ELSE 0 END) END AS sharedRows
+        FROM DS_API_LOG WHERE DEL_FLAG = '0'
+            AND CALLER_START_DATE &gt;= #{recent} AND CALLER_START_DATE &lt; #{until}
+        GROUP BY DAY(CALLER_START_DATE)
+    </select>
+
+    <!-- Integration editor component codes: database output (91), cleaning (31). -->
+    <select id="nodes" resultType="tech.qiantong.qdata.module.system.controller.admin.dashboard.vo.DashboardVO$Daily">
+        SELECT DAY(END_TIME) AS dayNumber,
+               COUNT(CASE WHEN COMPONENT_TYPE = '91' THEN 1 END) AS outputs,
+               COUNT(CASE WHEN COMPONENT_TYPE = '31' THEN 1 END) AS cleanings
+        FROM DPP_ETL_NODE_INSTANCE
+        WHERE PROJECT_ID = #{projectId} AND PROJECT_CODE = #{projectCode}
+            AND TASK_TYPE = '1' AND STATUS = '7' AND DEL_FLAG = '0'
+            AND COMPONENT_TYPE IN ('91','31') AND END_TIME &gt;= #{recent} AND END_TIME &lt; #{until}
+        GROUP BY DAY(END_TIME)
+    </select>
+</mapper>
