@@ -65,7 +65,8 @@
         prop="successFlag"
       >
         <template #default="scope">
-          <dict-tag
+          <el-tag v-if="scope.row.successFlag === '1'" type="danger" effect="dark">{{ qualityLabels(locale).failure }}</el-tag>
+          <dict-tag v-else
             :options="quality_log_success_flag"
             :value="scope.row.successFlag"
           />
@@ -77,7 +78,8 @@
         prop="problemData"
       >
         <template #default="scope">
-          {{ scope.row.problemData ?? "-" }}
+          <el-tag v-if="scope.row.problemData > 0" type="warning">{{ scope.row.problemData }}</el-tag>
+          <span v-else>{{ scope.row.problemData ?? "-" }}</span>
         </template>
       </el-table-column>
       <el-table-column
@@ -186,7 +188,8 @@ import { defineProps, defineEmits, ref, computed, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import useDefaultLang from "@/composables/useDefaultLang";
 
-const { td } = useDefaultLang();
+import { qualityLabels } from "@/views/da/quality/labels.js";
+const { td, locale } = useDefaultLang();
 const { proxy } = getCurrentInstance();
 const defaultSort = ref({ columnKey: "start_time", order: "desc" });
 const { sys_common_status, sys_job_group, quality_log_success_flag } =

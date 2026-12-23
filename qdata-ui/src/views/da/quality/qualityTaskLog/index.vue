@@ -66,12 +66,14 @@
                 <el-table-column v-if="getColumnVisibility(3)" :label="td('da.qualityTaskLog.columnLabels.problemData')" align="center" prop="problemData"
                     :show-overflow-tooltip="{ effect: 'light' }" width="300">
                     <template #default="scope">
-                        {{ scope.row.problemData ?? '-' }}
+                        <el-tag v-if="scope.row.problemData > 0" type="warning">{{ scope.row.problemData }}</el-tag>
+                        <span v-else>{{ scope.row.problemData ?? '-' }}</span>
                     </template>
                 </el-table-column>
                 <el-table-column v-if="getColumnVisibility(4)" :label="td('da.qualityTaskLog.columnLabels.executionStatus')" align="center" prop="successFlag">
                     <template #default="scope">
-                        <dict-tag :options="quality_log_success_flag" :value="scope.row.successFlag" />
+                        <el-tag v-if="scope.row.successFlag === '1'" type="danger" effect="dark">{{ qualityLabels(locale).failure }}</el-tag>
+                        <dict-tag v-else :options="quality_log_success_flag" :value="scope.row.successFlag" />
                     </template>
                 </el-table-column>
                 <el-table-column v-if="getColumnVisibility(5)" :label="td('da.qualityTaskLog.columnLabels.startTime')" align="center" prop="startTime" width="160"
@@ -124,7 +126,8 @@ import { useRoute, useRouter } from "vue-router";
 import { ref } from "vue";
 import useDefaultLang from "@/composables/useDefaultLang";
 
-const { td } = useDefaultLang();
+import { qualityLabels } from "@/views/da/quality/labels.js";
+const { td, locale } = useDefaultLang();
 const { proxy } = getCurrentInstance();
 const defaultSort = ref({ columnKey: 'start_time', order: 'desc' });
 const { quality_log_success_flag } = proxy.useDict(

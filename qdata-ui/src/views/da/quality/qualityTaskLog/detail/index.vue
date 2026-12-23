@@ -19,6 +19,7 @@
 <template>
     <div class="app-container stagingIndex" v-loading="loading">
         <!-- Top area: score + line chart -->
+        <QualityReport v-if="reportLog && resultsReady" :log="reportLog" :rows="ruleList" />
         <el-row gutter="20" class="top-section">
             <!-- Left score -->
             <el-col :xs="24" :sm="24" :md="12" class="stats-panel">
@@ -127,6 +128,14 @@
                             <template #default="scope">{{ scope.row.ruleName || '-' }}</template>
                         </el-table-column>
 
+                        <el-table-column :label="labels.level" width="120" align="center">
+                            <template #default="{ row }">
+                                <el-tag v-if="row.alertLevel !== null" :type="alertColors[row.alertLevel]">
+                                    {{ labels.levels[row.alertLevel] ?? labels.unknown }}
+                                </el-tag>
+                                <span v-else>-</span>
+                            </template>
+                        </el-table-column>
                         <el-table-column v-if="getColumnVisibility(7)" :label="td('da.qualityTaskLog.detail.problemDataRatio')" align="center" prop="proportion"
                             :show-overflow-tooltip="{effect: 'light'}">
                             <template #default="scope">
@@ -157,10 +166,13 @@
 <script setup>
 import * as echarts from 'echarts';
 import { useRoute } from 'vue-router';
-import { ref, onMounted, onBeforeUnmount, watch } from 'vue';
+import { computed, ref, onMounted, onBeforeUnmount, watch } from 'vue';
 import moment from 'moment';
 const { proxy } = getCurrentInstance();
 import { ArrowUp, ArrowDown } from '@element-plus/icons-vue';
+import QualityReport from '@/views/da/quality/qualityTaskLog/components/QualityReport.vue';
+import { qualityLabels } from '@/views/da/quality/labels.js';
+import { alertColors, ruleAlert, ruleSnapshot } from '@/views/da/quality/qualityTaskLog/report.js';
 import ProblemDialog from '../components/problemData.vue';
 import useDefaultLang from "@/composables/useDefaultLang";
 const { td, locale } = useDefaultLang();
@@ -185,12 +197,7 @@ const chartRef = ref(null);
 let chartInstance = null;
 let problemDialogRef = ref();
 function getEvaluateName(row) {
-    if (!row.rule) return '-';
-    try {
-        return JSON.parse(row.rule)?.evaluateName || '-';
-    } catch {
-        return '-';
-    }
+    return ruleSnapshot(row).evaluateName || '-';
 }
 const openDialog = (row) => {
     problemDialogRef.value?.open(row);
@@ -203,11 +210,15 @@ const rangeOptions = [
     { label: td('da.qualityTaskLog.detail.last30Days'), value: '30' }
 ];
 
+const labels = computed(() => qualityLabels(locale.value));
+const reportLog = ref(null);
+const resultsReady = ref(false);
 const ruleList = ref([]);
 const overallScore = ref(null);
 const executionFlag = ref(null);
 const loadReportScore = async (id) => {
     const { data } = await getDppQualityLog(id);
+    reportLog.value = data;
     overallScore.value = data?.score ?? null;
     executionFlag.value = data?.successFlag;
 };
@@ -361,9 +372,11 @@ const loadRuleTable = async (id) => {
             ruleList.value = res.data.map(item => {
                 return {
                     ...item,
+                    alertLevel: ruleAlert(item),
                     columnLabel: getLabelsByColumnName(item, item.columnName)
                 };
             });
+            resultsReady.value = true;
         } else {
             ruleList.value = [];
         }
@@ -402,6 +415,9 @@ watch(locale, () => {
 
 //
 const fetchData = async (id) => {
+    reportLog.value = null;
+    ruleList.value = [];
+    resultsReady.value = false;
     loading.value = true;
     try {
         await Promise.all([loadReportScore(id), loadScoreAndSummary(id), loadRuleTable(id), loadTrendChart(id)]);

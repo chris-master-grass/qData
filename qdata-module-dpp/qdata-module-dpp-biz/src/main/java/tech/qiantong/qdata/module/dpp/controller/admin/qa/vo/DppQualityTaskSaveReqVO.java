@@ -104,6 +104,10 @@ public class DppQualityTaskSaveReqVO extends BaseEntity {
     // Rule object
     private List<DppQualityTaskEvaluateSaveReqVO> dppQualityTaskEvaluateSaveReqVO;
 
+    /** A filtered or stale form must never implicitly remove a saved object or rule. */
+    private List<Long> removedObjectIds;
+    private List<Long> removedRuleIds;
+
 
 
     /** Node ID */

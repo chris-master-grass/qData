@@ -207,7 +207,7 @@
              :label-position="labelPosition">
               <template v-if="!falg">
                 <el-select
-                  v-model="form.tableName"
+                  :model-value="selectedRef ? targetKey(selectedRef) : undefined"
                   :placeholder="td('da.qualityTask.ruleSelectorMenu.evaluationTargetPlaceholder')"
                   filterable
                   clearable
@@ -216,9 +216,9 @@
                 >
                   <el-option
                     v-for="item in dppQualityTaskObjSaveReqVO"
-                    :key="item.tableName"
+                    :key="targetKey(item)"
                     :label="item.name"
-                    :value="item.tableName"
+                    :value="targetKey(item)"
                   />
                 </el-select>
               </template>
@@ -345,6 +345,7 @@
 <script setup>
 import useDefaultLang from "@/composables/useDefaultLang"
 import { ref, reactive, watch, toRefs } from "vue";
+import { targetKey } from "../plan.js";
 import SideMenu from "./ruleSelectorMenu.vue";
 import SpotCheckDialog from "./spotCheckResult.vue";
 import { getColumnByAssetId } from "@/api/dpp/task/index.js";
@@ -432,7 +433,8 @@ const isMultipleRuleType = computed(
 const selectedRef = computed(() => {
   return (
     dppQualityTaskObjSaveReqVO.value.find(
-      (item) => item.tableName == form.tableName
+      (item) => item.tableName === form.tableName &&
+        (form.datasourceId == null || item.datasourceId == form.datasourceId)
     ) || null
   );
 });
@@ -470,7 +472,7 @@ const spotCheckRef = ref();
 async function handleSpotCheck() {
   console.log(
     "🚀 ~ handleSpotCheck ~  selectedRef.value:",
-    selectedRef.value.datasourceId
+    selectedRef.value?.datasourceId
   );
   await nextTick();
   try {
@@ -513,12 +515,12 @@ async function handleSpotCheck() {
   // let resw = await validationErrorDataSql(obj)
   spotCheckRef.value.openDialog(obj);
 }
-function handleTargetObjectChange(tableName) {
-  const selected = dppQualityTaskObjSaveReqVO.value.find(
-    (item) => item.tableName == tableName
-  );
+function handleTargetObjectChange(key) {
+  const selected = dppQualityTaskObjSaveReqVO.value.find(item => targetKey(item) === key);
   console.log("🚀 ~ handleTargetObjectChange ~ selected:", selected);
   if (selected) {
+    columnList.value = [];
+    form.tableName = selected.tableName;
     form.datasourceId = selected.datasourceId;
     if (
       form.ruleType == "COMPOSITE_UNIQUENESS_VALIDATION" ||
@@ -531,7 +533,7 @@ function handleTargetObjectChange(tableName) {
       form.evaColumn = "";
     }
     // Clear current table cache to ensure fresh request on each switch
-    const cacheKey = `${selected.datasourceId}|${tableName}`;
+    const cacheKey = `${selected.datasourceId}|${selected.tableName}`;
     columnsCache.delete(cacheKey);
     fetchColumns();
   } else {
@@ -549,25 +551,28 @@ function handleTargetObjectChange(tableName) {
     columnList.value = [];
   }
 }
+let columnRequest = 0;
 async function fetchColumns() {
+  const request = ++columnRequest;
   console.log("🚀 ~ fetchColumns ~ selectedRef:", selectedRef.value);
 
-  if (!selectedRef.value.datasourceId || !form?.tableName) {
+  if (!selectedRef.value?.datasourceId || !form?.tableName) {
     columnList.value = [];
     return;
   }
   loading.value = true;
   try {
-    const cacheKey = `${form?.datasourceId || selectedRef.value.datasourceId}|${
+    const cacheKey = `${form?.datasourceId || selectedRef.value?.datasourceId}|${
       form?.tableName
     }`;
     if (columnsCache.has(cacheKey)) {
       columnList.value = columnsCache.get(cacheKey);
     } else {
       const res = await getColumnByAssetId({
-        id: form?.datasourceId || selectedRef.value.datasourceId,
+        id: form?.datasourceId || selectedRef.value?.datasourceId,
         tableName: form?.tableName,
       });
+      if (request !== columnRequest) return;
       if (res.code == "200") {
         const list = res.data.map((col) => ({
           ...col,
@@ -582,9 +587,9 @@ async function fetchColumns() {
       }
     }
   } catch (error) {
-    columnList.value = [];
+    if (request === columnRequest) columnList.value = [];
   } finally {
-    loading.value = false;
+    if (request === columnRequest) loading.value = false;
   }
 }
 let ruleComponentRef = ref();
@@ -675,9 +680,7 @@ function handleCardClick(data) {
   form.dimensionType = data?.qualityDim;
   const prefix = props?.type == 3 ? td('da.qualityTask.ruleSelectorMenu.addInspectionRule') : td('da.qualityTask.ruleSelectorMenu.addEvaluationRule');
   dialogTitle.value = `${prefix}${data?.name ? "-" + data.name : ""}`;
-  if (form.tableName) {
-    handleTargetObjectChange(form.tableName);
-  }
+  if (selectedRef.value) handleTargetObjectChange(targetKey(selectedRef.value));
   dialogStatus.value = 1;
 }
 let mode = ref();
@@ -784,6 +787,9 @@ const initialForm = () => ({
 });
 
 function resetForm() {
+  columnRequest++;
+  loading.value = false;
+  form.id = form.objId = form.datasourceId = form.taskId = undefined;
   Object.assign(form, initialForm());
   columnList.value = [];
   columnsCache.clear(); // Clear field list cache

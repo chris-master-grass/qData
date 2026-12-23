@@ -432,15 +432,26 @@ public class DppEvaluateLogServiceImpl  extends ServiceImpl<DppEvaluateLogMapper
         if(dppQualityLogById == null){
             return new ArrayList<>();
         }
-        List<DppEvaluateLogDO> taskLogId = dppEvaluateLogMapper.selectList("task_log_id", id);
+        List<DppEvaluateLogDO> taskLogId = dppEvaluateLogMapper.selectList(new LambdaQueryWrapperX<DppEvaluateLogDO>()
+                .eq(DppEvaluateLogDO::getTaskLogId, id.toString())
+                .eq(DppEvaluateLogDO::getValidFlag, true)
+                .orderByAsc(DppEvaluateLogDO::getId));
 
-        List<DppQualityTaskObjRespVO> newList = this.buildTaskObjRespList(dppQualityLogById);
+        if (taskLogId.isEmpty()) {
+            return Collections.emptyList();
+        }
 
+        Map<Long, DppQualityTaskObjRespVO> objects = buildTaskObjRespList(dppQualityLogById).stream()
+                .collect(Collectors.toMap(DppQualityTaskObjRespVO::getId, Function.identity()));
+        Set<Long> ruleIds = taskLogId.stream().map(row -> Convert.toLong(row.getEvaluateId()))
+                .filter(Objects::nonNull).collect(Collectors.toSet());
+        Map<Long, DppQualityTaskEvaluateDO> rules = ruleIds.isEmpty() ? Collections.emptyMap() :
+                dppQualityTaskEvaluateService.listByIds(ruleIds).stream()
+                        .collect(Collectors.toMap(DppQualityTaskEvaluateDO::getId, Function.identity()));
         List<DppEvaluateLogRespVO> list = new ArrayList<>();
-        Map<Long, DppQualityTaskObjRespVO> collect = newList.stream().collect(Collectors.toMap(s -> s.getId(), Function.identity()));
         for (DppEvaluateLogDO dppEvaluateLogDO : taskLogId) {
-            DppQualityTaskEvaluateDO dppQualityTaskEvaluateById = dppQualityTaskEvaluateService.getDppQualityTaskEvaluateById(Convert.toLong(dppEvaluateLogDO.getEvaluateId()));
-            DppQualityTaskObjRespVO dppQualityTaskObjRespVO = dppQualityTaskEvaluateById == null ? null : collect.get(dppQualityTaskEvaluateById.getObjId());
+            DppQualityTaskEvaluateDO rule = rules.get(Convert.toLong(dppEvaluateLogDO.getEvaluateId()));
+            DppQualityTaskObjRespVO dppQualityTaskObjRespVO = rule == null ? null : objects.get(rule.getObjId());
 
             DppEvaluateLogRespVO bean = BeanUtils.toBean(dppEvaluateLogDO, DppEvaluateLogRespVO.class);
             Long total = bean.getTotal();
@@ -452,16 +463,6 @@ public class DppEvaluateLogServiceImpl  extends ServiceImpl<DppEvaluateLogMapper
                 bean.setProportion(subtract.setScale(2 , RoundingMode.HALF_UP));
             }
 
-//            JSONObject jsonObject = JSONObject.parseObject(bean.getRule());
-//            List<JSONObject> list1 = jsonObject.getList("evaColumns", JSONObject.class);
-//            if (list1 != null) {
-//                for (JSONObject object : list1) {
-//                    String string = object.getString("name");
-//                    if (bean.getColumnName().equals(string)) {
-//                        bean.setColumnName(object.getString("label"));
-//                    }
-//                }
-//            }
             if (dppQualityTaskObjRespVO != null) {
                 bean.setDatasourceName(dppQualityTaskObjRespVO.getDatasourceName());
                 bean.setDatasourceType(dppQualityTaskObjRespVO.getDatasourceType());

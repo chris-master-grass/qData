@@ -66,7 +66,6 @@ import tech.qiantong.qdata.mybatis.core.query.LambdaQueryWrapperX;
 import javax.annotation.Resource;
 import java.io.IOException;
 import java.util.*;
-import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import static tech.qiantong.qdata.common.core.domain.AjaxResult.error;
@@ -136,64 +135,92 @@ public class DppQualityTaskServiceImpl  extends ServiceImpl<DppQualityTaskMapper
 
         DppQualityTaskDO dictType = BeanUtils.toBean(createReqVO, DppQualityTaskDO.class);
         dppQualityTaskMapper.insert(dictType);
-        List<DppQualityTaskObjSaveReqVO> dppQualityTaskObjSaveReqVO = createReqVO.getDppQualityTaskObjSaveReqVO();
-        for (DppQualityTaskObjSaveReqVO qualityTaskObjSaveReqVO : dppQualityTaskObjSaveReqVO) {
-            qualityTaskObjSaveReqVO.setTaskId(dictType.getId());
-            Long dppQualityTaskObj = dppQualityTaskObjService.createDppQualityTaskObj(qualityTaskObjSaveReqVO);
-            qualityTaskObjSaveReqVO.setId(dppQualityTaskObj);
-        }
-        Map<String, DppQualityTaskObjSaveReqVO> collect = dppQualityTaskObjSaveReqVO.stream().collect(Collectors.toMap(s -> s.getDatasourceId() + s.getTableName(), Function.identity()));
-        List<DppQualityTaskEvaluateSaveReqVO> dppQualityTaskEvaluateSaveReqVO = createReqVO.getDppQualityTaskEvaluateSaveReqVO();
-        if (dppQualityTaskEvaluateSaveReqVO != null) {
-            for (DppQualityTaskEvaluateSaveReqVO qualityTaskEvaluateSaveReqVO : dppQualityTaskEvaluateSaveReqVO) {
-                DppQualityTaskObjSaveReqVO dppQualityTaskObjSaveReqVO1 = collect.get(qualityTaskEvaluateSaveReqVO.getDatasourceId() + qualityTaskEvaluateSaveReqVO.getTableName());
-                if (dppQualityTaskObjSaveReqVO1 != null) {
-                    qualityTaskEvaluateSaveReqVO.setTaskId(dictType.getId());
-                    qualityTaskEvaluateSaveReqVO.setObjId(dppQualityTaskObjSaveReqVO1.getId());
-                    qualityTaskEvaluateSaveReqVO.setObjName(dppQualityTaskObjSaveReqVO1.getName());
-                    handleCharacterValidationRule(qualityTaskEvaluateSaveReqVO);
-                    dppQualityTaskEvaluateService.createDppQualityTaskEvaluate(qualityTaskEvaluateSaveReqVO);
-                }
-            }
-        }
-
+        savePlan(dictType.getId(), createReqVO, false);
         return dictType.getId();
     }
 
     @Override
     public int updateDppQualityTask(DppQualityTaskSaveReqVO updateReqVO) {
-        // Validate
-        DppQualityTaskDO dictType = BeanUtils.toBean(updateReqVO, DppQualityTaskDO.class);
-        List<DppQualityTaskObjSaveReqVO> dppQualityTaskObjSaveReqVO = updateReqVO.getDppQualityTaskObjSaveReqVO();
-        for (DppQualityTaskObjSaveReqVO qualityTaskObjSaveReqVO : dppQualityTaskObjSaveReqVO) {
-            qualityTaskObjSaveReqVO.setTaskId(dictType.getId());
-            if (qualityTaskObjSaveReqVO.getId() != null) {
-                dppQualityTaskObjService.updateDppQualityTaskObj(qualityTaskObjSaveReqVO);
-            } else {
-                Long dppQualityTaskObj = dppQualityTaskObjService.createDppQualityTaskObj(qualityTaskObjSaveReqVO);
-                qualityTaskObjSaveReqVO.setId(dppQualityTaskObj);
-            }
+        DppQualityTaskDO task = BeanUtils.toBean(updateReqVO, DppQualityTaskDO.class);
+        if (task.getId() == null || dppQualityTaskMapper.updateById(task) != 1) {
+            throw new ServiceException("dpp.error.task.notfound.expired", "The task does not exist or has expired");
         }
-        Map<String, DppQualityTaskObjSaveReqVO> collect = dppQualityTaskObjSaveReqVO.stream().collect(Collectors.toMap(s -> s.getDatasourceId() + s.getTableName(), Function.identity()));
-        List<DppQualityTaskEvaluateSaveReqVO> dppQualityTaskEvaluateSaveReqVO = updateReqVO.getDppQualityTaskEvaluateSaveReqVO();
-        if (dppQualityTaskEvaluateSaveReqVO != null) {
-            for (DppQualityTaskEvaluateSaveReqVO qualityTaskEvaluateSaveReqVO : dppQualityTaskEvaluateSaveReqVO) {
-                DppQualityTaskObjSaveReqVO dppQualityTaskObjSaveReqVO1 = collect.get(qualityTaskEvaluateSaveReqVO.getDatasourceId() + qualityTaskEvaluateSaveReqVO.getTableName());
-                if (dppQualityTaskObjSaveReqVO1 != null) {
-                    qualityTaskEvaluateSaveReqVO.setObjId(dppQualityTaskObjSaveReqVO1.getId());
-                    qualityTaskEvaluateSaveReqVO.setObjName(dppQualityTaskObjSaveReqVO1.getName());
-                }
-                handleCharacterValidationRule(qualityTaskEvaluateSaveReqVO);
-                if (qualityTaskEvaluateSaveReqVO.getId() != null) {
-                    dppQualityTaskEvaluateService.updateDppQualityTaskEvaluate(qualityTaskEvaluateSaveReqVO);
-                } else {
-                    qualityTaskEvaluateSaveReqVO.setTaskId(dictType.getId());
-                    dppQualityTaskEvaluateService.createDppQualityTaskEvaluate(qualityTaskEvaluateSaveReqVO);
-                }
-            }
-        }
-        return dppQualityTaskMapper.updateById(dictType);
+        savePlan(task.getId(), updateReqVO, true);
+        return 1;
     }
+
+    private void savePlan(Long taskId, DppQualityTaskSaveReqVO request, boolean editing) {
+        List<DppQualityTaskObjSaveReqVO> objects = request.getDppQualityTaskObjSaveReqVO();
+        List<DppQualityTaskEvaluateSaveReqVO> rules = request.getDppQualityTaskEvaluateSaveReqVO();
+        if (CollectionUtils.isEmpty(objects) || CollectionUtils.isEmpty(rules)) {
+            throw new ServiceException("请至少配置一个稽查对象和一条规则");
+        }
+        Set<Long> remainingObjects = new HashSet<>();
+        Set<Long> remainingRules = new HashSet<>();
+        if (editing) {
+            dppQualityTaskObjService.list(new LambdaQueryWrapperX<DppQualityTaskObjDO>()
+                    .eq(DppQualityTaskObjDO::getTaskId, taskId)).forEach(obj -> remainingObjects.add(obj.getId()));
+            dppQualityTaskEvaluateService.list(new LambdaQueryWrapperX<DppQualityTaskEvaluateDO>()
+                    .eq(DppQualityTaskEvaluateDO::getTaskId, taskId)).forEach(rule -> remainingRules.add(rule.getId()));
+        }
+
+        Map<String, DppQualityTaskObjSaveReqVO> targets = new HashMap<>();
+        for (DppQualityTaskObjSaveReqVO object : objects) {
+            String key = object.getDatasourceId() + ":" + object.getTableName();
+            if (object.getDatasourceId() == null || StringUtils.isBlank(object.getTableName())
+                    || targets.putIfAbsent(key, object) != null) {
+                throw new ServiceException("稽查对象缺少数据源、表名或重复配置");
+            }
+            object.setTaskId(taskId);
+            if (object.getId() == null) {
+                object.setId(dppQualityTaskObjService.createDppQualityTaskObj(object));
+            } else if (!remainingObjects.remove(object.getId()) || dppQualityTaskObjService.updateDppQualityTaskObj(object) != 1) {
+                throw new ServiceException("稽查对象已发生变化，请刷新后重试");
+            }
+        }
+
+        Set<Long> covered = new HashSet<>();
+        Set<String> names = new HashSet<>();
+        for (DppQualityTaskEvaluateSaveReqVO rule : rules) {
+            DppQualityTaskObjSaveReqVO target = targets.get(rule.getDatasourceId() + ":" + rule.getTableName());
+            if (target == null || target.getId() == null) {
+                throw new ServiceException("规则未关联有效的稽查对象");
+            }
+            if (StringUtils.isBlank(rule.getName()) || !names.add(rule.getName().trim())) {
+                throw new ServiceException("规则名称不能为空或重复");
+            }
+            covered.add(target.getId());
+            rule.setTaskId(taskId);
+            rule.setObjId(target.getId());
+            rule.setObjName(target.getName());
+            handleCharacterValidationRule(rule);
+            if (rule.getId() == null) {
+                dppQualityTaskEvaluateService.createDppQualityTaskEvaluate(rule);
+            } else if (!remainingRules.remove(rule.getId()) || dppQualityTaskEvaluateService.updateDppQualityTaskEvaluate(rule) != 1) {
+                throw new ServiceException("稽查规则已发生变化，请刷新后重试");
+            }
+        }
+        if (covered.size() != objects.size()) {
+            throw new ServiceException("每个稽查对象至少需要配置一条规则");
+        }
+
+        // Both child tables use logical deletion. Only accept removals explicitly requested for this task.
+        if (!matchesRemovals(remainingRules, request.getRemovedRuleIds())
+                || !matchesRemovals(remainingObjects, request.getRemovedObjectIds())) {
+            throw new ServiceException("稽查配置不完整或已变化，请刷新后重试");
+        }
+        if (!remainingRules.isEmpty() && dppQualityTaskEvaluateService.removeDppQualityTaskEvaluate(remainingRules) != remainingRules.size()) {
+            throw new ServiceException("移除稽查规则失败");
+        }
+        if (!remainingObjects.isEmpty() && dppQualityTaskObjService.removeDppQualityTaskObj(remainingObjects) != remainingObjects.size()) {
+            throw new ServiceException("移除稽查对象失败");
+        }
+    }
+
+    private static boolean matchesRemovals(Set<Long> remaining, List<Long> requested) {
+        return requested == null ? remaining.isEmpty() : remaining.equals(new HashSet<>(requested));
+    }
+
     @Override
     public int removeDppQualityTask(Collection<Long> idList) {
         // Batch delete data quality tasks
@@ -268,9 +295,13 @@ public class DppQualityTaskServiceImpl  extends ServiceImpl<DppQualityTaskMapper
         List<DppQualityTaskEvaluateDO> evaList = dppQualityTaskEvaluateService.list(evaWrapper);
 
         List<DppQualityTaskEvaluateRespVO> evaRespList = new ArrayList<>();
+        Map<Long, Long> sources = list.stream().filter(obj -> obj.getDatasourceId() != null).collect(Collectors.toMap(
+                DppQualityTaskObjDO::getId, DppQualityTaskObjDO::getDatasourceId));
         for (DppQualityTaskEvaluateDO eva : evaList) {
             handleCharacterValidationRule(eva);
-            evaRespList.add(BeanUtils.toBean(eva, DppQualityTaskEvaluateRespVO.class));
+            DppQualityTaskEvaluateRespVO response = BeanUtils.toBean(eva, DppQualityTaskEvaluateRespVO.class);
+            response.setDatasourceId(sources.get(eva.getObjId()));
+            evaRespList.add(response);
         }
 
         bean.setDppQualityTaskObjSaveReqVO(newList);
@@ -862,7 +893,7 @@ public class DppQualityTaskServiceImpl  extends ServiceImpl<DppQualityTaskMapper
         JSONObject jsonObject = JSONObject.parseObject(ruleJson);
         String useRegexFlag = MapUtils.getString(jsonObject, "useRegexFlag", "0");
 
-        if (StringUtils.equals("0",useRegexFlag)) {
+        if (StringUtils.equals("0",useRegexFlag) && jsonObject.getJSONArray("allowedChars") != null) {
             List<String> lists = jsonObject.getJSONArray("allowedChars").toJavaList(String.class);
             String regex = validateInputWithRegex(lists);
 

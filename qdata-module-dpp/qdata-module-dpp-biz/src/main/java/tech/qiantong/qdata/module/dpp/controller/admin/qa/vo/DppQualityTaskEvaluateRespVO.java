@@ -94,6 +94,8 @@ public class DppQualityTaskEvaluateRespVO implements Serializable {
     @Schema(description = "评测对象ID", example = "")
     private Long objId;
 
+    private Long datasourceId;
+
     @Excel(name = "稽查对象名称")
     @Schema(description = "稽查对象名称", example = "")
     private String objName;

@@ -593,19 +593,19 @@
               >
                 <template #default="scope">
                   <!--                                    <el-button link type="primary" icon="view"-->
-                  <!--                                        @click="openRuleDialog(scope.row, scope.$index + 1, true)">View</el-button>-->
+                  <!--                                        @click="openRuleDialog(scope.row, true)">View</el-button>-->
                   <el-button
                     link
                     type="primary"
                     icon="Edit"
-                    @click="openRuleDialog(scope.row, scope.$index + 1)"
+                    @click="openRuleDialog(scope.row)"
                     >{{ td('common.button.update') }}</el-button
                   >
                   <el-button
                     link
                     type="danger"
                     icon="Delete"
-                    @click="handleRuleDelete(scope.$index + 1)"
+                    @click="handleRuleDelete(scope.row)"
                     >{{ td('common.button.delete') }}</el-button
                   >
                 </template>
@@ -670,7 +670,12 @@ import Crontab from "@/components/Crontab/index.vue";
 import { getColumnByAssetId } from "@/api/dpp/task/index.js";
 import { treeData } from "../data.js";
 
-const { td } = useDefaultLang();
+import { qualityLabels } from "@/views/da/quality/labels.js";
+import { coversTargets, mergeImportedRule, removeItem, targetKey } from "@/views/da/quality/qualityTask/plan.js";
+
+const { td, locale } = useDefaultLang();
+const removedRuleIds = [];
+const removedObjectIds = [];
 const { proxy } = getCurrentInstance();
 const route = useRoute();
 const loading = ref(false);
@@ -731,7 +736,7 @@ const dppQualityTaskEvaluateSaveReqVO = ref([...originList.value]);
 let loadingList = ref(false);
 const handleQuery = () => {
   dppQualityTaskEvaluateSaveReqVO.value = originList.value.filter((item) => {
-    if (queryParams.value.name && !item.name.includes(queryParams.value.name))
+    if (queryParams.value.name && !item.name?.includes(queryParams.value.name))
       return false;
     if (
       queryParams.value.dimensionType &&
@@ -765,7 +770,7 @@ function renameRuleToRuleConfig(data, obj) {
         return {
           ...item,
           id: undefined,
-          warningLevel: "2",
+          warningLevel: item.warningLevel ?? "2",
           datasourceId: obj?.datasourceId || "",
           tableName: obj?.tableName || col.tableName,
           evaColumn: evaColumnStr,
@@ -801,22 +806,9 @@ async function selectInspectionRule() {
 
           let addedCount = 0;
           obj.forEach((newRule) => {
-            // Rule unique identifier
-            const key = `${newRule.tableName}_${newRule.evaColumn}_${newRule.ruleName}`;
-            // Find if the same rule already exists
-            const existIndex = originList.value.findIndex(
-              (r) => `${r.tableName}_${r.evaColumn}_${r.ruleName}` === key
-            );
-            if (existIndex > -1) {
-              // Cover
-              originList.value.splice(existIndex, 1, newRule);
-            } else {
-              // Append
-              originList.value.push(newRule);
-              addedCount++;
-            }
+            if (mergeImportedRule(originList.value, newRule)) addedCount++;
           });
-          dppQualityTaskEvaluateSaveReqVO.value = [...originList.value];
+          handleQuery();
 
           if (addedCount > 0) {
             ElMessage.success(
@@ -841,7 +833,7 @@ async function selectInspectionRule() {
 const resetQuery = () => {
   queryParams.value = {
     name: "",
-    qualityDim: "",
+    dimensionType: "",
     publishStatus: "",
   };
   dppQualityTaskEvaluateSaveReqVO.value = [...originList.value];
@@ -899,7 +891,7 @@ const data = reactive({
     pageNum: 1,
     pageSize: 10,
     name: "",
-    qualityDim: "",
+    dimensionType: "",
     publishStatus: "",
   },
   stepsList: [
@@ -914,6 +906,7 @@ const data = reactive({
 
 const { form, stepsList, activeReult, loadingOptions, queryParams, active } =
   toRefs(data);
+const initialTask = { ...form.value };
 const formRef = ref();
 
 const priorityOptions = ref([
@@ -929,20 +922,16 @@ const inspectionTargetDialog = ref();
 const openDialog = (row, index) => {
   inspectionTargetDialog.value.openDialog(row, index);
 };
-function handleDelete(row) {
-  const idxTable = dppQualityTaskObjSaveReqVO.value.findIndex(
-    (item) => item.ruleName == row.ruleName
-  );
-  if (idxTable !== -1) {
-    dppQualityTaskObjSaveReqVO.value.splice(idxTable, 1);
-  } else {
-    proxy.$message.warning(td('da.qualityTask.deleteFailed'));
-  }
+function hasRules(target) {
+  return originList.value.some(rule => targetKey(rule) === targetKey(target));
 }
-function handleRuleDelete(index) {
-  const realIndex = Number(index) - 1;
-  originList.value.splice(realIndex, 1);
-  dppQualityTaskEvaluateSaveReqVO.value = originList.value;
+function handleDelete(row) {
+  if (hasRules(row)) return ElMessage.warning(qualityLabels(locale.value).inUse);
+  removeItem(dppQualityTaskObjSaveReqVO.value, row, removedObjectIds);
+}
+function handleRuleDelete(row) {
+  removeItem(originList.value, row, removedRuleIds);
+  handleQuery();
 }
 async function handleNextStep() {
   try {
@@ -959,6 +948,12 @@ async function handleNextStep() {
 function Inspectionconfirm(obj, mode) {
   const index = Number(mode) - 1;
   const list = dppQualityTaskObjSaveReqVO.value;
+  if (list[index] && targetKey(list[index]) !== targetKey(obj) && hasRules(list[index])) {
+    return ElMessage.warning(qualityLabels(locale.value).inUse);
+  }
+  if (list.some((item, i) => i !== index && targetKey(item) === targetKey(obj))) {
+    return ElMessage.warning(qualityLabels(locale.value).duplicate);
+  }
   const isDuplicate = list.some((item, i) => {
     if (index >= 0) {
       return i != index && item.name == obj.name;
@@ -973,9 +968,9 @@ function Inspectionconfirm(obj, mode) {
   }
 
   if (!isNaN(index) && index >= 0 && index < list.length) {
-    list.splice(index, 1, obj);
+    list.splice(index, 1, { ...obj, id: list[index].id });
   } else {
-    list.push(obj);
+    list.push({ ...obj, id: undefined });
   }
 
   inspectionTargetDialog.value.closeDialog();
@@ -985,8 +980,8 @@ let ruleSelectorDialog = ref();
 const openRuleSelector = (row) => {
   ruleSelectorDialog.value.openDialog(row);
 };
-const openRuleDialog = (row, index, falg) => {
-  ruleSelectorDialog.value.openDialog(row, index, falg);
+const openRuleDialog = (row, readOnly) => {
+  ruleSelectorDialog.value.openDialog(row, originList.value.indexOf(row) + 1, readOnly);
 };
 function RuleSelectorconfirm(obj, mode) {
   const index = Number(mode) - 1;
@@ -1005,12 +1000,12 @@ function RuleSelectorconfirm(obj, mode) {
   }
 
   if (!isNaN(index) && index >= 0 && index < list.length) {
-    list.splice(index, 1, obj);
+    list.splice(index, 1, { ...obj, id: list[index].id });
   } else {
-    list.push(obj);
+    list.push({ ...obj, id: undefined });
   }
 
-  dppQualityTaskEvaluateSaveReqVO.value = list;
+  handleQuery();
   ruleSelectorDialog.value.closeDialog();
 }
 
@@ -1019,6 +1014,10 @@ const handleSuccess = () => {
   router.push("/da/quality/qualityTask");
 };
 async function submitForm() {
+  if (!coversTargets(dppQualityTaskObjSaveReqVO.value, originList.value)) {
+    ElMessage.warning(qualityLabels(locale.value).coverage);
+    return;
+  }
   loadingInstance.value = true;
   try {
     await formRef.value?.validate();
@@ -1029,19 +1028,14 @@ async function submitForm() {
     return;
   }
   try {
-    const res = form.value.id
-      ? await updateDppQualityTask({
-          ...form.value,
-          dppQualityTaskObjSaveReqVO: dppQualityTaskObjSaveReqVO.value,
-          dppQualityTaskEvaluateSaveReqVO:
-            dppQualityTaskEvaluateSaveReqVO.value,
-        })
-      : await addDppQualityTask({
-          ...form.value,
-          dppQualityTaskObjSaveReqVO: dppQualityTaskObjSaveReqVO.value,
-          dppQualityTaskEvaluateSaveReqVO:
-            dppQualityTaskEvaluateSaveReqVO.value,
-        });
+    const save = form.value.id ? updateDppQualityTask : addDppQualityTask;
+    const res = await save({
+      ...form.value,
+      dppQualityTaskObjSaveReqVO: dppQualityTaskObjSaveReqVO.value,
+      dppQualityTaskEvaluateSaveReqVO: originList.value,
+      removedRuleIds,
+      removedObjectIds,
+    });
 
     // response handling
     if (res.code == "200") {
@@ -1065,6 +1059,7 @@ async function getDppQualityTaskinfo() {
   const _id = id;
   try {
     const response = await getDppQualityTask(_id);
+    if (_id !== id) return;
     const {
       dppQualityTaskObjSaveReqVO, //object
       dppQualityTaskEvaluateRespVOS, // rules
@@ -1089,7 +1084,14 @@ async function getDppQualityTaskinfo() {
 watch(
   () => route.query.id,
   (newId) => {
-    id = newId; // If id is empty, the default value 1 is used
+    id = newId;
+    removedRuleIds.length = 0;
+    removedObjectIds.length = 0;
+    form.value = { ...initialTask };
+    activeReult.value = 0;
+    dppQualityTaskObjSaveReqVO.value = [];
+    originList.value = [];
+    resetQuery();
     if (id) {
       getDppQualityTaskinfo();
     }

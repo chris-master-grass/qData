@@ -52,6 +52,7 @@
             </div>
         </div>
         <div class="app-container  stagingIndex" v-loading="loading" v-if="taskData.id">
+            <QualityReport v-if="reportLog && resultsReady" :log="reportLog" :rows="ruleList" />
             <el-row gutter="20" class="top-section">
                 <!-- Rating on the left -->
                 <el-col :xs="24" :sm="24" :md="12" class="stats-panel">
@@ -162,6 +163,14 @@
                                 <template #default="scope">{{ scope.row.ruleName || '-' }}</template>
                             </el-table-column>
 
+                            <el-table-column :label="labels.level" width="120" align="center">
+                                <template #default="{ row }">
+                                    <el-tag v-if="row.alertLevel !== null" :type="alertColors[row.alertLevel]">
+                                        {{ labels.levels[row.alertLevel] ?? labels.unknown }}
+                                    </el-tag>
+                                    <span v-else>-</span>
+                                </template>
+                            </el-table-column>
                             <el-table-column v-if="getColumnVisibility(7)" :label="td('dpp.asset.detail.quality.problemDataRatio')" align="left"
                                 prop="proportion" :show-overflow-tooltip="{ effect: 'light' }">
                                 <template #default="scope">
@@ -216,14 +225,18 @@
 
 <script setup>
 import * as echarts from 'echarts';
-import { ref, nextTick, onMounted, onBeforeUnmount, watch } from 'vue';
+import { computed, ref, nextTick, onMounted, onBeforeUnmount, watch } from 'vue';
 import moment from 'moment';
 const { proxy } = getCurrentInstance();
 import useDefaultLang from "@/composables/useDefaultLang";
 import qualityTaskDialog from '../components/qualityTaskAdd.vue';
+import QualityReport from '@/views/da/quality/qualityTaskLog/components/QualityReport.vue';
+import { qualityLabels } from '@/views/da/quality/labels.js';
+import { alertColors, ruleAlert, ruleSnapshot } from '@/views/da/quality/qualityTaskLog/report.js';
 import ProblemDialog from '@/views/da/quality/qualityTaskLog/components/problemData.vue';
 
 import {
+    getDppQualityLog,
     statisticsEvaluateOne,
     statisticsEvaluateTow,
     statisticsEvaluateTable
@@ -314,12 +327,7 @@ const chartRef = ref(null);
 let chartInstance = null;
 let problemDialogRef = ref();
 function getEvaluateName(row) {
-    if (!row.rule) return '-';
-    try {
-        return JSON.parse(row.rule)?.evaluateName || '-';
-    } catch {
-        return '-';
-    }
+    return ruleSnapshot(row).evaluateName || '-';
 }
 const openDialog = (row) => {
     problemDialogRef.value?.open(row);
@@ -332,6 +340,9 @@ const rangeOptions = [
     { label: td('dpp.asset.detail.quality.last30Days'), value: '30' }
 ];
 
+const labels = computed(() => qualityLabels(locale.value));
+const reportLog = ref(null);
+const resultsReady = ref(false);
 const ruleList = ref([]);
 const summaryList = ref([]);
 const loading = ref(false);
@@ -476,14 +487,18 @@ const loadScoreAndSummary = async () => {
 // Rule list
 const loadRuleTable = async () => {
     try {
-        const res = await statisticsEvaluateTable(id.value);
+        const runId = id.value;
+        const res = await statisticsEvaluateTable(runId);
+        if (runId !== id.value) return;
         if (res.data && Array.isArray(res.data)) {
             ruleList.value = res.data.map(item => {
                 return {
                     ...item,
+                    alertLevel: ruleAlert(item),
                     columnLabel: getLabelsByColumnName(item, item.columnName)
                 };
             });
+            resultsReady.value = true;
         } else {
             ruleList.value = [];
         }
@@ -527,11 +542,16 @@ const fetchData = async () => {
         const res = await getQualityTaskAsset({ assetId: props.form1?.id });
         taskData.value = res.data ?? {};
         id.value = taskData.value.logId;
+        reportLog.value = null;
+        resultsReady.value = false;
         summaryList.value = [];
         ruleList.value = [];
         if (id.value) {
             await nextTick();
-            await Promise.all([loadScoreAndSummary(), loadRuleTable(), loadTrendChart()]);
+            const [run] = await Promise.all([
+                getDppQualityLog(id.value), loadScoreAndSummary(), loadRuleTable(), loadTrendChart()
+            ]);
+            if (run.data?.id == id.value) reportLog.value = run.data;
         } else {
             chartInstance?.clear();
         }
