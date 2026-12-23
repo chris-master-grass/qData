@@ -127,4 +127,6 @@ public interface IDgDataCategoryService extends IService<DgDataCategoryDO> {
     int updateCatCode(String codeOld, String codeNew);
 
     List<DgDataCategoryDO> getDgDataCategoryList(DgDataCategoryPageReqVO dgDataCategory);
+
+    boolean batchDataLevel(List<Long> ids, Long dataLevelId);
 }

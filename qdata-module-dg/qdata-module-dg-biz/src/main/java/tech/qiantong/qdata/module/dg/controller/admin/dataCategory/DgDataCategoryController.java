@@ -18,8 +18,8 @@
 
 package tech.qiantong.qdata.module.dg.controller.admin.dataCategory;
 
+import org.springframework.security.access.prepost.PreAuthorize;
 import cn.hutool.core.date.DateUtil;
-import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.validation.annotation.Validated;
@@ -55,8 +55,9 @@ public class DgDataCategoryController extends BaseController {
     private IDgDataCategoryService dgDataCategoryService;
 
     @Operation(summary = "Query data category tree list")
+    @PreAuthorize("@ss.hasPermi('dg:dataCategory:list')")
     @GetMapping("/selectTree")
-    public CommonResult<List<DgDataCategoryTreeRespVO>> selectTree(@RequestParam(required = false) String type) {
+    public CommonResult<List<DgDataCategoryTreeRespVO>> selectTree(@RequestParam(value = "type", required = false) String type) {
         if (StringUtils.isBlank(type)) {
             type = "1";
         }
@@ -66,7 +67,7 @@ public class DgDataCategoryController extends BaseController {
 
     // Query the data category list with pagination
     @Operation(summary = "Query data category list")
-    //@PreAuthorize("@ss.hasPermi('dg:dataCategory:list')")
+    @PreAuthorize("@ss.hasPermi('dg:dataCategory:list')")
     @GetMapping("/list")
     public CommonResult<PageResult<DgDataCategoryRespVO>> list(DgDataCategoryPageReqVO dgDataCategory) {
         PageResult<DgDataCategoryDO> page = dgDataCategoryService.getDgDataCategoryPage(dgDataCategory);
@@ -74,7 +75,7 @@ public class DgDataCategoryController extends BaseController {
     }
 
     @Operation(summary = "Query data category list")
-    //@PreAuthorize("@ss.hasPermi('dg:dataCategory:list')")
+    @PreAuthorize("@ss.hasPermi('dg:dataCategory:list')")
     @GetMapping("/listAll")
     public CommonResult<List<DgDataCategoryRespVO>> listAll(DgDataCategoryPageReqVO dgDataCategory) {
         List<DgDataCategoryDO> page = dgDataCategoryService.getDgDataCategoryList(dgDataCategory);
@@ -83,7 +84,7 @@ public class DgDataCategoryController extends BaseController {
 
 
     @Operation(summary = "Get data category detail info")
-    //@PreAuthorize("@ss.hasPermi('dg:dataCategory:query')")
+    @PreAuthorize("@ss.hasPermi('dg:dataCategory:query')")
     @GetMapping(value = "/{id}")
     public CommonResult<DgDataCategoryRespVO> getInfo(@PathVariable("id") Long id) {
         DgDataCategoryDO dgDataCategoryDO = dgDataCategoryService.getDgDataCategoryById(id);
@@ -91,7 +92,7 @@ public class DgDataCategoryController extends BaseController {
     }
 
     @Operation(summary = "Create data category")
-    //@PreAuthorize("@ss.hasPermi('dg:dataCategory:add')")
+    @PreAuthorize("@ss.hasPermi('dg:dataCategory:add')")
     @Log(title = "log.op.title.dg.data.category", businessType = BusinessType.INSERT)
     @PostMapping
     public CommonResult<Long> add(@Valid @RequestBody DgDataCategorySaveReqVO dgDataCategory) {
@@ -102,7 +103,7 @@ public class DgDataCategoryController extends BaseController {
     }
 
     @Operation(summary = "Update data category")
-    //@PreAuthorize("@ss.hasPermi('dg:dataCategory:edit')")
+    @PreAuthorize("@ss.hasPermi('dg:dataCategory:edit')")
     @Log(title = "log.op.title.dg.data.category", businessType = BusinessType.UPDATE)
     @PutMapping
     public CommonResult<Integer> edit(@Valid @RequestBody DgDataCategorySaveReqVO dgDataCategory) {
@@ -113,18 +114,18 @@ public class DgDataCategoryController extends BaseController {
     }
 
     @Operation(summary = "Batch set data level")
-    //@PreAuthorize("@ss.hasPermi('dg:dataCategory:edit')")
+    @PreAuthorize("@ss.hasPermi('dg:dataCategory:edit')")
     @Log(title = "log.op.title.dg.data.category.batch.set", businessType = BusinessType.UPDATE)
     @PutMapping("/batchDataLevel")
     public CommonResult<Boolean> batchDataLevel(@RequestBody DgDataCategoryBatchDataLevelReqVO reqVO) {
-        return CommonResult.toAjax(dgDataCategoryService.update(Wrappers.lambdaUpdate(DgDataCategoryDO.class).set(DgDataCategoryDO::getDataLevelId, reqVO.getDataLevelId()).in(DgDataCategoryDO::getId, reqVO.getIds())));
+        return CommonResult.toAjax(dgDataCategoryService.batchDataLevel(reqVO.getIds(), reqVO.getDataLevelId()));
     }
 
     @Operation(summary = "Delete data category")
-    //@PreAuthorize("@ss.hasPermi('dg:dataCategory:remove')")
+    @PreAuthorize("@ss.hasPermi('dg:dataCategory:remove')")
     @Log(title = "log.op.title.dg.data.category", businessType = BusinessType.DELETE)
     @DeleteMapping("/{ids}")
-    public CommonResult<Integer> remove(@PathVariable Long[] ids) {
+    public CommonResult<Integer> remove(@PathVariable("ids") Long[] ids) {
         return CommonResult.toAjax(dgDataCategoryService.removeDgDataCategory(Arrays.asList(ids)));
     }
 

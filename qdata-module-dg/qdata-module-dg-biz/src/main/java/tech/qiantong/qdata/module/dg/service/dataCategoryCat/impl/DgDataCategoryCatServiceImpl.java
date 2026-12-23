@@ -69,8 +69,28 @@ public class DgDataCategoryCatServiceImpl extends ServiceImpl<DgDataCategoryCatM
         return dgDataCategoryCatMapper.selectPage(pageReqVO);
     }
 
+    private void validateParent(DgDataCategoryCatSaveReqVO req) {
+        if (StringUtils.isBlank(req.getName()) || req.getParentId() == null) {
+            throw new ServiceException("请输入目录名称并选择上级目录");
+        }
+        Long parentId = req.getParentId();
+        java.util.Set<Long> seen = new java.util.HashSet<>();
+        while (parentId != 0) {
+            if (parentId.equals(req.getId()) || !seen.add(parentId)) {
+                throw new ServiceException("上级目录不能是当前目录或其子目录");
+            }
+            DgDataCategoryCatDO parent = baseMapper.selectById(parentId);
+            if (parent == null) {
+                throw new ServiceException("上级目录不存在");
+            }
+            parentId = parent.getParentId();
+        }
+    }
+
     @Override
     public Long createDgDataCategoryCat(DgDataCategoryCatSaveReqVO createReqVO) {
+        createReqVO.setId(null);
+        validateParent(createReqVO);
         DgDataCategoryCatDO dictType = BeanUtils.toBean(createReqVO, DgDataCategoryCatDO.class);
         dictType.setCode(createCode(createReqVO.getParentId(), null));
         dgDataCategoryCatMapper.insert(dictType);
@@ -83,10 +103,8 @@ public class DgDataCategoryCatServiceImpl extends ServiceImpl<DgDataCategoryCatM
         if (catDO == null) {
             return 0;
         }
-        //Check if it selected itself
-        if (catDO.getId().equals(updateReqVO.getParentId())) {
-            throw new ServiceException("dg.error.parent.self", "Cannot select self as parent category");
-        }
+        validateParent(updateReqVO);
+        updateReqVO.setCode(catDO.getCode());
         //Check parent-child relationship change
         boolean flag = false;
         if (!catDO.getParentId().equals(updateReqVO.getParentId())) {
@@ -98,9 +116,10 @@ public class DgDataCategoryCatServiceImpl extends ServiceImpl<DgDataCategoryCatM
         DgDataCategoryCatDO updateObj = BeanUtils.toBean(updateReqVO, DgDataCategoryCatDO.class);
         int i = dgDataCategoryCatMapper.updateById(updateObj);
 
-        dgDataCategoryService.updateCatCode(catDO.getCode(), updateObj.getCode());
+
         //Check if parent-child relationship has changed
         if (flag) {
+            dgDataCategoryService.updateCatCode(catDO.getCode(), updateObj.getCode());
             //Update all children
             changeCodeByPid(updateObj.getId(), updateObj.getCode());
         }
@@ -109,6 +128,10 @@ public class DgDataCategoryCatServiceImpl extends ServiceImpl<DgDataCategoryCatM
 
     @Override
     public int removeDgDataCategoryCat(Collection<Long> idList) {
+        if (baseMapper.selectCount(Wrappers.lambdaQuery(DgDataCategoryCatDO.class)
+                .in(DgDataCategoryCatDO::getParentId, idList)) > 0) {
+            throw new ServiceException("目录包含子目录，不能删除");
+        }
         List<DgDataCategoryCatDO> attApiCatDOS = baseMapper.selectBatchIds(idList);
         for (DgDataCategoryCatDO catDO : attApiCatDOS) {
             Long countData = dgDataCategoryService.getCountByCatCode(catDO.getCode());

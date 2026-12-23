@@ -61,24 +61,62 @@ public class DgDesensitizeAssetcolumnServiceImpl  extends ServiceImpl<DgDesensit
         return dgDesensitizeAssetcolumnMapper.selectPage(pageReqVO);
     }
 
+    private void validateBinding(DgDesensitizeAssetcolumnDO binding, DgDesensitizeAssetcolumnDO old) {
+        if (old != null) {
+            if (binding.getAssetId() == null) binding.setAssetId(old.getAssetId());
+            if (binding.getAssetcolumnId() == null) binding.setAssetcolumnId(old.getAssetcolumnId());
+            if (binding.getDataCategoryId() == null) binding.setDataCategoryId(old.getDataCategoryId());
+            boolean changed = !old.getAssetId().equals(binding.getAssetId())
+                    || !old.getAssetcolumnId().equals(binding.getAssetcolumnId())
+                    || !old.getDataCategoryId().equals(binding.getDataCategoryId());
+            // Even a stale binding must be deactivatable before it can be repaired.
+            if (!changed && Boolean.FALSE.equals(binding.getValidFlag())) {
+                return;
+            }
+            if (changed && Boolean.TRUE.equals(old.getValidFlag())) {
+                throw new ServiceException("请先停用绑定，再修改资产、字段或分类");
+            }
+        }
+        if (binding.getAssetId() == null || binding.getAssetcolumnId() == null
+                || dgDesensitizeAssetcolumnMapper.lockAssetField(binding.getAssetId(), binding.getAssetcolumnId()) == null) {
+            throw new ServiceException("请选择所属资产下的有效字段");
+        }
+        if (binding.getDataCategoryId() == null
+                || dgDesensitizeAssetcolumnMapper.lockEnabledCategory(binding.getDataCategoryId()) == null) {
+            throw new ServiceException("请选择有效的数据分类，并检查目录和分级是否可用");
+        }
+        if (dgDesensitizeAssetcolumnMapper.selectCount(new LambdaQueryWrapper<DgDesensitizeAssetcolumnDO>()
+                .eq(DgDesensitizeAssetcolumnDO::getAssetcolumnId, binding.getAssetcolumnId())
+                .ne(old != null, DgDesensitizeAssetcolumnDO::getId, binding.getId())) > 0) {
+            throw new ServiceException("该字段已有敏感绑定，请修改现有记录");
+        }
+    }
+
     @Override
     public Long createDgDesensitizeAssetcolumn(DgDesensitizeAssetcolumnSaveReqVO createReqVO) {
         DgDesensitizeAssetcolumnDO dictType = BeanUtils.toBean(createReqVO, DgDesensitizeAssetcolumnDO.class);
+        dictType.setId(null);
+        validateBinding(dictType, null);
         dgDesensitizeAssetcolumnMapper.insert(dictType);
         return dictType.getId();
     }
 
     @Override
     public int updateDgDesensitizeAssetcolumn(DgDesensitizeAssetcolumnSaveReqVO updateReqVO) {
-        // Related validation
-
-        // Update desensitize list relationship
         DgDesensitizeAssetcolumnDO updateObj = BeanUtils.toBean(updateReqVO, DgDesensitizeAssetcolumnDO.class);
+        DgDesensitizeAssetcolumnDO old = dgDesensitizeAssetcolumnMapper.selectById(updateObj.getId());
+        if (old == null) {
+            throw new ServiceException("敏感绑定不存在");
+        }
+        validateBinding(updateObj, old);
         return dgDesensitizeAssetcolumnMapper.updateById(updateObj);
     }
     @Override
     public int removeDgDesensitizeAssetcolumn(Collection<Long> idList) {
-        // Batch delete desensitize list relationships
+        if (dgDesensitizeAssetcolumnMapper.selectCount(new LambdaQueryWrapper<DgDesensitizeAssetcolumnDO>()
+                .in(DgDesensitizeAssetcolumnDO::getId, idList).eq(DgDesensitizeAssetcolumnDO::getValidFlag, true)) > 0) {
+            throw new ServiceException("请先停用敏感绑定再删除");
+        }
         return dgDesensitizeAssetcolumnMapper.deleteBatchIds(idList);
     }
 
@@ -138,6 +176,7 @@ public class DgDesensitizeAssetcolumnServiceImpl  extends ServiceImpl<DgDesensit
                         if (dgDesensitizeAssetcolumnId != null) {
                             DgDesensitizeAssetcolumnDO existingDgDesensitizeAssetcolumn = dgDesensitizeAssetcolumnMapper.selectById(dgDesensitizeAssetcolumnId);
                             if (existingDgDesensitizeAssetcolumn != null) {
+                                validateBinding(dgDesensitizeAssetcolumnDO, existingDgDesensitizeAssetcolumn);
                                 dgDesensitizeAssetcolumnMapper.updateById(dgDesensitizeAssetcolumnDO);
                                 successNum++;
                                 successMessages.add(MessageUtils.messageWithFallback("dg.import.update.success",
@@ -157,6 +196,8 @@ public class DgDesensitizeAssetcolumnServiceImpl  extends ServiceImpl<DgDesensit
                         queryWrapper.eq("id", dgDesensitizeAssetcolumnId);
                         DgDesensitizeAssetcolumnDO existingDgDesensitizeAssetcolumn = dgDesensitizeAssetcolumnMapper.selectOne(queryWrapper);
                         if (existingDgDesensitizeAssetcolumn == null) {
+                            dgDesensitizeAssetcolumnDO.setId(null);
+                            validateBinding(dgDesensitizeAssetcolumnDO, null);
                             dgDesensitizeAssetcolumnMapper.insert(dgDesensitizeAssetcolumnDO);
                             successNum++;
                             successMessages.add(MessageUtils.messageWithFallback("dg.import.insert.success",

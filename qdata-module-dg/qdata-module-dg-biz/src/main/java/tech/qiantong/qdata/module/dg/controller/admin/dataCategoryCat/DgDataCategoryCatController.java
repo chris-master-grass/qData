@@ -63,6 +63,7 @@ public class DgDataCategoryCatController extends BaseController {
     private IDgDataCategoryCatService dgDataCategoryCatService;
 
     @Operation(summary = "Query data category - category list")
+    @PreAuthorize("@ss.hasPermi('dg:dataCategoryCat:list')")
     @GetMapping("/list")
     public CommonResult<List<DgDataCategoryCatRespVO>> list() {
         List<DgDataCategoryCatDO> dgDataCategoryCatDOList = dgDataCategoryCatService.getDgDataCategoryCatList();
@@ -70,6 +71,7 @@ public class DgDataCategoryCatController extends BaseController {
     }
 
     @Operation(summary = "Get data category - category details")
+    @PreAuthorize("@ss.hasPermi('dg:dataCategoryCat:query')")
     @GetMapping(value = "/{id}")
     public CommonResult<DgDataCategoryCatRespVO> getInfo(@PathVariable("id") Long id) {
         DgDataCategoryCatDO dgDataCategoryCatDO = dgDataCategoryCatService.getDgDataCategoryCatById(id);
@@ -77,7 +79,7 @@ public class DgDataCategoryCatController extends BaseController {
     }
 
     @Operation(summary = "Add data category - category")
-//    @PreAuthorize("@ss.hasPermi('dg:dataCategoryCat:add')")
+    @PreAuthorize("@ss.hasPermi('dg:dataCategoryCat:add')")
     @Log(title = "log.op.title.dg.data.category.cat", businessType = BusinessType.INSERT)
     @PostMapping
     public CommonResult<Long> add(@Valid @RequestBody DgDataCategoryCatSaveReqVO dgDataCategoryCat) {
@@ -88,7 +90,7 @@ public class DgDataCategoryCatController extends BaseController {
     }
 
     @Operation(summary = "Update data category - category")
-//    @PreAuthorize("@ss.hasPermi('dg:dataCategoryCat:edit')")
+    @PreAuthorize("@ss.hasPermi('dg:dataCategoryCat:edit')")
     @Log(title = "log.op.title.dg.data.category.cat", businessType = BusinessType.UPDATE)
     @PutMapping
     public CommonResult<Integer> edit(@Valid @RequestBody DgDataCategoryCatSaveReqVO dgDataCategoryCat) {
@@ -99,10 +101,10 @@ public class DgDataCategoryCatController extends BaseController {
     }
 
     @Operation(summary = "Delete data category - category")
-//    @PreAuthorize("@ss.hasPermi('dg:dataCategoryCat:remove')")
+    @PreAuthorize("@ss.hasPermi('dg:dataCategoryCat:remove')")
     @Log(title = "log.op.title.dg.data.category.cat", businessType = BusinessType.DELETE)
     @DeleteMapping("/{ids}")
-    public CommonResult<Integer> remove(@PathVariable Long[] ids) {
+    public CommonResult<Integer> remove(@PathVariable("ids") Long[] ids) {
         return CommonResult.toAjax(dgDataCategoryCatService.removeDgDataCategoryCat(Arrays.asList(ids)));
     }
 

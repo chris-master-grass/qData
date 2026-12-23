@@ -41,7 +41,7 @@
           type="danger"
           plain
           icon="Delete"
-          :disabled="!store.rows.length"
+          :disabled="!store.rows.some(row => row.validFlag === false)"
           @click="handleDelete"
           v-hasPermi="['dg:dgdesensitizelist:remove']"
         >
@@ -68,6 +68,10 @@
           </div>
         </template>
 
+        <template #dataCategory="{ row }">
+          <span v-if="row.dataCategoryName">{{ row.dataCategoryName }}</span>
+          <el-tag v-else type="warning">分类失效（ID {{ row.dataCategoryId }}）</el-tag>
+        </template>
         <template #dataLevel="{ row }">
           <div
             style="display: flex; align-items: center"
@@ -79,7 +83,7 @@
         </template>
 
         <template #validFlag="{ row }">
-          <el-switch
+          <el-switch v-hasPermi="['dg:dgdesensitizelist:edit']"
             v-model="row.validFlag"
             active-color="#13ce66"
             inactive-color="#ff4949"
@@ -142,7 +146,7 @@
         label-width="110px"
         @submit.prevent
        :label-position="labelPosition">
-        <AssetColumnSelect v-model="form" />
+        <AssetColumnSelect :key="form.id ?? 'new'" v-model="form" />
         <qt-form-item :label="td('common.texts.status')" prop="validFlag">
           <el-radio-group v-model="form.validFlag">
             <el-radio
@@ -154,14 +158,14 @@
             </el-radio>
           </el-radio-group>
         </qt-form-item>
-        <el-form-item :label="td('common.texts.description')" prop="assetDescription" class="row-full" :label-position="labelPosition">
+        <el-form-item :label="td('common.texts.description')" prop="description" class="row-full" :label-position="labelPosition">
           <el-input
-            v-model="form.assetDescription"
+            v-model="form.description"
             type="textarea"
             :placeholder="td('common.form.descriptionPlaceholder')"
             :min-height="192"
             show-word-limit
-            maxlength="500"
+            maxlength="256"
           />
         </el-form-item>
         <el-form-item :label="td('common.texts.remark')" prop="remark" class="row-full" :label-position="labelPosition">
@@ -171,7 +175,7 @@
             :placeholder="td('common.form.remarkPlaceholder')"
             :min-height="192"
             show-word-limit
-            maxlength="500"
+            maxlength="256"
           />
         </el-form-item>
       </el-form>
@@ -209,7 +213,7 @@
         </el-form-item>
         <el-form-item :label="td('dg.sensitiveList.dataCategory')" prop="dataCategoryName" :label-position="labelPosition">
           <div class="form-readonly">
-            {{ form.dataCategoryName ?? "-" }}
+            {{ form.dataCategoryName ?? `分类失效（ID ${form.dataCategoryId}）` }}
           </div>
         </el-form-item>
         <el-form-item :label="td('dg.sensitiveList.dataLevel')" prop="dataLevelName" :label-position="labelPosition">
@@ -235,9 +239,9 @@
             >{{ td('dg.sensitiveList.disabled') }}</el-tag
           >
         </el-form-item>
-        <el-form-item :label="td('common.texts.description')" prop="assetDescription" class="row-full" :label-position="labelPosition">
+        <el-form-item :label="td('common.texts.description')" prop="description" class="row-full" :label-position="labelPosition">
           <div class="form-readonly textarea">
-            {{ form.assetDescription ?? "-" }}
+            {{ form.description ?? "-" }}
           </div>
         </el-form-item>
         <el-form-item :label="td('common.texts.remark')" prop="remark" class="row-full" :label-position="labelPosition">
@@ -286,7 +290,6 @@ import AssetColumnSelect from "./components/AssetColumnSelect.vue";
 import { selectTreeDataCategory } from "@/api/dg/safety/dataCategory/dataCategory";
 import LevelBadge from "@/views/dg/safety/dataLevel/components/LevelBadge.vue";
 import { getCurrentInstance, onMounted, reactive, ref, toRefs } from "vue";
-import {delDesensitizeWhitelist} from "@/api/dg/safety/whitelist/desensitizeWhitelist.js";
 
 const { td } = useDefaultLang();
 const { proxy } = getCurrentInstance();
@@ -298,7 +301,6 @@ const store = reactive({
 });
 
 const dataCategoryList = ref([]);
-const allDataCategoryList = ref([]);
 
 function getStatusLabel(v) {
   if (v === true) return td('dg.sensitiveList.enabled');
@@ -313,7 +315,6 @@ function getStatusLabel(v) {
 function initDataCategoryOptions() {
   selectTreeDataCategory().then((res) => {
     const rawData = res?.data || [];
-    allDataCategoryList.value = rawData;
     const processTree = (nodes) => {
       return nodes.map((node) => {
         const newNode = { ...node };
@@ -359,6 +360,7 @@ const tableStore = reactive({
     {
       label: td('dg.sensitiveList.dataCategory'),
       prop: "dataCategoryName",
+      slot: "dataCategory",
       align: "left",
       width: 180,
       showOverflowTooltip: { effect: "light" },
@@ -411,9 +413,13 @@ const tableStore = reactive({
     },
   ],
   func: listDgDesensitizeList,
-  params: {
-    orderByColumn: "create_time",
-    isAsc: "descending",
+  params: {},
+  events: {
+    formatParams(params) {
+      if (params.isAsc === "ascending") params.isAsc = "asc";
+      if (params.isAsc === "descending") params.isAsc = "desc";
+      return params;
+    },
   },
 });
 const validFlagOptions = [
@@ -433,7 +439,7 @@ const searchStore = reactive({
       prop: "dataCategoryId",
       component: {
         is: "tree-select",
-        data: allDataCategoryList,
+        data: dataCategoryList,
         props: { value: "id", label: "name", children: "children" },
         valueKey: "id",
         placeholder: td('dg.sensitiveList.dataCategoryPlaceholder'),
@@ -465,7 +471,7 @@ function handleStatusChange(id, row, e) {
   proxy.$modal
     .confirm(td('dg.sensitiveList.confirmStatus', 'Are you sure to "{text}" "{name}"?', { text: text, name: row.assetName || "-" }))
     .then(function () {
-      updateDgDesensitizeList({ id, validFlag: row.validFlag }).then(() => {
+      return updateDgDesensitizeList({ id, validFlag: row.validFlag }).then(() => {
         proxy.$modal.msgSuccess(td('common.message.msgOpSuccess'));
         tableRef.value.getList();
       });
@@ -504,7 +510,7 @@ function reset() {
     assetcolumnComment: null,
     dataCategoryId: null,
     assetName: null,
-    assetDescription: null,
+    description: null,
     dataCategoryCode: null,
     dataCategoryName: null,
     dataLevelName: null,
@@ -523,7 +529,6 @@ function reset() {
 /** Add button operation */
 function handleAdd() {
   reset();
-  initDataCategoryOptions();
   open.value = true;
   title.value = td('dg.sensitiveList.addTitle');
 }
@@ -531,7 +536,6 @@ function handleAdd() {
 /** Modify button actions */
 function handleUpdate(row) {
   reset();
-  initDataCategoryOptions();
   const _id = row?.id;
   getDgDesensitizeList(_id).then((response) => {
     form.value = response.data;
@@ -542,7 +546,6 @@ function handleUpdate(row) {
 /** Detail button operation */
 function handleDetail(row) {
   reset();
-  initDataCategoryOptions();
   const _id = row?.id;
   getDgDesensitizeList(_id).then((response) => {
     form.value = response.data;
@@ -552,30 +555,21 @@ function handleDetail(row) {
 }
 
 /** submit button */
-function submitForm() {
+async function submitForm() {
   if (submitLoading.value) return;
   submitLoading.value = true;
-  proxy.$refs["sensitiveRef"].validate((valid) => {
-    if (valid) {
-      if (form.value.id != null) {
-        updateDgDesensitizeList(form.value).then(() => {
-          proxy.$modal.msgSuccess(td('common.message.editSuccess'));
-          open.value = false;
-          tableRef.value.getList();
-          submitLoading.value = false;
-        });
-      } else {
-        addDgDesensitizeList(form.value).then(() => {
-          proxy.$modal.msgSuccess(td('common.message.addSuccess'));
-          open.value = false;
-          tableRef.value.getList();
-          submitLoading.value = false;
-        });
-      }
-    } else {
-      submitLoading.value = false;
-    }
-  });
+  try {
+    const valid = await proxy.$refs["sensitiveRef"].validate().catch(() => false);
+    if (!valid) return;
+    const editing = form.value.id != null;
+    const save = editing ? updateDgDesensitizeList : addDgDesensitizeList;
+    await save(form.value);
+    proxy.$modal.msgSuccess(td(editing ? 'common.message.editSuccess' : 'common.message.addSuccess'));
+    open.value = false;
+    tableRef.value.getList();
+  } finally {
+    submitLoading.value = false;
+  }
 }
 
 /** Delete button action */
@@ -614,6 +608,7 @@ function handleDelete(row) {
         invalidIds.push(item.id);
       }
     });
+    if (!invalidIds.length) return;
     message.value=td('dg.sensitiveList.confirmDeleteCount', 'Can delete {canDelete}, cannot delete {cannotDelete}. Delete the deletable items?', { canDelete: invalidIds.length, cannotDelete: store.rows.length-invalidIds.length })
   }
   proxy.$modal

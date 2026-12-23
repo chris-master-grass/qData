@@ -70,7 +70,7 @@
           <el-button @click="resetQuery">
             <i class="iconfont-mini icon-a-zu22378 mr5"></i>{{ td('common.button.reset') }}
           </el-button>
-          <el-button type="primary" plain @click="handleAdd">
+          <el-button type="primary" plain @click="handleAdd" v-hasPermi="['dg:datalevel:add']">
             <i class="iconfont-mini icon-xinzeng mr5"></i>{{ td('common.button.add') }}
           </el-button>
         </el-form-item>
@@ -105,7 +105,7 @@
                     type="primary"
                     icon="View"
                     @click="handleDetail(item)"
-                    v-hasPermi="['dg:dataleve:query']"
+                    v-hasPermi="['dg:datalevel:query']"
                     >{{ td('common.button.details') }}</el-button
                   >
                   <el-button
@@ -115,7 +115,7 @@
                     icon="Edit"
                     @click="handleUpdate(item)"
                     :disabled="item.status == 1"
-                    v-hasPermi="['dg:dataleve:edit']"
+                    v-hasPermi="['dg:datalevel:edit']"
                     style="padding-right: 25px"
                     >{{ td('common.button.update') }}</el-button
                   >
@@ -127,7 +127,7 @@
                     :disabled="item.status == 1"
                     @click="handleDelete(item)"
                     style="padding-right: 25px"
-                    v-hasPermi="['dg:dataleve:remove']"
+                    v-hasPermi="['dg:datalevel:remove']"
                     >{{ td('common.button.delete') }}</el-button
                   >
                 </div>

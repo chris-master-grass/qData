@@ -18,6 +18,8 @@
 
 package tech.qiantong.qdata.module.dg.service.dataLevel.impl;
 
+import tech.qiantong.qdata.module.dg.dal.dataobject.dataCategory.DgDataCategoryDO;
+import tech.qiantong.qdata.module.dg.dal.mapper.dataCategory.DgDataCategoryMapper;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -54,6 +56,32 @@ import tech.qiantong.qdata.module.dg.service.dataLevel.IDgDataLevelService;
 public class DgDataLevelServiceImpl  extends ServiceImpl<DgDataLevelMapper,DgDataLevelDO> implements IDgDataLevelService {
     @Resource
     private DgDataLevelMapper dgDataLevelMapper;
+    @Resource
+    private DgDataCategoryMapper categoryMapper;
+
+    private void requireUnused(Collection<Long> ids) {
+        if (categoryMapper.selectCount(new LambdaQueryWrapper<DgDataCategoryDO>()
+                .in(DgDataCategoryDO::getDataLevelId, ids)) > 0) {
+            throw new ServiceException("分级已被数据分类引用，不能停用或删除");
+        }
+    }
+
+    private void validateLevel(DgDataLevelDO level) {
+        Long rank = level.getSensitiveLevel();
+        if (rank == null || rank < 1 || rank > 100 || StringUtils.isBlank(level.getName())
+                || level.getShortName() == null || !level.getShortName().matches("[a-zA-Z0-9_]{2,10}")) {
+            throw new ServiceException("请填写分级名称、2 至 10 位字母数字或下划线简称及 1 至 100 的敏感度");
+        }
+        if (dgDataLevelMapper.selectCount(new LambdaQueryWrapper<DgDataLevelDO>()
+                .ne(level.getId() != null, DgDataLevelDO::getId, level.getId())
+                .and(q -> q.eq(DgDataLevelDO::getSensitiveLevel, rank)
+                        .or().eq(DgDataLevelDO::getShortName, level.getShortName()))) > 0) {
+            throw new ServiceException("敏感度和分级简称不能重复");
+        }
+        if (level.getId() != null && Boolean.FALSE.equals(level.getValidFlag())) {
+            requireUnused(java.util.Collections.singletonList(level.getId()));
+        }
+    }
 
     @Override
     public PageResult<DgDataLevelDO> getDgDataLevelPage(DgDataLevelPageReqVO pageReqVO) {
@@ -63,26 +91,22 @@ public class DgDataLevelServiceImpl  extends ServiceImpl<DgDataLevelMapper,DgDat
     @Override
     public Long createDgDataLevel(DgDataLevelSaveReqVO createReqVO) {
         DgDataLevelDO dictType = BeanUtils.toBean(createReqVO, DgDataLevelDO.class);
-        // Sensitive level cannot be duplicated
-        if (dgDataLevelMapper.selectCount(new LambdaQueryWrapper<DgDataLevelDO>()
-                .eq(DgDataLevelDO::getSensitiveLevel, dictType.getSensitiveLevel())) > 0) {
-            throw new ServiceException("dg.error.duplicate.level", "Sensitive level cannot be duplicated");
-        }
+        dictType.setId(null);
+        validateLevel(dictType);
         dgDataLevelMapper.insert(dictType);
         return dictType.getId();
     }
 
     @Override
     public int updateDgDataLevel(DgDataLevelSaveReqVO updateReqVO) {
-        // Related validation
-
-        // Update data level
         DgDataLevelDO updateObj = BeanUtils.toBean(updateReqVO, DgDataLevelDO.class);
+        validateLevel(updateObj);
         return dgDataLevelMapper.updateById(updateObj);
     }
     @Override
     public int removeDgDataLevel(Collection<Long> idList) {
         // Batch delete data levels
+        requireUnused(idList);
         return dgDataLevelMapper.deleteBatchIds(idList);
     }
 
@@ -136,6 +160,7 @@ public class DgDataLevelServiceImpl  extends ServiceImpl<DgDataLevelMapper,DgDat
                         if (dgDataLevelId != null) {
                             DgDataLevelDO existingDgDataLevel = dgDataLevelMapper.selectById(dgDataLevelId);
                             if (existingDgDataLevel != null) {
+                                validateLevel(dgDataLevelDO);
                                 dgDataLevelMapper.updateById(dgDataLevelDO);
                                 successNum++;
                                 successMessages.add(MessageUtils.messageWithFallback("dg.import.update.success",
@@ -155,6 +180,8 @@ public class DgDataLevelServiceImpl  extends ServiceImpl<DgDataLevelMapper,DgDat
                         queryWrapper.eq("id", dgDataLevelId);
                         DgDataLevelDO existingDgDataLevel = dgDataLevelMapper.selectOne(queryWrapper);
                         if (existingDgDataLevel == null) {
+                            dgDataLevelDO.setId(null);
+                            validateLevel(dgDataLevelDO);
                             dgDataLevelMapper.insert(dgDataLevelDO);
                             successNum++;
                             successMessages.add(MessageUtils.messageWithFallback("dg.import.insert.success",
@@ -189,6 +216,7 @@ public class DgDataLevelServiceImpl  extends ServiceImpl<DgDataLevelMapper,DgDat
 
     @Override
     public List<DgDataLevelDO> getDgDataLevelListAll(DgDataLevelPageReqVO dgDataLevel) {
-        return dgDataLevelMapper.selectList();
+        return dgDataLevelMapper.selectList(new LambdaQueryWrapper<DgDataLevelDO>()
+                .eq(DgDataLevelDO::getValidFlag, true).orderByAsc(DgDataLevelDO::getSensitiveLevel));
     }
 }

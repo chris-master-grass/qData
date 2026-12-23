@@ -18,6 +18,11 @@
 
 package tech.qiantong.qdata.module.dg.service.dataCategory.impl;
 
+import tech.qiantong.qdata.module.dg.dal.dataobject.whitelist.DgDesensitizeWhitelistDO;
+import tech.qiantong.qdata.module.dg.dal.dataobject.desensitizeList.DgDesensitizeAssetcolumnDO;
+import tech.qiantong.qdata.module.dg.dal.mapper.whitelist.DgDesensitizeWhitelistMapper;
+import tech.qiantong.qdata.module.dg.dal.mapper.desensitizeList.DgDesensitizeAssetcolumnMapper;
+import tech.qiantong.qdata.module.dg.dal.mapper.dataLevel.DgDataLevelMapper;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -69,6 +74,62 @@ public class DgDataCategoryServiceImpl extends ServiceImpl<DgDataCategoryMapper,
 
     @Resource
     private IDgDesensitizeRuleService dgDesensitizeRuleService;
+    @Resource
+    private DgDataLevelMapper levelMapper;
+    @Resource
+    private DgDesensitizeAssetcolumnMapper bindingMapper;
+    @Resource
+    private DgDesensitizeWhitelistMapper whitelistMapper;
+
+    private void requireLevel(Long id) {
+        DgDataLevelDO level = id == null ? null : levelMapper.selectById(id);
+        if (level == null || !Boolean.TRUE.equals(level.getValidFlag())) {
+            throw new ServiceException("请选择已启用的数据分级");
+        }
+    }
+
+    private void validateCategory(DgDataCategoryDO category, DgDataCategoryDO old) {
+        if ((old == null || category.getName() != null) && StringUtils.isBlank(category.getName())) {
+            throw new ServiceException("分类名称不能为空");
+        }
+        if (old == null || category.getCatCode() != null || category.getCatId() != null) {
+            DgDataCategoryCatDO folder = category.getCatId() == null
+                    ? dgDataCategoryCatMapper.selectOne(DgDataCategoryCatDO::getCode, category.getCatCode())
+                    : dgDataCategoryCatMapper.selectById(category.getCatId());
+            if (folder == null || !Boolean.TRUE.equals(folder.getValidFlag())
+                    || (category.getCatCode() != null && !folder.getCode().equals(category.getCatCode()))) {
+                throw new ServiceException("分类目录不存在或目录编码不匹配");
+            }
+            category.setCatId(folder.getId());
+            category.setCatCode(folder.getCode());
+        }
+        if (old == null || category.getDataLevelId() != null || Boolean.TRUE.equals(category.getValidFlag())) {
+            requireLevel(category.getDataLevelId() == null && old != null ? old.getDataLevelId() : category.getDataLevelId());
+        }
+        if (old != null && Boolean.TRUE.equals(old.getValidFlag()) && Boolean.FALSE.equals(category.getValidFlag())) {
+            requireUnused(java.util.Collections.singletonList(old.getId()));
+        }
+    }
+
+    private void requireUnused(Collection<Long> ids) {
+        if (bindingMapper.selectCount(Wrappers.lambdaQuery(DgDesensitizeAssetcolumnDO.class)
+                .in(DgDesensitizeAssetcolumnDO::getDataCategoryId, ids)) > 0
+                || whitelistMapper.selectCount(Wrappers.lambdaQuery(DgDesensitizeWhitelistDO.class)
+                .in(DgDesensitizeWhitelistDO::getDataCategoryId, ids)) > 0
+                || dgDesensitizeRuleService.getCountByCategoryIds(ids) > 0) {
+            throw new ServiceException("分类已被敏感字段、规则或白名单引用，不能停用或删除");
+        }
+    }
+
+    @Override
+    public boolean batchDataLevel(List<Long> ids, Long dataLevelId) {
+        if (ids == null || ids.isEmpty() || ids.stream().anyMatch(java.util.Objects::isNull) || dgDataCategoryMapper.selectBatchIds(ids).size() != ids.size()) {
+            throw new ServiceException("请选择有效且不重复的数据分类");
+        }
+        requireLevel(dataLevelId);
+        return update(Wrappers.lambdaUpdate(DgDataCategoryDO.class)
+                .set(DgDataCategoryDO::getDataLevelId, dataLevelId).in(DgDataCategoryDO::getId, ids));
+    }
 
     @Override
     public PageResult<DgDataCategoryDO> getDgDataCategoryPage(DgDataCategoryPageReqVO pageReqVO) {
@@ -78,27 +139,26 @@ public class DgDataCategoryServiceImpl extends ServiceImpl<DgDataCategoryMapper,
     @Override
     public Long createDgDataCategory(DgDataCategorySaveReqVO createReqVO) {
         DgDataCategoryDO dictType = BeanUtils.toBean(createReqVO, DgDataCategoryDO.class);
+        dictType.setId(null);
+        validateCategory(dictType, null);
         dgDataCategoryMapper.insert(dictType);
         return dictType.getId();
     }
 
     @Override
     public int updateDgDataCategory(DgDataCategorySaveReqVO updateReqVO) {
-        // Related validation
-
-        // Update data category
         DgDataCategoryDO updateObj = BeanUtils.toBean(updateReqVO, DgDataCategoryDO.class);
+        DgDataCategoryDO old = dgDataCategoryMapper.selectById(updateReqVO.getId());
+        if (old == null) {
+            throw new ServiceException("数据分类不存在");
+        }
+        validateCategory(updateObj, old);
         return dgDataCategoryMapper.updateById(updateObj);
     }
 
     @Override
     public int removeDgDataCategory(Collection<Long> idList) {
-        //Check if it is used in rules
-        Long count = dgDesensitizeRuleService.getCountByCategoryIds(idList);
-        if (count > 0) {
-            throw new ServiceException("dg.error.delete.sensitive", "Contains sensitive rules, deletion is not allowed");
-        }
-        // Batch delete data categories
+        requireUnused(idList);
         return dgDataCategoryMapper.deleteBatchIds(idList);
     }
 
@@ -111,8 +171,8 @@ public class DgDataCategoryServiceImpl extends ServiceImpl<DgDataCategoryMapper,
                 .leftJoin(DgDataLevelDO.class, "l", DgDataLevelDO::getId, DgDataCategoryDO::getDataLevelId)
                 .leftJoin(DgDataCategoryCatDO.class, "c", DgDataCategoryCatDO::getCode, DgDataCategoryDO::getCatCode);
         lambdaWrapper.selectAll(DgDataCategoryDO.class)
-                .inIfPresent(DgDataCategoryDO::getId, id);
-        return dgDataCategoryMapper.selectOne(lambdaWrapper);
+                .eq(DgDataCategoryDO::getId, id);
+        return dgDataCategoryMapper.selectJoinOne(DgDataCategoryDO.class, lambdaWrapper);
     }
 
     @Override
@@ -214,7 +274,9 @@ public class DgDataCategoryServiceImpl extends ServiceImpl<DgDataCategoryMapper,
     @Override
     public List<DgDataCategoryTreeRespVO> selectTree(String type) {
         //Get category data
-        List<DgDataCategoryCatDO> dataCategoryCatDOList = dgDataCategoryCatMapper.selectList();
+        List<DgDataCategoryCatDO> dataCategoryCatDOList = dgDataCategoryCatMapper.selectList(
+                Wrappers.lambdaQuery(DgDataCategoryCatDO.class).eq(DgDataCategoryCatDO::getValidFlag, true)
+                        .orderByAsc(DgDataCategoryCatDO::getSortOrder, DgDataCategoryCatDO::getId));
         List<DgDataCategoryTreeRespVO> dataCategoryTreeRespVOList = dataCategoryCatDOList.stream()
                 .map(dataCategoryCatDO -> {
                     return DgDataCategoryTreeRespVO.builder()
@@ -243,8 +305,6 @@ public class DgDataCategoryServiceImpl extends ServiceImpl<DgDataCategoryMapper,
         Map<String, DgDataCategoryTreeRespVO> dataCategoryCatCodeMap = dataCategoryTreeRespVOList.stream().collect(Collectors.toMap(k -> k.getCatCode(), v -> v));
 
         //Get all valid categories
-
-
         MPJLambdaWrapperX<DgDataCategoryDO> lambdaWrapper = new MPJLambdaWrapperX<>();
 
         String subQuery = "(CASE WHEN r.id IS NOT NULL THEN '1' ELSE '0' END) AS desensitizationRulesFlag";
@@ -253,10 +313,11 @@ public class DgDataCategoryServiceImpl extends ServiceImpl<DgDataCategoryMapper,
         }
         lambdaWrapper.selectAll(DgDataCategoryDO.class)
                 .select(subQuery)
+                .innerJoin("DG_DATA_LEVEL l ON t.DATA_LEVEL_ID=l.ID AND l.DEL_FLAG='0' AND l.VALID_FLAG='1'")
                 .leftJoin("DG_DESENSITIZE_RULE r on t.id = r.DATA_CATEGORY_ID AND r.DEL_FLAG = '0'")
                 .leftJoin("DG_DESENSITIZE_WHITELIST w on t.id = w.DATA_CATEGORY_ID AND w.DEL_FLAG = '0'")
                 .eq(DgDataCategoryDO::getValidFlag, true);
-        List<DgDataCategoryDO> dataCategoryDOList = dgDataCategoryMapper.selectList(lambdaWrapper);
+        List<DgDataCategoryDO> dataCategoryDOList = dgDataCategoryMapper.selectJoinList(DgDataCategoryDO.class, lambdaWrapper);
 
         for (DgDataCategoryDO dgDataCategoryDO : dataCategoryDOList) {
             DgDataCategoryTreeRespVO dgDataCategoryTreeRespVO = dataCategoryCatCodeMap.get(dgDataCategoryDO.getCatCode());

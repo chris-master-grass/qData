@@ -189,23 +189,7 @@
         </el-col>
         <el-col :span="12">
           <el-form-item :label="td('dpp.column.dataCategory', 'Data Category')" prop="dataCategoryId" :label-position="labelPosition">
-            <el-select
-              v-model="form.dataCategoryId"
-              filterable
-              disabled
-              clearable
-              :placeholder="td('dpp.column.selectCategory', 'Please select category')"
-              @change="(val) => (form.dataCategoryId = val ?? null)"
-            >
-              <el-option
-                v-for="item in categoryList"
-                :key="item.id"
-                :label="item.name"
-                :value="item.id"
-                :disabled="!item.validFlag"
-              >
-              </el-option>
-            </el-select>
+            <el-input :model-value="currentCategoryName || '-'" readonly />
           </el-form-item>
         </el-col>
       </el-row>
@@ -616,9 +600,9 @@ import {
   getDaAssetColumn,
   updateDaAssetColumn,
 } from "@/api/da/asset/assetColumn.js";
-import { listDaSensitiveLevel } from "@/api/da/security/sensitiveLevel/sensitiveLevel";
 import { listDpDataElem } from "@/api/dp/dataElem/dataElem";
-import { listDataCategoryAll } from "@/api/dg/safety/dataCategory/dataCategory.js";
+import { listDgDesensitizeList } from "@/api/dg/safety/DgDesensitizeList";
+import { checkPermi } from "@/utils/permission";
 import { listAttTag, addAttTag } from "@/api/da/term/tag.js";
 import { listAttTagCat } from "@/api/da/term/tagCat.js";
 import { addTermColumnRel } from "@/api/da/term/termColumnRel.js";
@@ -637,7 +621,6 @@ const { column_type, dp_model_column_pk_flag, dp_model_column_nullable_flag } =
 const { dp_model_status } = proxy.useDict("dp_model_status");
 const tableRef = ref(null);
 const daAssetColumnList = ref([]);
-const categoryList = ref([]);
 const codeTableList = ref([]); //code table
 const elementList = ref([]); //data element
 const defaultSort = ref({ prop: "createTime", order: "descending" });
@@ -732,15 +715,30 @@ function getList() {
   }
 }
 
-/** Get a list of sensitivity levels */
-function getDaSensitiveLevelList() {
-  listDataCategoryAll().then((response) => {
-    categoryList.value = response.data;
-    //Convert id to String type
-    categoryList.value.forEach((item) => {
-      item.id = item.id.toString();
-    });
-  });
+const currentCategoryName = ref("");
+
+// Only request classification metadata for users who can read the sensitive list.
+async function listColumns(params) {
+  const result = await listDaAssetColumn(params);
+  const rows = result.data.rows;
+  if (!rows.length || !checkPermi(["dg:dgdesensitizelist:list"])) return result;
+  // The column list remains usable if the independent security module is unavailable.
+  const bindings = new Map();
+  try {
+    let pageNum = 1;
+    do {
+      const { data } = await listDgDesensitizeList({ assetId: params.assetId, pageNum, pageSize: 100 });
+      for (const item of data.rows) {
+        bindings.set(String(item.assetcolumnId), item.dataCategoryName || `分类失效（ID ${item.dataCategoryId}）`);
+      }
+      if (!data.rows.length || pageNum * 100 >= data.total) break;
+      pageNum++;
+    } while (!rows.every(row => bindings.has(String(row.id))));
+    for (const row of rows) row.dataCategoryName = bindings.get(String(row.id));
+  } catch {
+    for (const row of rows) row.dataCategoryName = "分类暂不可用";
+  }
+  return result;
 }
 
 // Cancel button
@@ -752,6 +750,7 @@ function cancel() {
 
 // form reset
 function reset() {
+  currentCategoryName.value = "";
   form.value = {
     id: null,
     name: null,
@@ -812,6 +811,7 @@ function handleUpdate(row) {
   const _id = row.id || ids.value;
   getDaAssetColumn(_id).then((response) => {
     form.value = response.data;
+    currentCategoryName.value = row.dataCategoryName;
     open.value = true;
     title.value = td('dpp.column.editDataAsset');
   });
@@ -1020,7 +1020,6 @@ function submitAddTerm() {
 
 getElementList();
 getCodeTableList();
-getDaSensitiveLevelList();
 
 // qt-table configuration
 const tableStore = reactive({
@@ -1137,7 +1136,7 @@ const tableStore = reactive({
       slot: "handle",
     },
   ],
-  func: listDaAssetColumn,
+  func: listColumns,
   params: {
     assetId: null,
   },

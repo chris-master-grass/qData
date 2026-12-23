@@ -69,6 +69,7 @@
               icon="Operation"
               :disabled="!store.rows.length"
               @click="handleBatchLevel"
+              v-hasPermi="['dg:dataCategory:edit']"
             >
               {{ td('dg.dataCategory.assignLevel') }}
             </el-button>
@@ -115,7 +116,7 @@
               </el-tag>
             </template>
             <template #status="scope">
-              <el-switch
+              <el-switch v-hasPermi="['dg:dataCategory:edit']"
                 v-model="scope.row.validFlag"
                 active-color="#13ce66"
                 inactive-color="#ff4949"
@@ -207,7 +208,7 @@
                 v-model="form.catCode"
                 :data="deptOptions"
                 :props="{ value: 'code', label: 'name', children: 'children' }"
-                value-key="id"
+                value-key="code"
                 :placeholder="td('dg.dataCategory.catCodePlaceholder')"
                 check-strictly
                 @change="handleCatChange"
@@ -439,6 +440,7 @@
           style="margin-left: 14px"
           plain
           @click="openDataLevelDialog"
+          v-hasPermi="['dg:datalevel:add']"
           @mousedown="(e) => e.preventDefault()"
         >
           <i class="iconfont-mini icon-xinzeng mr5"></i>{{ td('dg.dataCategory.addLevel') }}
@@ -625,9 +627,13 @@ const tableStore = reactive({
     },
   ],
   func: listDataCategory,
-  params: {
-    orderByColumn: "create_time",
-    isAsc: "descending",
+  params: {},
+  events: {
+    formatParams(params) {
+      if (params.isAsc === "ascending") params.isAsc = "asc";
+      if (params.isAsc === "descending") params.isAsc = "desc";
+      return params;
+    },
   },
 });
 
@@ -705,7 +711,7 @@ function handleStatusChange(id, row, e) {
   proxy.$modal
     .confirm(td('dg.dataCategory.confirmStatus', 'Are you sure to "{text}" data category "{name}"?', { text: text, name: row.name }))
     .then(function () {
-      updateDataCategory(dataForm).then(() => {
+      return updateDataCategory(dataForm).then(() => {
         proxy.$modal.msgSuccess(td('common.message.msgOpSuccess'));
         tableRef.value.getList();
       });
@@ -756,7 +762,7 @@ function reset() {
     catCode: null,
     name: null,
     dataLevelId: null,
-    priority: null,
+    priority: "MEDIUM",
     validFlag: false,
     description: null,
     remark: null,
@@ -832,30 +838,21 @@ function handleDetail(row) {
 }
 
 /** submit button */
-function submitForm() {
+async function submitForm() {
   if (submitLoading.value) return;
   submitLoading.value = true;
-  proxy.$refs["DataCategoryRef"].validate((valid) => {
-    if (valid) {
-      if (form.value.id != null) {
-        updateDataCategory(form.value).then(() => {
-          proxy.$modal.msgSuccess(td('common.message.editSuccess'));
-          open.value = false;
-          tableRef.value.getList();
-          submitLoading.value = false;
-        });
-      } else {
-        addDataCategory(form.value).then(() => {
-          proxy.$modal.msgSuccess(td('common.message.addSuccess'));
-          open.value = false;
-          tableRef.value.getList();
-          submitLoading.value = false;
-        });
-      }
-    } else {
-      submitLoading.value = false;
-    }
-  });
+  try {
+    const valid = await proxy.$refs["DataCategoryRef"].validate().catch(() => false);
+    if (!valid) return;
+    const editing = form.value.id != null;
+    const save = editing ? updateDataCategory : addDataCategory;
+    await save(form.value);
+    proxy.$modal.msgSuccess(td(editing ? 'common.message.editSuccess' : 'common.message.addSuccess'));
+    open.value = false;
+    tableRef.value.getList();
+  } finally {
+    submitLoading.value = false;
+  }
 }
 
 /** Delete button action */
@@ -884,7 +881,7 @@ async function loadDataLevelOptions() {
   dataLevelLoading.value = true;
   try {
     const res = await listAllDataLevel({});
-    const rows = res?.data || res?.data?.rows || [];
+    const rows = Array.isArray(res?.data) ? res.data : res?.data?.rows || [];
     dataLevelOptions.value = rows.map((r) => ({
       ...r,
       label: r?.shortName || r?.name || "-",

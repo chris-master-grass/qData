@@ -156,6 +156,7 @@ const handleAssetChange = (val) => {
 const fetchColumns = (assetId) => {
   if (!assetId) return;
   listDaAssetColumn({ assetId, pageNum: 1, pageSize: 1000 }).then((res) => {
+    if (internalValue.assetId !== assetId) return;
     columnOptions.value = res.data.rows;
     // If there is already a selected field ID but no field list is loaded, automatic matching can be performed here.
     if (internalValue.assetcolumnId) {
@@ -235,12 +236,13 @@ const emitUpdate = () => {
 watch(
   () => props.modelValue,
   (newVal) => {
+    if (internalValue.assetId !== newVal.assetId) columnOptions.value = [];
     Object.assign(internalValue, newVal);
     if (newVal.assetId && !columnOptions.value.length) {
       fetchColumns(newVal.assetId);
     }
   },
-  { deep: true }
+  { deep: true, immediate: true }
 );
 
 onMounted(() => {

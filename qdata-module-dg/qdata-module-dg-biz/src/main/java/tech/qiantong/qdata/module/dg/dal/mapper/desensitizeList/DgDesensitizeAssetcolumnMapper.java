@@ -18,6 +18,8 @@
 
 package tech.qiantong.qdata.module.dg.dal.mapper.desensitizeList;
 
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
 import org.apache.commons.lang3.StringUtils;
 import tech.qiantong.qdata.module.dg.dal.dataobject.dataCategory.DgDataCategoryDO;
 import tech.qiantong.qdata.module.dg.dal.dataobject.desensitizeList.DgDesensitizeAssetcolumnDO;
@@ -44,6 +46,16 @@ import tech.qiantong.qdata.mybatis.core.query.MPJLambdaWrapperX;
  */
 public interface DgDesensitizeAssetcolumnMapper extends BaseMapperX<DgDesensitizeAssetcolumnDO> {
 
+    // Serialize edits of the same field without introducing a DA -> DG -> DA dependency.
+    @Select("SELECT c.ID FROM DA_ASSET_COLUMN c INNER JOIN DA_ASSET a ON a.ID=c.ASSET_ID "
+            + "WHERE c.ID=#{columnId} AND c.ASSET_ID=#{assetId} AND c.DEL_FLAG='0' AND a.DEL_FLAG='0' FOR UPDATE")
+    Long lockAssetField(@Param("assetId") Long assetId, @Param("columnId") Long columnId);
+
+    @Select("SELECT c.ID FROM DG_DATA_CATEGORY c JOIN DG_DATA_CATEGORY_CAT d ON d.ID=c.CAT_ID AND d.CODE=c.CAT_CODE "
+            + "JOIN DG_DATA_LEVEL l ON l.ID=c.DATA_LEVEL_ID WHERE c.ID=#{id} AND c.DEL_FLAG='0' AND c.VALID_FLAG='1' "
+            + "AND d.DEL_FLAG='0' AND d.VALID_FLAG='1' AND l.DEL_FLAG='0' AND l.VALID_FLAG='1' FOR UPDATE")
+    Long lockEnabledCategory(@Param("id") Long id);
+
     default PageResult<DgDesensitizeAssetcolumnDO> selectPage(DgDesensitizeAssetcolumnPageReqVO reqVO) {
         // Define allowed sort columns (prevent SQL injection, must match database field names)
         Set<String> allowedColumns = new HashSet<>(Arrays.asList("id", "create_time", "update_time"));
@@ -59,14 +71,16 @@ public interface DgDesensitizeAssetcolumnMapper extends BaseMapperX<DgDesensitiz
                         "t5.SHORT_NAME AS dataLevelName",
                         "t6.NAME AS desensitizeRuleName")
                 .innerJoin("DA_ASSET t2 ON t.ASSET_ID=t2.ID  AND t2.DEL_FLAG = '0'")
-                .innerJoin("DA_ASSET_COLUMN t3 ON t.ASSETCOLUMN_ID=t3.ID  AND t3.DEL_FLAG = '0'")
-                .innerJoin("DG_DATA_CATEGORY  t4 ON t.DATA_CATEGORY_ID =t4.ID AND t4.DEL_FLAG = '0'")
+                .innerJoin("DA_ASSET_COLUMN t3 ON t.ASSETCOLUMN_ID=t3.ID AND t3.ASSET_ID=t.ASSET_ID AND t3.DEL_FLAG = '0'")
+                .leftJoin("DG_DATA_CATEGORY  t4 ON t.DATA_CATEGORY_ID =t4.ID AND t4.DEL_FLAG = '0'")
                 .leftJoin("DG_DATA_LEVEL t5 ON t4.DATA_LEVEL_ID =t5.ID AND t5.DEL_FLAG = '0'")
                 .leftJoin("DG_DESENSITIZE_RULE t6 ON t6.DATA_CATEGORY_ID =t4.ID  AND t6.DEL_FLAG = '0'")
                 .like(StringUtils.isNotBlank(reqVO.getAssetName()),"t2.NAME", reqVO.getAssetName());
 
         lambdaWrapper
-                // Query by ValidFlag
+                .eqIfPresent(DgDesensitizeAssetcolumnDO::getAssetId, reqVO.getAssetId())
+                .eqIfPresent(DgDesensitizeAssetcolumnDO::getAssetcolumnId, reqVO.getAssetcolumnId())
+                .eqIfPresent(DgDesensitizeAssetcolumnDO::getDataCategoryId, reqVO.getDataCategoryId())
                 .eqIfPresent(DgDesensitizeAssetcolumnDO::getValidFlag, reqVO.getValidFlag())
                 // Sort by createTime field in descending order
                 .orderByStr(StringUtils.isNotBlank(reqVO.getOrderByColumn()),
@@ -90,11 +104,11 @@ public interface DgDesensitizeAssetcolumnMapper extends BaseMapperX<DgDesensitiz
                         "t5.SHORT_NAME AS dataLevelName",
                         "t6.NAME AS desensitizeRuleName")
                 .innerJoin("DA_ASSET t2 ON t.ASSET_ID=t2.ID  AND t2.DEL_FLAG = '0'")
-                .innerJoin("DA_ASSET_COLUMN t3 ON t.ASSETCOLUMN_ID=t3.ID  AND t3.DEL_FLAG = '0'")
-                .innerJoin("DG_DATA_CATEGORY  t4 ON t.DATA_CATEGORY_ID =t4.ID AND t4.DEL_FLAG = '0'")
+                .innerJoin("DA_ASSET_COLUMN t3 ON t.ASSETCOLUMN_ID=t3.ID AND t3.ASSET_ID=t.ASSET_ID AND t3.DEL_FLAG = '0'")
+                .leftJoin("DG_DATA_CATEGORY  t4 ON t.DATA_CATEGORY_ID =t4.ID AND t4.DEL_FLAG = '0'")
                 .leftJoin("DG_DATA_LEVEL t5 ON t4.DATA_LEVEL_ID =t5.ID AND t5.DEL_FLAG = '0'")
                 .leftJoin("DG_DESENSITIZE_RULE t6 ON t6.DATA_CATEGORY_ID =t4.ID  AND t6.DEL_FLAG = '0'")
-                .like(StringUtils.isNotBlank(reqVO.getAssetName()), DgDesensitizeAssetcolumnDO::getAssetName, reqVO.getAssetName())
+                .like(StringUtils.isNotBlank(reqVO.getAssetName()), "t2.NAME", reqVO.getAssetName())
                 .eq(reqVO.getRuleId() != null, "t6.ID", reqVO.getRuleId())
                 // Sort by createTime field in descending order
                 .orderByStr(StringUtils.isNotBlank(reqVO.getOrderByColumn()),
@@ -118,13 +132,13 @@ public interface DgDesensitizeAssetcolumnMapper extends BaseMapperX<DgDesensitiz
                         "t5.SHORT_NAME AS dataLevelName",
                         "t6.NAME AS desensitizeRuleName")
                 .innerJoin("DA_ASSET t2 ON t.ASSET_ID=t2.ID  AND t2.DEL_FLAG = '0'")
-                .innerJoin("DA_ASSET_COLUMN t3 ON t.ASSETCOLUMN_ID=t3.ID  AND t3.DEL_FLAG = '0'")
-                .innerJoin("DG_DATA_CATEGORY  t4 ON t.DATA_CATEGORY_ID =t4.ID AND t4.DEL_FLAG = '0'")
+                .innerJoin("DA_ASSET_COLUMN t3 ON t.ASSETCOLUMN_ID=t3.ID AND t3.ASSET_ID=t.ASSET_ID AND t3.DEL_FLAG = '0'")
+                .leftJoin("DG_DATA_CATEGORY  t4 ON t.DATA_CATEGORY_ID =t4.ID AND t4.DEL_FLAG = '0'")
                 .leftJoin("DG_DATA_LEVEL t5 ON t4.DATA_LEVEL_ID =t5.ID AND t5.DEL_FLAG = '0'")
                 .leftJoin("DG_DESENSITIZE_RULE t6 ON t6.DATA_CATEGORY_ID =t4.ID  AND t6.DEL_FLAG = '0'")
                 .eq(id != null, "t.ID", id);
         // Build dynamic query conditions
-        return selectOne(lambdaWrapper);
+        return selectJoinOne(DgDesensitizeAssetcolumnDO.class, lambdaWrapper);
     }
 
 
