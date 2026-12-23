@@ -30,7 +30,9 @@
                         <div class="overall-score">
                             <span>{{ td('da.qualityTaskLog.detail.overallQualityScore') }}</span>
                             <span class="score" :class="getScoreClass(overallScore)">
-                                {{ overallScore || '-' }}
+                                <dict-tag v-if="executionFlag === '1' || executionFlag === '2'"
+                                    :options="quality_log_success_flag" :value="executionFlag" />
+                                <template v-else>{{ overallScore ?? '-' }}</template>
                             </span>
                         </div>
                         <el-table :data="summaryList" border size="small" style="margin-top: 12px" height="246">
@@ -41,7 +43,7 @@
 
                             </el-table-column>
                             <el-table-column prop="succesTotal" :label="td('da.qualityTaskLog.detail.ruleCount')" align="center">
-                                <template #default="scope">{{ scope.row.succesTotal || '-' }}</template>
+                                <template #default="scope">{{ scope.row.succesTotal ?? '-' }}</template>
                             </el-table-column>
                             <el-table-column prop="proportion" :label="td('da.qualityTaskLog.detail.problemRatio')" align="center">
                                 <template #default="scope">
@@ -51,16 +53,16 @@
                             </el-table-column>
                             <el-table-column :label="td('da.qualityTaskLog.detail.trend')" align="center">
                                 <template #default="{ row }">
-                                    <template v-if="row.trendType == '-3'">
+                                    <template v-if="row.trendType != '1' && row.trendType != '2'">
                                         -
                                     </template>
                                     <template v-else-if="row.trendType == '1'">
-                                        <el-icon color="green">
+                                        <el-icon color="red">
                                             <ArrowUp />
                                         </el-icon>
                                     </template>
                                     <template v-else>
-                                        <el-icon color="red">
+                                        <el-icon color="green">
                                             <ArrowDown />
                                         </el-icon>
                                     </template>
@@ -76,7 +78,7 @@
             <el-col :xs="24" :sm="24" :md="12" class="trend-chart-panel">
                 <div class="module-8 border-item">
                     <div class="border-item-head">
-                        <span class="head-title">{{ td('da.qualityTaskLog.detail.dataGovernanceTrend') }}</span>
+                        <span class="head-title">{{ td('common.qualityTrends') }}</span>
                         <el-select v-model="selectedRange" size="small" :placeholder="td('da.qualityTaskLog.detail.selectTimeRange')" style="width: 120px"
                             @change="onRangeChange">
                             <el-option v-for="item in rangeOptions" :key="item.value" :label="item.label"
@@ -163,14 +165,14 @@ import ProblemDialog from '../components/problemData.vue';
 import useDefaultLang from "@/composables/useDefaultLang";
 const { td, locale } = useDefaultLang();
 import {
+    getDppQualityLog,
     statisticsEvaluateOne,
     statisticsEvaluateTow,
     statisticsEvaluateTable
 } from "@/api/da/quality/qualityTaskLog";
 
-const { att_rule_audit_q_dimension, } = proxy.useDict(
-
-    'att_rule_audit_q_dimension'
+const { att_rule_audit_q_dimension, quality_log_success_flag } = proxy.useDict(
+    'att_rule_audit_q_dimension', 'quality_log_success_flag'
 );
 const getScoreClass = (score) => {
     if (score == null || score === '-') return 'score-null';
@@ -202,7 +204,13 @@ const rangeOptions = [
 ];
 
 const ruleList = ref([]);
-const overallScore = ref();
+const overallScore = ref(null);
+const executionFlag = ref(null);
+const loadReportScore = async (id) => {
+    const { data } = await getDppQualityLog(id);
+    overallScore.value = data?.score ?? null;
+    executionFlag.value = data?.successFlag;
+};
 const summaryList = ref([]);
 const loading = ref(false);
 
@@ -250,18 +258,11 @@ const loadChartWithData = (data = []) => {
         chartInstance = echarts.init(chartRef.value);
     }
 
-    const range = Number(selectedRange.value);
-    const dateList = Array.from({ length: range }, (_, i) =>
-        moment().subtract(range - i - 1, 'days').format('MM-DD')
-    );
-
-    const maxValue = Math.max(...value, 0);
-    const minYMax = 30;
-    const yMax = Math.max(minYMax, Math.ceil(maxValue / 5) * 5);
-
+    if (!chartInstance) return;
+    const scoreLabel = td('da.qualityTaskLog.columnLabels.qualityScore');
     const option = {
         legend: {
-            data: [td('common.qualityTrends')],
+            data: [scoreLabel],
             left: 'center',
         },
         tooltip: { trigger: 'axis' },
@@ -282,7 +283,7 @@ const loadChartWithData = (data = []) => {
         yAxis: {
             type: 'value',
             min: 0,
-            max: yMax,
+            max: 100,
             interval: 5,
             nameTextStyle: {
                 color: 'rgba(0,0,0,0.85)',
@@ -301,9 +302,10 @@ const loadChartWithData = (data = []) => {
         },
         grid: { left: '3%', right: '4%', bottom: '0%', containLabel: true },
         series: [{
-            name: td('common.qualityTrends'),
+            name: scoreLabel,
             type: 'line',
             data: value,
+            showAllSymbol: true,
             symbolSize: 8,
             itemStyle: {
                 color: '#427afd',
@@ -328,7 +330,6 @@ const loadChartWithData = (data = []) => {
 
 
 // Score and quality dimension summary
-// Score and quality dimension summary
 const loadScoreAndSummary = async (id) => {
     try {
         const res = await statisticsEvaluateOne(id);
@@ -344,7 +345,7 @@ const loadScoreAndSummary = async (id) => {
             return resultMap[dim.value] || {
                 dimensionType: dim.value,
                 succesTotal: 0,
-                proportion: 0,
+                proportion: null,
                 trendType: '-1',
             };
         });
@@ -376,11 +377,12 @@ const loadRuleTable = async (id) => {
 const loadTrendChart = async (id) => {
     try {
         const range = Number(selectedRange.value);
-        const today = moment().format('YYYY-MM-DD');
-        const oldDate = moment().subtract(Number(selectedRange.value), 'days').format('YYYY-MM-DD');
+        const now = moment().utcOffset(480);
+        const today = now.format('YYYY-MM-DD');
+        const oldDate = now.subtract(range - 1, 'days').format('YYYY-MM-DD');
         const type = selectedRange.value === '7' ? 0 : selectedRange.value === '15' ? 1 : 2;
         const res = await statisticsEvaluateTow({ id, deDate: today, oldDate, type });
-        console.log("🚀 ~ loadTrendChart ~ res:", res)
+        if (range !== Number(selectedRange.value)) return;
 
         loadChartWithData(res?.data || []);
     } catch (err) {
@@ -401,12 +403,11 @@ watch(locale, () => {
 //
 const fetchData = async (id) => {
     loading.value = true;
-    await Promise.all([
-        loadScoreAndSummary(id),
-        loadRuleTable(id),
-        loadTrendChart(id)
-    ]);
-    loading.value = false;
+    try {
+        await Promise.all([loadReportScore(id), loadScoreAndSummary(id), loadRuleTable(id), loadTrendChart(id)]);
+    } finally {
+        loading.value = false;
+    }
 };
 
 const onRangeChange = () => {
@@ -420,12 +421,13 @@ const handleResize = () => {
 
 onMounted(() => {
     const id = route.query.id || 'default';
-    overallScore.value = route.query.score
     fetchData(id);
     window.addEventListener('resize', handleResize);
 });
 
 onBeforeUnmount(() => {
+    chartInstance?.dispose();
+    chartInstance = null;
     window.removeEventListener('resize', handleResize);
 });
 </script>

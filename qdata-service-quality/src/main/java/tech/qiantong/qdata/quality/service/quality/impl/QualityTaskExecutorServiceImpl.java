@@ -23,13 +23,14 @@ import cn.hutool.core.util.IdUtil;
 import com.alibaba.fastjson2.JSONObject;
 import com.baomidou.mybatisplus.core.toolkit.CollectionUtils;
 import com.mongodb.client.result.UpdateResult;
-import org.apache.commons.collections4.MapUtils;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.data.domain.Example;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Update;
@@ -55,6 +56,7 @@ import tech.qiantong.qdata.quality.controller.quality.vo.CheckErrorDataReqDTO;
 import tech.qiantong.qdata.quality.controller.quality.vo.QualityRuleQueryReqDTO;
 import tech.qiantong.qdata.quality.controller.quality.vo.ValidationSqlResult;
 import tech.qiantong.qdata.quality.dal.dataobject.datasource.DaDatasourceDO;
+import tech.qiantong.qdata.quality.dal.dataobject.qa.DppEvaluateLogDO;
 import tech.qiantong.qdata.quality.dal.dataobject.qa.DppQualityTaskEvaluateDO;
 import tech.qiantong.qdata.quality.dal.dataobject.qa.DppQualityTaskObjDO;
 import tech.qiantong.qdata.quality.dal.dataobject.quality.CheckErrorData;
@@ -69,17 +71,12 @@ import tech.qiantong.qdata.quality.utils.quality.QualitySqlGenerator;
 import tech.qiantong.qdata.quality.utils.quality.enums.CharacterValidationGenerator;
 import tech.qiantong.qdata.redis.service.IRedisService;
 
-import java.math.BigDecimal;
-import java.sql.Timestamp;
-import java.text.SimpleDateFormat;
-import java.time.LocalDate;
-import java.time.LocalDateTime;
-import java.time.OffsetDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.*;
 
 import javax.annotation.Resource;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
 import java.sql.ResultSet;
 import java.sql.Statement;
 import java.util.concurrent.ExecutorService;
@@ -87,6 +84,7 @@ import java.util.concurrent.Future;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
+@Slf4j
 @Service
 public class QualityTaskExecutorServiceImpl implements QualityTaskExecutorService {
 
@@ -144,141 +142,140 @@ public class QualityTaskExecutorServiceImpl implements QualityTaskExecutorServic
     public void executeTask(String taskId) {
         String key = "executeQualityTask-" + taskId;
         String status = redisService.get(key);
-        if (StringUtils.isEmpty(status) && StringUtils.equals("1", status)) {
+        if ("1".equals(status)) {
             throw new ServiceException("quality.error.task.running", "Previous task is still running, please try again later");
         }
         redisService.set(key, "1", 1200);
 
-        qualityTaskExecutor.submit(() -> executeQualityTask(taskId,key));
+        try {
+            qualityTaskExecutor.submit(() -> executeQualityTask(taskId, key));
+        } catch (RuntimeException e) {
+            redisService.set(key, "3", 300);
+            throw e;
+        }
     }
 
-    public void executeQualityTask(String taskId,String key) {
-
-        // Create a TaskLogger instance and specify the folder and file name where the log file is stored.
-        String tmpFilePath = "taskLog-" + IdUtil.simpleUUID() + ".txt";
-        HttpTaskLogger logger = new HttpTaskLogger(prefixUrl, tmpFilePath);
-        logger.log(MessageUtils.messageEn("quality.log.task.start"));
-
-        //1. Query basic information of the task
-        DppQualityTaskRespVO dppQualityTaskById = iDppQualityTaskService.getDppQualityTaskById(JSONUtils.convertToLong(taskId));
-        if(dppQualityTaskById == null){
-            logger.log(MessageUtils.messageEn("quality.log.task.query.empty"));
-            logger.log(MessageUtils.messageEn("quality.log.task.end"));
-            // After the task is completed, close the logger and release resources
-            logger.close();
-            redisService.set(key, "3", 300);
-            return;
+    public void executeQualityTask(String taskId, String key) {
+        HttpTaskLogger logger = null;
+        Long taskLogId = null;
+        boolean success = false;
+        try {
+            logger = new HttpTaskLogger(prefixUrl, "taskLog-" + IdUtil.simpleUUID() + ".txt");
+            logger.log(MessageUtils.messageEn("quality.log.task.start"));
+            DppQualityTaskRespVO task = iDppQualityTaskService.getDppQualityTaskById(JSONUtils.convertToLong(taskId));
+            if (task == null) {
+                logger.log(MessageUtils.messageEn("quality.log.task.query.empty"));
+                return;
+            }
+            String batch = DateUtil.format(new Date(), "yyyyMMddHHmmss");
+            logger.log(MessageUtils.messageEn("quality.log.batch.generate", batch));
+            DppQualityLogSaveReqVO request = new DppQualityLogSaveReqVO(task);
+            request.setPath(logger.getFilePath());
+            taskLogId = iDppQualityLogService.createDppQualityLog(request);
+            if (taskLogId == null) {
+                throw new IllegalStateException("Missing quality log ID");
+            }
+            logger.log(MessageUtils.messageEn("quality.log.log.created", taskLogId));
+            success = executeRules(taskId, taskLogId, batch, logger);
+        } catch (Exception e) {
+            log.error("Quality task {} failed", taskId, e);
+            if (logger != null) {
+                logger.log(MessageUtils.messageEn("quality.log.rule.execute.fail"));
+            }
+        } finally {
+            boolean recorded = false;
+            try {
+                if (taskLogId != null) {
+                    updateQualityLog(taskLogId, success ? "0" : "1");
+                    recorded = true;
+                }
+            } finally {
+                try {
+                    redisService.set(key, success && recorded ? "2" : "3", 300);
+                } finally {
+                    if (logger != null) {
+                        logger.log(MessageUtils.messageEn("quality.log.task.end"));
+                        logger.close();
+                    }
+                }
+            }
         }
+    }
 
-        logger.log(MessageUtils.messageEn("quality.log.task.info", dppQualityTaskById.toString()));
-        //2. Generate this batch number
-        String batch = DateUtil.format(new Date(), "yyyyMMddHHmmss");
-        logger.log(MessageUtils.messageEn("quality.log.batch.generate", batch));
-
-        //Get file address path
-        String filePath = logger.getFilePath();
-        //Create a log for this task. Create the log first and then execute it.
-        DppQualityLogSaveReqVO dppQualityLogSaveReqVO = new DppQualityLogSaveReqVO(dppQualityTaskById);
-        dppQualityLogSaveReqVO.setPath(filePath);
-        Long taskLogId = iDppQualityLogService.createDppQualityLog(dppQualityLogSaveReqVO);
-        logger.log(MessageUtils.messageEn("quality.log.log.created", taskLogId));
-
-        // 3. Query the list of data sources required for this task
+    private boolean executeRules(String taskId, Long taskLogId, String batch, HttpTaskLogger logger) {
         logger.log(MessageUtils.messageEn("quality.log.datasource.list.start"));
         List<DppQualityTaskObjDO> qualityTaskObjDOList = iDppQualityTaskObjService.getDppQualityTaskObjList(taskId);
         if (CollectionUtils.isEmpty(qualityTaskObjDOList)) {
             logger.log(MessageUtils.messageEn("quality.log.datasource.list.empty"));
-            logger.log(MessageUtils.messageEn("quality.log.task.end"));
-            updateQualityLog(taskLogId,"1");
-            // After the task is completed, close the logger and release resources
-            logger.close();
-            redisService.set(key, "3", 300);
-            return;
+            return false;
         }
         logger.log(MessageUtils.messageEn("quality.log.datasource.list.count", qualityTaskObjDOList.size()));
 
         logger.log(MessageUtils.messageEn("quality.log.group.start"));
-        //4. Group according to data source ID, no need to repeatedly create data source links
         Map<Long, List<Long>> groupIdsByDatasourceId = groupIdsByDatasourceId(qualityTaskObjDOList);
         logger.log(MessageUtils.messageEn("quality.log.group.end", groupIdsByDatasourceId.size()));
+        boolean complete = groupIdsByDatasourceId.values().stream().mapToInt(List::size).sum() == qualityTaskObjDOList.size();
+        int expected = 0;
+        int completed = 0;
         for (Map.Entry<Long, List<Long>> entry : groupIdsByDatasourceId.entrySet()) {
-            Long datasourceId = entry.getKey();          // I.e. daDatasourceById
-            List<Long> idList = entry.getValue();        // id collection
+            Long datasourceId = entry.getKey();
+            List<Long> idList = entry.getValue();
 
-            logger.log(MessageUtils.messageEn("quality.log.datasource.connecting"));
-            //5. Obtain basic information about data sources
-            DaDatasourceDO daDatasourceById = iDaDatasourceQualityService.getDaDatasourceById(datasourceId);
-            if (daDatasourceById == null){
-                logger.log(MessageUtils.messageEn("quality.log.datasource.fetch.fail", datasourceId));
-                logger.log(MessageUtils.messageEn("quality.log.rule.skip.by.datasource", datasourceId));
-                continue;
-            }
-            logger.log(MessageUtils.messageEn("quality.log.datasource.fetch.success", daDatasourceById.getDatasourceName(), daDatasourceById.getId()));
-            //6. Test whether the data source is normal. If not, end and proceed to the next step.
-            DbQueryProperty dbQueryProperty = new DbQueryProperty(
-                    daDatasourceById.getDatasourceType(),
-                    daDatasourceById.getIp(),
-                    daDatasourceById.getPort(),
-                    daDatasourceById.getDatasourceConfig()
-            );
-            DbQuery dbQuery;
             try {
-                dbQuery = dataSourceFactory.createDbQuery(dbQueryProperty);
+                List<DppQualityTaskEvaluateDO> rules = iDppQualityTaskEvaluateService.getDppQualityTaskEvaluateList(idList);
+                if (CollectionUtils.isEmpty(rules)) {
+                    complete = false;
+                    logger.log(MessageUtils.messageEn("quality.log.rule.execute.fail"));
+                    continue;
+                }
+                expected += rules.size();
+                Set<Long> covered = rules.stream().map(DppQualityTaskEvaluateDO::getObjId).collect(Collectors.toSet());
+                if (!covered.containsAll(idList)) {
+                    complete = false;
+                }
+                DaDatasourceDO datasource = iDaDatasourceQualityService.getDaDatasourceById(datasourceId);
+                if (datasource == null) {
+                    logger.log(MessageUtils.messageEn("quality.log.datasource.fetch.fail", datasourceId));
+                    continue;
+                }
+                DbQueryProperty property = new DbQueryProperty(datasource.getDatasourceType(), datasource.getIp(),
+                        datasource.getPort(), datasource.getDatasourceConfig());
+                DbQuery dbQuery = dataSourceFactory.createDbQuery(property);
                 if (!dbQuery.valid()) {
                     logger.log(MessageUtils.messageEn("quality.log.datasource.connection.fail"));
-                    logger.log(MessageUtils.messageEn("quality.log.rule.skip.by.name", daDatasourceById.getDatasourceName(), daDatasourceById.getId()));
                     continue;
                 }
-            }catch (Exception e){
+                for (DppQualityTaskEvaluateDO evaluation : rules) {
+                    try {
+                        QualityRuleEntity rule = new QualityRuleEntity(evaluation);
+                        rule.setTaskLogId(taskLogId);
+                        List<DbColumn> columns = dbQuery.getTableColumns(property, rule.getTableName());
+                        if (CollectionUtils.isEmpty(columns)) {
+                            logger.log(MessageUtils.messageEn("quality.log.rule.columns.fail"));
+                            continue;
+                        }
+                        rule.setShowErrorColumns(columns.stream().map(DbColumn::getColName).collect(Collectors.toList()));
+                        rule.setDaDatasourceById(datasource);
+                        QualityCheckResult result = new RuleExecutorTask(rule, batch, dbQuery, qualitySqlGenerateFactory,
+                                mongoTemplate, logger, iDppEvaluateLogService).call();
+                        if (result == null || result.getErrorMessage() != null || result.getTotalCount() == null
+                                || result.getErrorCount() == null) {
+                            logger.log(MessageUtils.messageEn("quality.log.rule.execute.fail"));
+                            continue;
+                        }
+                        completed++;
+                        logger.log(MessageUtils.messageEn("quality.log.rule.done"));
+                    } catch (Exception e) {
+                        logger.log(MessageUtils.messageEn("quality.log.rule.exception", evaluation.getId(), e.getMessage()));
+                    }
+                }
+            } catch (Exception e) {
+                complete = false;
                 logger.log(MessageUtils.messageEn("quality.log.datasource.connection.error", e.getMessage()));
-                logger.log(MessageUtils.messageEn("quality.log.datasource.connection.error.skip"));
-                logger.log(MessageUtils.messageEn("quality.log.rule.skip.by.name", daDatasourceById.getDatasourceName(), daDatasourceById.getId()));
-                continue;
-            }
-            logger.log(MessageUtils.messageEn("quality.log.datasource.connection.success"));
-
-            logger.log(MessageUtils.messageEn("quality.log.rules.fetch"));
-            //7. Retrieve rules from the data source for rule query
-            List<DppQualityTaskEvaluateDO> dppQualityTaskEvaluateList = iDppQualityTaskEvaluateService.getDppQualityTaskEvaluateList(idList);
-
-            logger.log(MessageUtils.messageEn("quality.log.rules.process"));
-            //Round robin rules
-            for (DppQualityTaskEvaluateDO dppQualityTaskEvaluateDO : dppQualityTaskEvaluateList) {
-                //8. Encapsulation rule retrieval method
-                QualityRuleEntity qualityRuleEntity = new QualityRuleEntity(dppQualityTaskEvaluateDO);
-                logger.log(MessageUtils.messageEn("quality.log.rule.prepare"));
-                qualityRuleEntity.setTaskLogId(taskLogId);
-                List<DbColumn> tableColumns = dbQuery.getTableColumns(dbQueryProperty, qualityRuleEntity.getTableName());
-                if(CollectionUtils.isEmpty(tableColumns)){
-                    logger.log(MessageUtils.messageEn("quality.log.rule.columns.fail"));
-                    continue;
-                }
-                List<String> showErrorColumns = tableColumns.stream()
-                        .map(DbColumn::getColName)
-                        .collect(Collectors.toList());
-                //Store parameters
-                qualityRuleEntity.setShowErrorColumns(showErrorColumns);
-                qualityRuleEntity.setTaskLogId(taskLogId);
-                qualityRuleEntity.setDaDatasourceById(daDatasourceById);
-                logger.log(MessageUtils.messageEn("quality.log.rule.ready"));
-                try {
-                    RuleExecutorTask ruleExecutorTask = new RuleExecutorTask(qualityRuleEntity, batch,dbQuery, qualitySqlGenerateFactory, mongoTemplate,logger, iDppEvaluateLogService);
-                    logger.log(MessageUtils.messageEn("quality.log.rule.executing"));
-                    ruleExecutorTask.call();
-                }catch (Exception e){
-                    logger.log(MessageUtils.messageEn("quality.log.rule.execute.fail"));
-                    logger.log(e.getMessage());
-                    continue;
-                }
-                logger.log(MessageUtils.messageEn("quality.log.rule.done"));
             }
         }
-        //Update and improve log
-        updateQualityLog(taskLogId,"0");
-        logger.log(MessageUtils.messageEn("quality.log.task.end"));
-        // After the task is completed, close the logger and release resources
-        logger.close();
-        redisService.set(key, "2", 300);
+        logger.log(MessageUtils.messageEn("quality.log.rules.summary", completed, expected));
+        return complete && expected > 0 && completed == expected;
     }
 
     public static Map<Long, List<Long>> groupIdsByDatasourceId(List<DppQualityTaskObjDO> list) {
@@ -306,7 +303,9 @@ public class QualityTaskExecutorServiceImpl implements QualityTaskExecutorServic
         vo.setSuccessFlag(successFlag);
         vo.setEndTime(DateUtil.date());
 
-        iDppQualityLogService.updateDppQualityLog(vo);
+        if (iDppQualityLogService.updateDppQualityLog(vo) != 1) {
+            throw new IllegalStateException("Failed to finalize quality log " + id);
+        }
     }
 
 //
@@ -498,9 +497,9 @@ public class QualityTaskExecutorServiceImpl implements QualityTaskExecutorServic
             for (Map.Entry<String, Object> entry : keyWordData.entrySet()) {
                 String key = entry.getKey();
                 Object value = entry.getValue();
-                if (value != null) {
+                if (value != null && StringUtils.isNotBlank(value.toString())) {
                     orCriteriaList.add(Criteria.where("json_data." + key)
-                            .regex(Pattern.compile(value.toString(), Pattern.CASE_INSENSITIVE)));
+                            .regex(Pattern.compile(Pattern.quote(value.toString()), Pattern.CASE_INSENSITIVE)));
                 }
             }
             if (!orCriteriaList.isEmpty()) {
@@ -509,6 +508,7 @@ public class QualityTaskExecutorServiceImpl implements QualityTaskExecutorServic
         }
         // Pagination information
         long total = mongoTemplate.count(query, CheckErrorData.class);
+        query.with(Sort.by("_id").ascending());
         List<CheckErrorData> content = mongoTemplate.find(query.with(pageRequest), CheckErrorData.class);
         content.forEach(s -> {
             s.setJsonData(JSONObject.parseObject(s.getDataJsonStr()));
@@ -519,7 +519,7 @@ public class QualityTaskExecutorServiceImpl implements QualityTaskExecutorServic
 
     @Override
     public boolean updateErrorData(CheckErrorDataReqDTO dto) {
-        if (dto.getReportId() == null ) {
+        if (StringUtils.isBlank(dto.getReportId())) {
             return false;
         }
 
@@ -534,24 +534,28 @@ public class QualityTaskExecutorServiceImpl implements QualityTaskExecutorServic
         Update update = new Update();
 
         switch (updateType) {
-            case "1": // Modify data
-
-                if (dto.getUpdatedData() != null && !dto.getUpdatedData().isEmpty()) {
-                    boolean success = updatePhysicalTable(dto);
-                    if (!success) return false;
-
-                    //Continue if successful, return if unsuccessful
-                    update.set("data_json",JSONObject.toJSONString(dto.getUpdatedData()));
-                    Map<String, Object> oldData = dto.getOldData();
-                    String dataJsonStr = MapUtils.getString(oldData, "dataJsonStr");
-                    Object jsonData = MapUtils.getObject(oldData, "jsonData");
-                    String id = MapUtils.getString(oldData, "id");
-                    query.addCriteria(Criteria.where("id").is(id)); // Mongo primary key
-                    // Synchronously modify old data fields
-                    update.set("data_json_old",dataJsonStr);
-                    update.set("json_data_old",jsonData);
-                    update.set("repair", "1");
+            case "1": // Modify only the selected record in this report.
+                Map<String, Object> oldData = dto.getOldData();
+                Map<String, Object> changes = dto.getKeyWordData();
+                if (oldData == null || oldData.get("id") == null || changes == null || changes.isEmpty()) {
+                    return false;
                 }
+                query.addCriteria(Criteria.where("id").is(oldData.get("id")));
+                CheckErrorData stored = mongoTemplate.findOne(query, CheckErrorData.class);
+                if (stored == null || stored.getDataJsonStr() == null
+                        || !stored.getDataJsonStr().equals(oldData.get("dataJsonStr"))) {
+                    return false;
+                }
+                JSONObject original = JSONObject.parseObject(stored.getDataJsonStr());
+                if (original == null || original.isEmpty() || !original.keySet().containsAll(changes.keySet())
+                        || !updatePhysicalTable(dto, original)) {
+                    return false;
+                }
+                JSONObject updated = new JSONObject(original);
+                updated.putAll(changes);
+                update.set("data_json", updated.toJSONString()).set("json_data", updated)
+                        .set("data_json_old", stored.getDataJsonStr()).set("json_data_old", original)
+                        .set("repair", 1);
                 break;
 
             case "2": // Modify remarks
@@ -567,243 +571,108 @@ public class QualityTaskExecutorServiceImpl implements QualityTaskExecutorServic
                     return false;
                 }
                 query.addCriteria(Criteria.where("id").in(dto.getErrorDataId()));
-                update.set("repair", "2");
+                update.set("repair", 2);
                 break;
 
             default:
                 return false;
         }
 
-        UpdateResult result = mongoTemplate.updateFirst(query, update, CheckErrorData.class);
+        UpdateResult result = "3".equals(updateType)
+                ? mongoTemplate.updateMulti(query, update, CheckErrorData.class)
+                : mongoTemplate.updateFirst(query, update, CheckErrorData.class);
         return result.getModifiedCount() > 0;
     }
 
-    private boolean updatePhysicalTable(CheckErrorDataReqDTO dto) {
-        DaDatasourceDO datasource = iDaDatasourceQualityService.getDaDatasourceById(dto.getDatasourceId());
+    private boolean updatePhysicalTable(CheckErrorDataReqDTO dto, Map<String, Object> original) {
+        // Resolve the target from the saved evaluation, not just the browser payload.
+        DppEvaluateLogDO report = iDppEvaluateLogService.getDppEvaluateLogById(JSONUtils.convertToLong(dto.getReportId()));
+        if (report == null || StringUtils.isBlank(report.getEvaluateId()) || StringUtils.isBlank(report.getColumnName())
+                || StringUtils.isBlank(report.getTableName()) || !report.getTableName().equalsIgnoreCase(dto.getTableName())) {
+            return false;
+        }
+        DppQualityTaskEvaluateDO rule = iDppQualityTaskEvaluateService.getDppQualityTaskEvaluateById(
+                JSONUtils.convertToLong(report.getEvaluateId()));
+        DppQualityTaskObjDO object = rule == null ? null : iDppQualityTaskObjService.getDppQualityTaskObjById(rule.getObjId());
+        if (object == null || object.getDatasourceId() == null || !object.getDatasourceId().equals(dto.getDatasourceId())
+                || !report.getTableName().equalsIgnoreCase(object.getTableName())) {
+            return false;
+        }
+        Set<String> editable = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        for (String column : report.getColumnName().split(",")) {
+            editable.add(column.trim());
+        }
+        if (!editable.containsAll(dto.getKeyWordData().keySet())) {
+            return false;
+        }
+        DaDatasourceDO datasource = iDaDatasourceQualityService.getDaDatasourceById(object.getDatasourceId());
         if (datasource == null) {
             return false;
         }
-
-        DbQueryProperty dbQueryProperty = new DbQueryProperty(
-                datasource.getDatasourceType(),
-                datasource.getIp(),
-                datasource.getPort(),
-                datasource.getDatasourceConfig()
-        );
-
-        DbQuery dbQuery = dataSourceFactory.createDbQuery(dbQueryProperty);
-        try {
-            if(!dbQuery.valid()){
-                return false;
+        DbQueryProperty property = new DbQueryProperty(datasource.getDatasourceType(), datasource.getIp(),
+                datasource.getPort(), datasource.getDatasourceConfig());
+        String type = property.getDbType();
+        List<Object> values = new ArrayList<>();
+        StringJoiner assignments = new StringJoiner(", ");
+        dto.getKeyWordData().forEach((key, value) -> {
+            assignments.add(quoteIdentifier(type, key) + " = ?");
+            values.add(value);
+        });
+        StringJoiner conditions = new StringJoiner(" AND ");
+        original.forEach((key, value) -> {
+            conditions.add(quoteIdentifier(type, key) + (value == null ? " IS NULL" : " = ?"));
+            if (value != null) {
+                values.add(value);
             }
-        } catch (Exception e) {
-            return false;
-        }
-
-        Map<String, Object> updatedData = dto.getKeyWordData();
-        Map<String, Object> oldDataMap = dto.getOldData();
-        if (updatedData == null || oldDataMap == null || oldDataMap.isEmpty()) {
-            return false;
-        }
-
-        // Get the jsonData field in oldData (Map<String, Object>)
-        Object jsonDataObj = oldDataMap.get("jsonData");
-        if (!(jsonDataObj instanceof Map)) {
-            return false;
-        }
-
-        @SuppressWarnings("unchecked")
-        Map<String, Object> whereData = (Map<String, Object>) jsonDataObj;
-
-        // Table name (prerequisite: whitelist verification has been done)
-        String fullTable = buildFullTableName(dbQueryProperty,dto.getTableName());
-
-// // SET clause
-//        StringBuilder setClause = new StringBuilder();
-//        for (Map.Entry<String, Object> entry : updatedData.entrySet()) {
-//            if (setClause.length() > 0) setClause.append(", ");
-//            setClause.append("`").append(entry.getKey()).append("` = ")
-//                    .append(toSqlLiteral(entry.getValue()));
-//        }
-//
-// // WHERE clause (null -> IS NULL; collection -> IN(...))
-//        StringBuilder whereClause = new StringBuilder();
-//        for (Map.Entry<String, Object> entry : whereData.entrySet()) {
-//            if (whereClause.length() > 0) whereClause.append(" AND ");
-//            whereClause.append("`").append(entry.getKey()).append("` ");
-//            Object v = entry.getValue();
-//            if (v == null) {
-//                whereClause.append("IS NULL");
-//            } else if (v instanceof Collection) {
-//                Collection<?> col = (Collection<?>) v;
-//                if (col.isEmpty()) {
-//                    whereClause.append("IN (NULL)");
-//                } else {
-//                    whereClause.append("IN (")
-// // if toSqlLiteral is static: use lambda to avoid this:: error
-//                            .append(col.stream().map(o -> toSqlLiteral(o))
-//                                    .collect(Collectors.joining(", ")))
-//                            .append(")");
-//                }
-//            } else {
-//                whereClause.append("= ").append(toSqlLiteral(v));
-//            }
-//        }
-//
-//        if (setClause.length() == 0 || whereClause.length() == 0) return false;
-
-        String oq = openQuote( dbQueryProperty.getDbType()), cq = closeQuote( dbQueryProperty.getDbType());
-
-        String setClause = updatedData.entrySet().stream()
-                .map(e -> oq + e.getKey() + cq + " = " + toSqlLiteral(e.getValue(),  dbQueryProperty.getDbType()))
-                .collect(Collectors.joining(", "));
-
-        String whereClause = whereData.entrySet().stream()
-                .map(e -> buildWhereAtom(oq, cq, e.getKey(), e.getValue(),  dbQueryProperty.getDbType()))
-                .collect(Collectors.joining(" AND "));
-
-        String sql = String.format("UPDATE %s SET %s WHERE %s", fullTable, setClause, whereClause);
-
-        try {
-            int rows = dbQuery.update(sql);
-            return rows > 0;
-        } catch (Exception e) {
-            return false;
-        }
-
-    }
-    private static String toSqlLiteral(Object v) {
-        if (v == null) return "NULL";
-
-        if (v instanceof Number) {
-            if (v instanceof BigDecimal) {
-                return ((BigDecimal) v).toPlainString();
+        });
+        String sql = "UPDATE " + buildFullTableName(property, object.getTableName())
+                + " SET " + assignments + " WHERE " + conditions;
+        DbQuery dbQuery = dataSourceFactory.createDbQuery(property);
+        try (Connection connection = dbQuery.getConnection()) {
+            connection.setAutoCommit(false);
+            try (PreparedStatement statement = connection.prepareStatement(sql)) {
+                for (int i = 0; i < values.size(); i++) {
+                    statement.setObject(i + 1, values.get(i));
+                }
+                if (statement.executeUpdate() != 1) {
+                    connection.rollback();
+                    return false;
+                }
+                connection.commit();
+                return true;
+            } catch (SQLException e) {
+                connection.rollback();
+                throw e;
             }
-            return v.toString();
-        }
-        if (v instanceof Boolean) {
-            return ((Boolean) v) ? "1" : "0";
-        }
-        if (v instanceof LocalDate) {
-            return "'" + v.toString() + "'";
-        }
-        if (v instanceof LocalDateTime) {
-            return "'" + v.toString().replace('T', ' ') + "'";
-        }
-        if (v instanceof Date) {
-            SimpleDateFormat fmt = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss");
-            return "'" + fmt.format((Date) v) + "'";
-        }
-        // Defaults to string
-        return "'" + escapeSql(v.toString()) + "'";
-    }
-    private static String escapeSql(String s) {
-        // Single quote -> two single quotes; backslash -> double backslash (if NO_BACKSLASH_ESCAPES is turned on, only single quotes can be replaced)
-        return s.replace("\\", "\\\\").replace("'", "''");
-    }
-
-    /**
-     * Get the full table name
-     * @param dbQueryProperty data source configuration
-     * @return full table name
-     */
-    public static String buildFullTableName(DbQueryProperty dbQueryProperty, String tableName ) {
-        String dbType = dbQueryProperty.getDbType();
-        String dbName = dbQueryProperty.getDbName();
-        String sid = dbQueryProperty.getSid();
-
-        if (StringUtils.equals(DbType.SQL_SERVER.getDb(), dbType)) {
-            // SQL Server splicing method: dbName.sid.tableName
-            if (StringUtils.isNotBlank(dbName) && StringUtils.isNotBlank(sid)) {
-                return dbName + "." + sid + "." + tableName;
-            } else if (StringUtils.isNotBlank(dbName)) {
-                return dbName + ".." + tableName; // Just spell the database name
-            } else {
-                return tableName; // Only name
-            }
-        } else {
-            // Default MySQL and others, use backticks
-            return StringUtils.isNotBlank(dbName)
-                    ? "`" + dbName + "`.`" + tableName + "`"
-                    : "`" + tableName + "`";
+        } catch (SQLException e) {
+            log.warn("Failed to repair quality report {}, SQL state {}", report.getId(), e.getSQLState());
+            return false;
         }
     }
 
-    private static String buildWhereAtom(String oq, String cq, String key, Object val, String dbType) {
-        String col = oq + key + cq;
-        if (val == null) return col + " IS NULL";
-
-        if (val.getClass().isArray()) {
-            val = Arrays.asList((Object[]) val);
+    public static String buildFullTableName(DbQueryProperty property, String tableName) {
+        String type = property.getDbType();
+        String table = quoteIdentifier(type, tableName);
+        if (StringUtils.isBlank(property.getDbName())) {
+            return table;
         }
-        if (val instanceof Collection<?>) {
-            Collection<?> c = (Collection<?>) val;
-            if (c.isEmpty()) return col + " IN (NULL)";
-            String inVals = c.stream().map(v -> toSqlLiteral(v, dbType)).collect(Collectors.joining(", "));
-            return col + " IN (" + inVals + ")";
+        String database = quoteIdentifier(type, property.getDbName());
+        if (DbType.SQL_SERVER.getDb().equalsIgnoreCase(type)) {
+            String schema = StringUtils.isBlank(property.getSid()) ? "" : quoteIdentifier(type, property.getSid());
+            return database + "." + schema + "." + table;
         }
-        return col + " = " + toSqlLiteral(val, dbType);
+        return database + "." + table;
     }
 
-    // ========== Identifier quotes ==========
-    private static String openQuote(String dbType) {
-        return StringUtils.equalsIgnoreCase(DbType.SQL_SERVER.getDb(), dbType) ? "[" : "`";
+    private static String quoteIdentifier(String type, String name) {
+        if (DbType.SQL_SERVER.getDb().equalsIgnoreCase(type)) {
+            return "[" + name.replace("]", "]]") + "]";
+        }
+        if (DbType.DM8.getDb().equalsIgnoreCase(type)) {
+            return "\"" + name.toUpperCase(Locale.ROOT).replace("\"", "\"\"") + "\"";
+        }
+        return "`" + name.replace("`", "``") + "`";
     }
-    private static String closeQuote(String dbType) {
-        return StringUtils.equalsIgnoreCase(DbType.SQL_SERVER.getDb(), dbType) ? "]" : "`";
-    }
-
-    // ========== Convert value to SQL literal ==========
-    private static String toSqlLiteral(Object v, String dbType) {
-        if (v == null) return "NULL";
-
-        if (v instanceof Number) {
-            return (v instanceof BigDecimal) ? ((BigDecimal) v).toPlainString() : String.valueOf(v);
-        }
-        if (v instanceof Boolean) {
-            return (Boolean) v ? "1" : "0";
-        }
-        if (v instanceof Date) {
-            String s = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format((Date) v);
-            return quoteString(s, dbType, hasNonAscii(s));
-        }
-        if (v instanceof LocalDate) {
-            String s = ((LocalDate) v).format(DateTimeFormatter.ofPattern("yyyy-MM-dd"));
-            return quoteString(s, dbType, hasNonAscii(s));
-        }
-        if (v instanceof LocalDateTime) {
-            String s = ((LocalDateTime) v).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
-            return quoteString(s, dbType, hasNonAscii(s));
-        }
-        if (v instanceof OffsetDateTime) {
-            String s = ((OffsetDateTime) v).toLocalDateTime().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
-            return quoteString(s, dbType, hasNonAscii(s));
-        }
-        if (v instanceof Timestamp) {
-            String s = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format((Timestamp) v);
-            return quoteString(s, dbType, hasNonAscii(s));
-        }
-
-        String s = String.valueOf(v);
-        return quoteString(s, dbType, hasNonAscii(s));
-    }
-
-    private static String quoteString(String s, String dbType, boolean nonAscii) {
-        String esc = s.replace("'", "''");
-        if (StringUtils.equalsIgnoreCase(DbType.SQL_SERVER.getDb(), dbType) && nonAscii) {
-            return "N'" + esc + "'";
-        }
-        return "'" + esc + "'";
-    }
-
-    private static boolean hasNonAscii(String s) {
-        for (int i = 0; i < s.length(); i++) {
-            if (s.charAt(i) > 127) return true;
-        }
-        return false;
-    }
-
-
 
     @Override
     public String generateDataCheck(QualityRuleQueryReqDTO queryReqDTO) {

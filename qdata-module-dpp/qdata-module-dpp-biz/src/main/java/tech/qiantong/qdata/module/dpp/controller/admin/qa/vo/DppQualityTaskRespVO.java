@@ -25,6 +25,7 @@ import lombok.Data;
 import tech.qiantong.qdata.common.annotation.Excel;
 
 import java.io.Serializable;
+import java.math.BigDecimal;
 import java.util.Date;
 import java.util.List;
 
@@ -154,6 +155,7 @@ public class DppQualityTaskRespVO implements Serializable {
 
     @Excel(name = "最后执行时间", width = 30, dateFormat = "yyyy-MM-dd HH:mm:ss")
     @Schema(description = "最后执行时间", example = "")
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "Asia/Shanghai")
     private Date lastExecuteTime;
 
     private String catName;
@@ -203,8 +205,11 @@ public class DppQualityTaskRespVO implements Serializable {
     @Schema(description = "最新一次的执行记录id")
     private Long logId;
 
+    /** Execution status of the latest log, independent of the task schedule. */
+    private String successFlag;
+
     /** Score of the latest execution record */
-    private Long score;
+    private BigDecimal score;
 
     /** Problem data of the latest execution record */
     private Long problemData;

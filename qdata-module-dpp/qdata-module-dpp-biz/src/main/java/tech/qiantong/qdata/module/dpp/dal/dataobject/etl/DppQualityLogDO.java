@@ -22,6 +22,7 @@ import com.baomidou.mybatisplus.annotation.*;
 import lombok.*;
 import tech.qiantong.qdata.common.core.domain.BaseEntity;
 
+import java.math.BigDecimal;
 import java.util.Date;
 
 /**
@@ -62,7 +63,7 @@ public class DppQualityLogDO extends BaseEntity {
     private String qualityId;
 
     /** Score */
-    private Long score;
+    private BigDecimal score;
 
     /** Problem data */
     private Long problemData;

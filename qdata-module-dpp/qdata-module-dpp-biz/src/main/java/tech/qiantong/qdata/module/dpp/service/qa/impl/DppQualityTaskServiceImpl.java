@@ -55,7 +55,6 @@ import tech.qiantong.qdata.module.dpp.dal.dataobject.qa.DppQualityTaskDO;
 import tech.qiantong.qdata.module.dpp.dal.dataobject.qa.DppQualityTaskEvaluateDO;
 import tech.qiantong.qdata.module.dpp.dal.dataobject.qa.DppQualityTaskObjDO;
 import tech.qiantong.qdata.module.dpp.dal.mapper.qa.DppQualityTaskMapper;
-import tech.qiantong.qdata.module.dpp.service.etl.IDppEvaluateLogService;
 import tech.qiantong.qdata.module.dpp.service.etl.IDppQualityLogService;
 import tech.qiantong.qdata.module.dpp.service.qa.IDppQualityTaskEvaluateService;
 import tech.qiantong.qdata.module.dpp.service.qa.IDppQualityTaskObjService;
@@ -66,8 +65,6 @@ import tech.qiantong.qdata.mybatis.core.query.LambdaQueryWrapperX;
 
 import javax.annotation.Resource;
 import java.io.IOException;
-import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.util.*;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -117,9 +114,6 @@ public class DppQualityTaskServiceImpl  extends ServiceImpl<DppQualityTaskMapper
 
     @Resource
     private IDppQualityLogService dppQualityLogService;
-
-    @Resource
-    private IDppEvaluateLogService dppEvaluateLogService;
 
     @Override
     public PageResult<DppQualityTaskDO> getDppQualityTaskPage(DppQualityTaskPageReqVO pageReqVO) {
@@ -231,32 +225,13 @@ public class DppQualityTaskServiceImpl  extends ServiceImpl<DppQualityTaskMapper
         DppQualityTaskRespVO dppQualityTaskRespVO = buildQualityTaskDetail(taskDO);
         dppQualityTaskAssetReqVO.setId(taskDO.getId());
         DppQualityLogDO log = dppQualityLogService.getDppQualityLogById(dppQualityTaskAssetReqVO);
-        if(log == null){
-            // Set score and problem count
-            dppQualityTaskRespVO.setScore(0L);
-            dppQualityTaskRespVO.setProblemData(0L);
-            dppQualityTaskRespVO.setLogId(null);
+        if (log == null) {
             dppQualityTaskRespVO.setLastExecuteTime(null);
             return dppQualityTaskRespVO;
         }
-
-        Map<String, Object> map = dppEvaluateLogService.sumTotalAndProblemTotalByTaskLogId(String.valueOf(log.getId()));
-
-        // Get total and problem count (ensure null safety)
-        Long total = map.get("total") == null ? 0L : (Long) map.get("total");
-        Long problemTotal = map.get("problemTotal") == null ? 0L : (Long) map.get("problemTotal");
-
-        // Calculate quality score (percentage, two decimal places)
-        BigDecimal score = BigDecimal.ZERO;
-        if (total > 0) {
-            score = BigDecimal.valueOf(total - problemTotal)
-                    .multiply(BigDecimal.valueOf(100))
-                    .divide(BigDecimal.valueOf(total), 2, RoundingMode.HALF_UP);
-        }
-
-        // Set score and problem count
-        dppQualityTaskRespVO.setScore(score.longValue());
-        dppQualityTaskRespVO.setProblemData(problemTotal);
+        dppQualityTaskRespVO.setSuccessFlag(log.getSuccessFlag());
+        dppQualityTaskRespVO.setScore(log.getScore());
+        dppQualityTaskRespVO.setProblemData(log.getProblemData());
         dppQualityTaskRespVO.setLogId(log.getId());
         dppQualityTaskRespVO.setLastExecuteTime(log.getStartTime());
         return dppQualityTaskRespVO;

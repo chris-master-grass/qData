@@ -18,9 +18,16 @@
 
 package tech.qiantong.qdata.quality.utils.qualityDB.dialect;
 
+import tech.qiantong.qdata.quality.dal.dataobject.quality.QualityRuleEntity;
 import tech.qiantong.qdata.quality.utils.qualityDB.ComponentItem;
 
 public class DM8Quality implements ComponentItem {
 
-
+    @Override
+    public String fragCharacter(QualityRuleEntity rule) {
+        // DM8 returns UNKNOWN for an empty string. Preserve UNKNOWN only for SQL NULL
+        // so that the shared ignoreNullValue logic still controls actual nulls.
+        return String.format("(CASE WHEN %s IS NULL THEN NULL WHEN %s THEN 1 ELSE 0 END = 1)",
+                rule.getRuleColumn(), ComponentItem.super.fragCharacter(rule));
+    }
 }

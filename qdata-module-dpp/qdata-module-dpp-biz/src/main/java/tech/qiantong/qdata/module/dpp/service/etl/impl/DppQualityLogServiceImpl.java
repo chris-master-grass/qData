@@ -18,8 +18,7 @@
 
 package tech.qiantong.qdata.module.dpp.service.etl.impl;
 
-import java.math.BigDecimal;
-import java.math.RoundingMode;
+import tech.qiantong.qdata.module.dpp.service.qa.QualityScore;
 import java.util.*;
 import java.util.stream.Collectors;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
@@ -72,29 +71,26 @@ public class DppQualityLogServiceImpl  extends ServiceImpl<DppQualityLogMapper,D
     public PageResult<DppQualityLogDO> getDppQualityLogPage(DppQualityLogPageReqVO pageReqVO) {
         PageResult<DppQualityLogDO> dppQualityLogDOPageResult = dppQualityLogMapper.selectPage(pageReqVO);
         List<DppQualityLogDO> rows = (List<DppQualityLogDO>)dppQualityLogDOPageResult.getRows();
-        List<DppQualityLogDO> dppQualityLogDOS = new ArrayList<>();
-        for (DppQualityLogDO row : rows) {
-            Map<String, Object> map = dppEvaluateLogService.sumTotalAndProblemTotalByTaskLogId(String.valueOf(row.getId()));
-
-            // Get total and problem count (ensure null safety)
-            Long total = map.get("total") == null ? 0L : (Long) map.get("total");
-            Long problemTotal = map.get("problemTotal") == null ? 0L : (Long) map.get("problemTotal");
-
-            // Calculate quality score (percentage, two decimal places)
-            BigDecimal score = BigDecimal.ZERO;
-            if (total > 0) {
-                score = BigDecimal.valueOf(total - problemTotal)
-                        .multiply(BigDecimal.valueOf(100))
-                        .divide(BigDecimal.valueOf(total), 2, RoundingMode.HALF_UP);
-            }
-
-            // Set score and problem count
-            row.setScore(score.longValue());
-            row.setProblemData(problemTotal);
-            dppQualityLogDOS.add(row);
-        }
-        dppQualityLogDOPageResult.setRows(dppQualityLogDOS);
+        applyScores(rows);
         return dppQualityLogDOPageResult;
+    }
+
+    private void applyScores(List<DppQualityLogDO> logs) {
+        List<String> ids = logs.stream().filter(log -> "0".equals(log.getSuccessFlag()))
+                .map(log -> log.getId().toString()).collect(Collectors.toList());
+        Map<String, QualityScore> scores = dppEvaluateLogService.scoresByLog(ids);
+        for (DppQualityLogDO log : logs) {
+            QualityScore score = scores.get(log.getId().toString());
+            log.setScore(score == null ? null : score.percentage());
+            log.setProblemData(score == null ? null : score.getProblems());
+        }
+    }
+
+    private DppQualityLogDO withScore(DppQualityLogDO log) {
+        if (log != null) {
+            applyScores(Collections.singletonList(log));
+        }
+        return log;
     }
 
     @Override
@@ -120,7 +116,7 @@ public class DppQualityLogServiceImpl  extends ServiceImpl<DppQualityLogMapper,D
 
     @Override
     public DppQualityLogDO getDppQualityLogById(Long id) {
-        return dppQualityLogMapper.selectById(id);
+        return withScore(dppQualityLogMapper.selectById(id));
     }
 
     @Override
@@ -132,12 +128,13 @@ public class DppQualityLogServiceImpl  extends ServiceImpl<DppQualityLogMapper,D
     public DppQualityLogDO getDppQualityLogById(DppQualityTaskAssetReqVO reqVO) {
         LambdaQueryWrapper<DppQualityLogDO> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(DppQualityLogDO::getQualityId, reqVO.getId())
-                .orderByDesc(DppQualityLogDO::getStartTime);
+                .eq(DppQualityLogDO::getValidFlag, true)
+                .orderByDesc(DppQualityLogDO::getStartTime, DppQualityLogDO::getId);
 
         Page<DppQualityLogDO> page = new Page<>(1, 1);
         IPage<DppQualityLogDO> resultPage = dppQualityLogMapper.selectPage(page, wrapper);
 
-        return resultPage.getRecords().isEmpty() ? null : resultPage.getRecords().get(0);
+        return resultPage.getRecords().isEmpty() ? null : withScore(resultPage.getRecords().get(0));
     }
 
     @Override
@@ -240,26 +237,19 @@ public class DppQualityLogServiceImpl  extends ServiceImpl<DppQualityLogMapper,D
     public void sendMessage(Long id) {
         DppQualityLogDO dppQualityLogDO = dppQualityLogMapper.selectById(id);
         DppQualityTaskDO dppQualityTaskDO = qualityTaskMapper.selectById(dppQualityLogDO.getQualityId());
-        Map<String, Object> map = dppEvaluateLogService.sumTotalAndProblemTotalByTaskLogId(String.valueOf(dppQualityLogDO.getId()));
-        // Get total and problem count (ensure null safety)
-        Long total = map.get("total") == null ? 0L : (Long) map.get("total");
-        Long problemTotal = map.get("problemTotal") == null ? 0L : (Long) map.get("problemTotal");
-
-        // Calculate quality score (percentage, two decimal places)
-        BigDecimal score = BigDecimal.ZERO;
-        if (total > 0) {
-            score = BigDecimal.valueOf(total - problemTotal)
-                    .multiply(BigDecimal.valueOf(100))
-                    .divide(BigDecimal.valueOf(total), 2, RoundingMode.HALF_UP);
+        String logId = String.valueOf(id);
+        QualityScore score = dppEvaluateLogService.scoresByLog(Collections.singleton(logId)).get(logId);
+        if (!"0".equals(dppQualityLogDO.getSuccessFlag()) || score == null || score.getTotal() == 0) {
+            return;
         }
         MessageSaveReqDTO messageSaveReqDTO = new MessageSaveReqDTO();
         messageSaveReqDTO.setReceiverId(Long.valueOf(dppQualityTaskDO.getContactId()));
         HashMap<String, Object> messageMeta = new HashMap<>();
         messageMeta.put("taskName", dppQualityTaskDO.getTaskName());
         messageMeta.put("executionTime", DateUtils.parseDateToStr(YYYY_MM_DD_HH_MM_SS,dppQualityLogDO.getEndTime()));
-        messageMeta.put("qualityScore", score);
-        messageMeta.put("totalNumber", total);
-        messageMeta.put("errorNumber", problemTotal);
+        messageMeta.put("qualityScore", score.percentage());
+        messageMeta.put("totalNumber", score.getTotal());
+        messageMeta.put("errorNumber", score.getProblems());
         messageService.send(7L, messageSaveReqDTO, messageMeta);
     }
 }

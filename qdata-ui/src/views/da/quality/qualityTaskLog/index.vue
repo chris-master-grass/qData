@@ -60,13 +60,13 @@
                 <el-table-column v-if="getColumnVisibility(2)" :label="td('da.qualityTaskLog.columnLabels.qualityScore')" align="center" prop="score"
                     sortable="custom" column-key="score" :sort-orders="['descending', 'ascending']">
                     <template #default="scope">
-                        {{ scope.row.score }}
+                        {{ scope.row.score ?? '-' }}
                     </template>
                 </el-table-column>
                 <el-table-column v-if="getColumnVisibility(3)" :label="td('da.qualityTaskLog.columnLabels.problemData')" align="center" prop="problemData"
                     :show-overflow-tooltip="{ effect: 'light' }" width="300">
                     <template #default="scope">
-                        {{ scope.row.problemData || '-' }}
+                        {{ scope.row.problemData ?? '-' }}
                     </template>
                 </el-table-column>
                 <el-table-column v-if="getColumnVisibility(4)" :label="td('da.qualityTaskLog.columnLabels.executionStatus')" align="center" prop="successFlag">
@@ -208,9 +208,7 @@ function routeTo(link, row) {
             router.push({
                 path: link,
                 query: {
-                    id: row.id,
-                    score: row.score
-
+                    id: row.id
                 }
             });
         }

@@ -22,7 +22,7 @@ import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
-import java.time.format.DateTimeFormatter;
+import java.time.ZoneId;
 import java.util.*;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -40,7 +40,6 @@ import tech.qiantong.qdata.common.exception.ServiceException;
 import tech.qiantong.qdata.common.utils.MessageUtils;
 import tech.qiantong.qdata.common.httpClient.HeaderEntity;
 import tech.qiantong.qdata.common.httpClient.HttpUtils;
-import tech.qiantong.qdata.common.utils.DateUtils;
 import tech.qiantong.qdata.common.utils.JSONUtils;
 import tech.qiantong.qdata.common.utils.StringUtils;
 import tech.qiantong.qdata.common.utils.object.BeanUtils;
@@ -52,6 +51,7 @@ import tech.qiantong.qdata.module.da.api.datasource.dto.DaDatasourceRespDTO;
 import tech.qiantong.qdata.module.da.api.service.asset.IDaDatasourceApiService;
 import tech.qiantong.qdata.module.dpp.controller.admin.etl.vo.*;
 import tech.qiantong.qdata.module.dpp.controller.admin.qa.vo.*;
+import tech.qiantong.qdata.module.dpp.service.qa.QualityScore;
 import tech.qiantong.qdata.module.dpp.dal.dataobject.etl.DppEvaluateLogDO;
 import tech.qiantong.qdata.module.dpp.dal.dataobject.etl.DppQualityLogDO;
 import tech.qiantong.qdata.module.dpp.dal.dataobject.qa.DppQualityTaskEvaluateDO;
@@ -141,25 +141,33 @@ public class DppEvaluateLogServiceImpl  extends ServiceImpl<DppEvaluateLogMapper
     }
 
     @Override
-    public Map<String, Object> sumTotalAndProblemTotalByTaskLogId(String taskLogId) {
-        List<DppEvaluateLogDO> list = dppEvaluateLogMapper.selectList(new LambdaQueryWrapperX<DppEvaluateLogDO>()
-                .eq(DppEvaluateLogDO::getTaskLogId, taskLogId)
-                .eq(DppEvaluateLogDO::getValidFlag, "1")); // Add conditions if needed
-
-        Long total = list.stream()
-                .mapToLong(log -> log.getTotal() == null ? 0L : log.getTotal())
-                .sum();
-
-        Long problemTotal = list.stream()
-                .mapToLong(log -> log.getProblemTotal() == null ? 0L : log.getProblemTotal())
-                .sum();
-
-        Map<String, Object> summary = new HashMap<>();
-        summary.put("total", total);
-        summary.put("problemTotal", problemTotal);
-        return summary;
+    public Map<String, QualityScore> scoresByLog(Collection<String> logIds) {
+        if (logIds.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        List<DppEvaluateLogDO> results = dppEvaluateLogMapper.selectList(new LambdaQueryWrapperX<DppEvaluateLogDO>()
+                .select(DppEvaluateLogDO::getTaskLogId, DppEvaluateLogDO::getTotal, DppEvaluateLogDO::getProblemTotal)
+                .in(DppEvaluateLogDO::getTaskLogId, logIds)
+                .eq(DppEvaluateLogDO::getValidFlag, true));
+        Map<String, QualityScore> scores = new HashMap<>();
+        for (DppEvaluateLogDO result : results) {
+            Long total = result.getTotal();
+            Long problems = result.getProblemTotal();
+            if (total != null && problems != null && total >= 0 && problems >= 0 && problems <= total) {
+                scores.computeIfAbsent(result.getTaskLogId(), key -> new QualityScore()).add(total, problems);
+            }
+        }
+        return scores;
     }
 
+    @Override
+    public Map<String, Object> sumTotalAndProblemTotalByTaskLogId(String taskLogId) {
+        QualityScore score = scoresByLog(Collections.singleton(taskLogId)).getOrDefault(taskLogId, new QualityScore());
+        Map<String, Object> summary = new HashMap<>();
+        summary.put("total", score.getTotal());
+        summary.put("problemTotal", score.getProblems());
+        return summary;
+    }
 
     /**
      * Import evaluation rule result data
@@ -355,70 +363,40 @@ public class DppEvaluateLogServiceImpl  extends ServiceImpl<DppEvaluateLogMapper
 //    }
 
     @Override
-    public JSONObject statisticsEvaluateTow(Long id,  Date deDate , Date oldDate , int type) {
-        DppQualityLogDO dppQualityLogById = dppQualityLogService.getDppQualityLogById(id);
-        LambdaQueryWrapperX<DppQualityLogDO> objectLambdaQueryWrapperX = new LambdaQueryWrapperX<>();
-        objectLambdaQueryWrapperX.betweenIfPresent(DppQualityLogDO::getCreateTime , oldDate , deDate);
-        objectLambdaQueryWrapperX.eqIfPresent(DppQualityLogDO::getQualityId , dppQualityLogById.getQualityId());
-        List<DppQualityLogDO> list = dppQualityLogService.list(objectLambdaQueryWrapperX);
-
-        LocalDate today = LocalDate.now();
-        List<String> lastSevenDays = new ArrayList<>();
-        DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd");
-        switch (type) {
-            case 0:
-                // Generate dates for the last 7 days
-                for (int i = 0; i < 7; i++) {
-                    LocalDate date = today.minusDays(i);
-                    // Format date and add to list
-                    lastSevenDays.add(date.format(formatter));
-                }
-                break;
-            case 1:
-                // Generate dates for the last 15 days
-                for (int i = 0; i < 15; i++) {
-                    LocalDate date = today.minusDays(i);
-                    // Format date and add to list
-                    lastSevenDays.add(date.format(formatter));
-                }
-                break;
-            case 2:
-                // Generate dates for the last 30 days
-                for (int i = 0; i < 30; i++) {
-                    LocalDate date = today.minusDays(i);
-                    // Format date and add to list
-                    lastSevenDays.add(date.format(formatter));
-                }
-                break;
-        }
-        Map<String , Integer> map = new HashMap<>();
-        for (DppQualityLogDO aDo : list) {
-            String s = DateUtils.parseDateToStr("yyyy-MM-dd", aDo.getCreateTime());
-            for (String lastSevenDay : lastSevenDays) {
-                if (s.equals(lastSevenDay)) {
-                    Integer i = map.get(lastSevenDay);
-                    if (i == null) {
-                        i = 0;
-                    }
-                    if (aDo.getScore() != null) {
-                        i += Convert.toInt(aDo.getScore());
-                    }
-                    map.put("lastSevenDay" , i);
+    public JSONObject statisticsEvaluateTow(Long id, Date deDate, Date oldDate, int type) {
+        ZoneId zone = ZoneId.of("Asia/Shanghai");
+        LocalDate end = deDate == null ? LocalDate.now(zone) : deDate.toInstant().atZone(zone).toLocalDate();
+        int days = type == 2 ? 30 : type == 1 ? 15 : 7;
+        LocalDate start = end.minusDays(days - 1L);
+        Map<LocalDate, QualityScore> daily = new HashMap<>();
+        DppQualityLogDO current = dppQualityLogService.getById(id);
+        if (current != null && StringUtils.isNotBlank(current.getQualityId())) {
+            List<DppQualityLogDO> logs = dppQualityLogService.list(new LambdaQueryWrapperX<DppQualityLogDO>()
+                    .eq(DppQualityLogDO::getQualityId, current.getQualityId())
+                    .eq(DppQualityLogDO::getSuccessFlag, "0")
+                    .eq(DppQualityLogDO::getValidFlag, true)
+                    .ge(DppQualityLogDO::getStartTime, Date.from(start.atStartOfDay(zone).toInstant()))
+                    .lt(DppQualityLogDO::getStartTime, Date.from(end.plusDays(1).atStartOfDay(zone).toInstant())));
+            Map<String, QualityScore> scores = scoresByLog(logs.stream()
+                    .map(log -> log.getId().toString()).collect(Collectors.toList()));
+            for (DppQualityLogDO log : logs) {
+                QualityScore score = scores.get(log.getId().toString());
+                if (score != null) {
+                    LocalDate day = log.getStartTime().toInstant().atZone(zone).toLocalDate();
+                    daily.computeIfAbsent(day, key -> new QualityScore()).add(score.getTotal(), score.getProblems());
                 }
             }
         }
-        List<Integer> value = new ArrayList<>();
-        for (String string : lastSevenDays) {
-            Integer i = map.get(string);
-            if (i == null) {
-                i = 0;
-            }
-            value.add(i);
+        List<String> dates = new ArrayList<>();
+        List<BigDecimal> values = new ArrayList<>();
+        for (LocalDate day = start; !day.isAfter(end); day = day.plusDays(1)) {
+            dates.add(day.toString());
+            QualityScore score = daily.get(day);
+            values.add(score == null ? null : score.percentage());
         }
-
         JSONObject json = new JSONObject();
-        json.put("title" , lastSevenDays);
-        json.put("value" , value);
+        json.put("title", dates);
+        json.put("value", values);
         return json;
     }
 
@@ -462,13 +440,13 @@ public class DppEvaluateLogServiceImpl  extends ServiceImpl<DppEvaluateLogMapper
         Map<Long, DppQualityTaskObjRespVO> collect = newList.stream().collect(Collectors.toMap(s -> s.getId(), Function.identity()));
         for (DppEvaluateLogDO dppEvaluateLogDO : taskLogId) {
             DppQualityTaskEvaluateDO dppQualityTaskEvaluateById = dppQualityTaskEvaluateService.getDppQualityTaskEvaluateById(Convert.toLong(dppEvaluateLogDO.getEvaluateId()));
-            DppQualityTaskObjRespVO dppQualityTaskObjRespVO = collect.get(dppQualityTaskEvaluateById.getObjId());
+            DppQualityTaskObjRespVO dppQualityTaskObjRespVO = dppQualityTaskEvaluateById == null ? null : collect.get(dppQualityTaskEvaluateById.getObjId());
 
             DppEvaluateLogRespVO bean = BeanUtils.toBean(dppEvaluateLogDO, DppEvaluateLogRespVO.class);
             Long total = bean.getTotal();
             Long problemTotal = bean.getProblemTotal();
             bean.setProportion(BigDecimal.ZERO);
-            if (!total.equals(0L)) {
+            if (total != null && total > 0 && problemTotal != null) {
                 BigDecimal bigDecimal = new BigDecimal(problemTotal).divide(new BigDecimal(total) , 5, RoundingMode.HALF_UP);
                 BigDecimal subtract = bigDecimal.multiply(new BigDecimal(100));
                 bean.setProportion(subtract.setScale(2 , RoundingMode.HALF_UP));
@@ -509,10 +487,8 @@ public class DppEvaluateLogServiceImpl  extends ServiceImpl<DppEvaluateLogMapper
 
             HttpUtils.ResponseObject responseObject = HttpUtils.sendPost(fullUrl, paramMap, headers);
 
-            System.out.println(responseObject.toString());
             JSONObject json = JSONObject.parseObject(String.valueOf(responseObject.getBody()));
             JSONObject data = json.getJSONObject("data");
-            System.out.println(data.toString());
             return data;
         } catch (IOException e) {
             throw new RuntimeException(e);
@@ -533,10 +509,9 @@ public class DppEvaluateLogServiceImpl  extends ServiceImpl<DppEvaluateLogMapper
 
             // Send POST request (with JSON request body)
             HttpUtils.ResponseObject responseObject = HttpUtils.sendPost(fullUrl, paramMap, headers);
-            System.out.println("Update response: " + responseObject);
 
             JSONObject result = JSONObject.parseObject(String.valueOf(responseObject.getBody()));
-            return result.getBoolean("data"); // CommonResult.data is true/false
+            return Boolean.TRUE.equals(result.getBoolean("data")); // CommonResult.data is true/false
         } catch (IOException e) {
             throw new RuntimeException(e);
         }

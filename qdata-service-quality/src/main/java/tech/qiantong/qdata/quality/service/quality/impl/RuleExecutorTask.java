@@ -34,7 +34,6 @@ import tech.qiantong.qdata.quality.dal.dataobject.quality.CheckErrorData;
 import tech.qiantong.qdata.quality.dal.dataobject.quality.QualityCheckResult;
 import tech.qiantong.qdata.quality.dal.dataobject.quality.QualityRuleEntity;
 import tech.qiantong.qdata.quality.service.qa.IDppEvaluateLogService;
-import tech.qiantong.qdata.quality.utils.quality.MongoUtil;
 import tech.qiantong.qdata.quality.utils.quality.QualitySqlGenerateFactory;
 import tech.qiantong.qdata.quality.utils.quality.QualitySqlGenerator;
 
@@ -53,7 +52,7 @@ public class RuleExecutorTask implements Callable<QualityCheckResult> {
 
     private final QualityRuleEntity rule;
     private final String batch;
-    private final DbQuery dbQuery;;
+    private final DbQuery dbQuery;
     private final QualitySqlGenerateFactory sqlFactory;
     private final MongoTemplate mongoTemplate;
     private final HttpTaskLogger logger;
@@ -87,20 +86,19 @@ public class RuleExecutorTask implements Callable<QualityCheckResult> {
             logger.log(MessageUtils.messageEn("quality.log.sql.generated", checkSql, errorSql));
 
             // 2. Execute SQL
-            try (Connection conn = getConn(rule,dbQuery).getConnection();
+            try (Connection conn = dbQuery.getConnection();
                  Statement stmt = conn.createStatement()) {
 
                 logger.log(MessageUtils.messageEn("quality.log.sql.executing"));
                 // Query the number of exceptions & total number
-                int errorCount = 0;
-                int totalCount = 0;
+                int errorCount;
+                int totalCount;
                 try (ResultSet rs = stmt.executeQuery(checkSql)) {
-                    if (rs.next()) {
-//                        errorCount = rs.getInt(1);
-//                        totalCount = rs.getInt(2);
-                        totalCount = ((Number) rs.getObject("totalCount")).intValue();
-                        errorCount = ((Number) rs.getObject("errorCount")).intValue();
+                    if (!rs.next()) {
+                        throw new IllegalStateException("Missing rule statistics");
                     }
+                    totalCount = Math.toIntExact(((Number) rs.getObject("totalCount")).longValue());
+                    errorCount = Math.toIntExact(((Number) rs.getObject("errorCount")).longValue());
                 }
                 logger.log(MessageUtils.messageEn("quality.log.sql.executed", errorCount, totalCount));
                 // Query exception details
@@ -118,16 +116,24 @@ public class RuleExecutorTask implements Callable<QualityCheckResult> {
 
                 logger.log(MessageUtils.messageEn("quality.log.error.count", errorList.size()));
 
+                if (errorCount > totalCount || errorCount != errorList.size()) {
+                    throw new IllegalStateException("Rule statistics do not match error details");
+                }
+                if (errorCount > 0 && mongoTemplate == null) {
+                    throw new IllegalStateException("Missing error detail storage");
+                }
                 createReqVO.setTotal((long)totalCount);
                 createReqVO.setProblemTotal((long)errorCount);
                 Long dppEvaluateLog = iDppEvaluateLogService.createDppEvaluateLog(createReqVO);
 
+                if (dppEvaluateLog == null) {
+                    throw new IllegalStateException("Missing evaluation log ID");
+                }
                 // Save Mongo errors
                 logger.log(MessageUtils.messageEn("quality.log.mongo.writing"));
                 for (JSONObject obj : errorList) {
                     CheckErrorData doc = CheckErrorData.builder()
                             .reportId(String.valueOf(dppEvaluateLog))
-//                            .reportId(rule.getId())
                             .dataJsonStr(obj.toJSONString())
                             .dataJsonStrOLd(obj.toJSONString())
                             .jsonData(obj)
@@ -138,7 +144,7 @@ public class RuleExecutorTask implements Callable<QualityCheckResult> {
                             .repair(0)
                             .remark("")
                             .build();
-                    MongoUtil.safeSave(mongoTemplate, doc, "quality_error_data");
+                    mongoTemplate.save(doc, "quality_error_data");
                 }
                 logger.log(MessageUtils.messageEn("quality.log.mongo.done"));
                 // Build returns
@@ -147,20 +153,7 @@ public class RuleExecutorTask implements Callable<QualityCheckResult> {
             }
         } catch (Exception e) {
             logger.log(MessageUtils.messageEn("quality.log.rule.exception", rule.getId(), e.getMessage()));
-            e.printStackTrace();
             return new QualityCheckResult(rule.getId(), batch, e.getMessage());
         }
     }
-
-    private DbQuery getConn(QualityRuleEntity rule, DbQuery dbQuery) {
-
-
-
-
-
-
-
-        return dbQuery;
-    }
-
 }

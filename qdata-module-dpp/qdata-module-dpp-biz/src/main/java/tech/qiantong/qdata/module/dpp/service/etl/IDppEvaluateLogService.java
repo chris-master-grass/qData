@@ -26,6 +26,7 @@ import tech.qiantong.qdata.module.dpp.controller.admin.etl.vo.DppEvaluateLogResp
 import tech.qiantong.qdata.module.dpp.controller.admin.etl.vo.DppEvaluateLogSaveReqVO;
 import tech.qiantong.qdata.module.dpp.controller.admin.etl.vo.DppEvaluateLogStatisticsVO;
 import tech.qiantong.qdata.module.dpp.controller.admin.qa.vo.CheckErrorDataReqDTO;
+import tech.qiantong.qdata.module.dpp.service.qa.QualityScore;
 import tech.qiantong.qdata.module.dpp.dal.dataobject.etl.DppEvaluateLogDO;
 
 import java.util.Collection;
@@ -91,6 +92,8 @@ public interface IDppEvaluateLogService extends IService<DppEvaluateLogDO> {
      * @return Evaluation rule result Map
      */
     Map<Long, DppEvaluateLogDO> getDppEvaluateLogMap();
+
+    Map<String, QualityScore> scoresByLog(Collection<String> logIds);
 
     Map<String, Object> sumTotalAndProblemTotalByTaskLogId(String taskLogId);
 

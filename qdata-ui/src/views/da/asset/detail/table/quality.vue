@@ -63,7 +63,9 @@
                             <div class="overall-score">
                                 <span>{{ td('dpp.asset.detail.quality.overallQualityScore') }}</span>
                                 <span class="score" :class="getScoreClass(taskData?.score)">
-                                    {{ taskData?.score || '0' }}
+                                    <dict-tag v-if="taskData.successFlag === '1' || taskData.successFlag === '2'"
+                                        :options="quality_log_success_flag" :value="taskData.successFlag" />
+                                    <template v-else>{{ taskData.score ?? '-' }}</template>
                                 </span>
                             </div>
                             <el-table :data="summaryList" border size="small" style="margin-top: 12px" height="246">
@@ -75,7 +77,7 @@
 
                                 </el-table-column>
                                 <el-table-column prop="succesTotal" :label="td('dpp.asset.detail.quality.ruleCount')" align="left">
-                                    <template #default="scope">{{ scope.row.succesTotal || '-' }}</template>
+                                    <template #default="scope">{{ scope.row.succesTotal ?? '-' }}</template>
                                 </el-table-column>
                                 <el-table-column prop="proportion" :label="td('dpp.asset.detail.quality.problemRatio')" align="left">
                                     <template #default="scope">
@@ -85,16 +87,16 @@
                                 </el-table-column>
                                 <el-table-column :label="td('dpp.asset.detail.quality.trend')" align="left">
                                     <template #default="{ row }">
-                                        <template v-if="row.trendType == '-1'">
+                                        <template v-if="row.trendType != '1' && row.trendType != '2'">
                                             -
                                         </template>
                                         <template v-else-if="row.trendType == '1'">
-                                            <el-icon color="green">
+                                            <el-icon color="red">
                                                 <ArrowUp />
                                             </el-icon>
                                         </template>
                                         <template v-else>
-                                            <el-icon color="red">
+                                            <el-icon color="green">
                                                 <ArrowDown />
                                             </el-icon>
                                         </template>
@@ -110,7 +112,7 @@
                 <el-col :xs="24" :sm="24" :md="12" class="trend-chart-panel">
                     <div class="module-8 border-item">
                         <div class="border-item-head">
-                            <span class="head-title">{{ td('dpp.asset.detail.quality.dataGovernanceTrend') }}</span>
+                            <span class="head-title">{{ td('common.qualityTrends') }}</span>
                             <el-select v-model="selectedRange" size="small" :placeholder="td('dpp.asset.detail.quality.selectTimeRange')" style="width: 120px"
                                 @change="onRangeChange">
                                 <el-option v-for="item in rangeOptions" :key="item.value" :label="item.label"
@@ -214,8 +216,7 @@
 
 <script setup>
 import * as echarts from 'echarts';
-import { useRoute } from 'vue-router';
-import { ref, onMounted, onBeforeUnmount, watch } from 'vue';
+import { ref, nextTick, onMounted, onBeforeUnmount, watch } from 'vue';
 import moment from 'moment';
 const { proxy } = getCurrentInstance();
 import useDefaultLang from "@/composables/useDefaultLang";
@@ -235,14 +236,12 @@ import {
     updateDaDiscoveryTaskCronExpression,
     getQualityTaskAsset
 } from "@/api/da/quality/qualityTask";
-const route = useRoute();
 import Crontab from "@/components/Crontab/index.vue";
 const { td,locale } = useDefaultLang();
-const id = ref(route.query.id)
+const id = ref(null)
 
-const { att_rule_audit_q_dimension, } = proxy.useDict(
-
-    'att_rule_audit_q_dimension'
+const { att_rule_audit_q_dimension, quality_log_success_flag } = proxy.useDict(
+    'att_rule_audit_q_dimension', 'quality_log_success_flag'
 );
 const props = defineProps({
     form1: {
@@ -334,7 +333,6 @@ const rangeOptions = [
 ];
 
 const ruleList = ref([]);
-const overallScore = ref();
 const summaryList = ref([]);
 const loading = ref(false);
 
@@ -382,18 +380,11 @@ const loadChartWithData = (data = []) => {
         chartInstance = echarts.init(chartRef.value);
     }
 
-    const range = Number(selectedRange.value);
-    const dateList = Array.from({ length: range }, (_, i) =>
-        moment().subtract(range - i - 1, 'days').format('MM-DD')
-    );
-
-    const maxValue = Math.max(...value, 0);
-    const minYMax = 30;
-    const yMax = Math.max(minYMax, Math.ceil(maxValue / 5) * 5);
-
+    if (!chartInstance) return;
+    const scoreLabel = td('da.qualityTaskLog.columnLabels.qualityScore');
     const option = {
         legend: {
-            data: [td('common.qualityTrends')],
+            data: [scoreLabel],
             left: 'center',
         },
         tooltip: { trigger: 'axis' },
@@ -414,7 +405,7 @@ const loadChartWithData = (data = []) => {
         yAxis: {
             type: 'value',
             min: 0,
-            max: yMax,
+            max: 100,
             minInterval: 1,
             nameTextStyle: {
                 color: 'rgba(0,0,0,0.85)',
@@ -433,9 +424,10 @@ const loadChartWithData = (data = []) => {
         },
         grid: { left: '3%', right: '4%', bottom: '0%', containLabel: true },
         series: [{
-            name: td('common.qualityTrends'),
+            name: scoreLabel,
             type: 'line',
             data: value,
+            showAllSymbol: true,
             symbolSize: 8,
             itemStyle: {
                 color: '#427afd',
@@ -473,7 +465,7 @@ const loadScoreAndSummary = async () => {
             return resultMap[dim.value] || {
                 dimensionType: dim.value,
                 succesTotal: 0,
-                proportion: 0,
+                proportion: null,
                 trendType: '-1',
             };
         });
@@ -503,13 +495,15 @@ const loadRuleTable = async () => {
 
 // Line chart data
 const loadTrendChart = async () => {
+    if (!id.value) return;
     try {
         const range = Number(selectedRange.value);
-        const today = moment().format('YYYY-MM-DD');
-        const oldDate = moment().subtract(Number(selectedRange.value), 'days').format('YYYY-MM-DD');
+        const now = moment().utcOffset(480);
+        const today = now.format('YYYY-MM-DD');
+        const oldDate = now.subtract(range - 1, 'days').format('YYYY-MM-DD');
         const type = selectedRange.value === '7' ? 0 : selectedRange.value === '15' ? 1 : 2;
         const res = await statisticsEvaluateTow({ id: id.value, deDate: today, oldDate, type });
-        console.log("🚀 ~ loadTrendChart ~ res:", res)
+        if (range !== Number(selectedRange.value)) return;
 
         loadChartWithData(res?.data || []);
     } catch (err) {
@@ -526,58 +520,24 @@ watch(locale, () => {
     loadTrendChart();
 });
 
-function fetchTrendData(range) {
-    return new Promise((resolve) => {
-        setTimeout(() => {
-            const title = Array.from({ length: range }, (_, i) =>
-                moment().subtract(range - i - 1, 'days').format('MM-DD')
-            );
-            const value = [
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-                0
-            ];
-            resolve({ title, value });
-        }, 500);
-    });
-}
-
-let taskData = ref({})
+const taskData = ref({});
 const fetchData = async () => {
     loading.value = true;
-    console.log("🚀 ~ fetchData ~ id.value:", id.value)
-
-    const res = await getQualityTaskAsset({ assetId: props.form1?.id });
-    if (res.data) {
-        taskData.value = res.data
-        console.log("🚀 ~ fetchData ~ res.data:", taskData.value)
-        console.log("🚀 ~ fetchData ~  taskData.value:", taskData.value.status)
-        summaryList.value = att_rule_audit_q_dimension.value.map(dim => ({
-            dimensionType: dim.value,
-            succesTotal: 0,
-            proportion: 0,
-            trendType: '-1',
-        }));
-        console.log("✅ Task status returned by the API:", res.data.status);
-        console.log("✅ taskData.status after update:", taskData.value.status);
-        const data = await fetchTrendData(Number(selectedRange.value));
-        loadChartWithData(data);
+    try {
+        const res = await getQualityTaskAsset({ assetId: props.form1?.id });
+        taskData.value = res.data ?? {};
+        id.value = taskData.value.logId;
+        summaryList.value = [];
+        ruleList.value = [];
+        if (id.value) {
+            await nextTick();
+            await Promise.all([loadScoreAndSummary(), loadRuleTable(), loadTrendChart()]);
+        } else {
+            chartInstance?.clear();
+        }
+    } finally {
+        loading.value = false;
     }
-    if (res.data?.logId) {
-
-        id.value = res.data.logId
-        await Promise.all([
-            loadScoreAndSummary(id),
-            loadRuleTable(id),
-            loadTrendChart(id)
-        ]);
-    }
-
-    loading.value = false;
 };
 const handleExecuteOnce = async (row) => {
     if (!row?.id) {
@@ -606,13 +566,14 @@ const handleResize = () => {
 };
 
 onMounted(async () => {
-    overallScore.value = route.query.score
 
     fetchData()
     window.addEventListener('resize', handleResize);
 });
 
 onBeforeUnmount(() => {
+    chartInstance?.dispose();
+    chartInstance = null;
     window.removeEventListener('resize', handleResize);
 });
 </script>

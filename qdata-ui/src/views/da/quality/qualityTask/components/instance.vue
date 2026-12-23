@@ -56,7 +56,7 @@
         width="80"
       >
         <template #default="scope">
-          {{ scope.row.score || "-" }}
+          {{ scope.row.score ?? "-" }}
         </template>
       </el-table-column>
       <el-table-column
@@ -77,7 +77,7 @@
         prop="problemData"
       >
         <template #default="scope">
-          {{ scope.row.problemData || "-" }}
+          {{ scope.row.problemData ?? "-" }}
         </template>
       </el-table-column>
       <el-table-column
@@ -242,7 +242,6 @@ function routeTo(link, row) {
         query: {
           id: row?.id,
           info: row?.info,
-          score: row.score,
         },
       });
     }

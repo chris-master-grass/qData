@@ -21,6 +21,10 @@ package tech.qiantong.qdata.server;
 import com.google.common.collect.Lists;
 import lombok.extern.slf4j.Slf4j;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import tech.qiantong.qdata.common.database.constants.DbType;
 import tech.qiantong.qdata.quality.dal.dataobject.datasource.DaDatasourceDO;
 import tech.qiantong.qdata.quality.dal.dataobject.quality.QualityRuleEntity;
@@ -32,8 +36,9 @@ import java.util.Map;
 @Slf4j
 public class QualitySqlGenerateDM8Test {
 
-    @Test
-    public void generateCharacterSql() {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    public void generateCharacterSql(boolean ignoreNull) {
         QualityRuleEntity qualityRule = new QualityRuleEntity();
         qualityRule.setId("2");
         qualityRule.setRuleType("CHARACTER_VALIDATION");
@@ -44,19 +49,19 @@ public class QualitySqlGenerateDM8Test {
 
         Map<String, Object> map = new HashMap<>();
         map.put("regex", "Ma");
-        map.put("ignoreNullValue", true);
+        map.put("ignoreNullValue", ignoreNull);
         qualityRule.setConfig(map);
         DaDatasourceDO daDatasourceDO = new DaDatasourceDO();
         daDatasourceDO.setDatasourceType(DbType.DM8.getDb());
         qualityRule.setDaDatasourceById(daDatasourceDO);
 
         CharacterValidationGenerator generator = new CharacterValidationGenerator();
-        String sql = generator.generateSql(qualityRule);
-        System.out.println(sql + ";");
-        sql = generator.generateErrorSql(qualityRule);
-        System.out.println(sql + ";");
-        sql = generator.generateValidDataSql(qualityRule, 100, 0);
-        System.out.println(sql + ";");
+        String match = "(CASE WHEN name IS NULL THEN NULL WHEN REGEXP_LIKE(name, 'Ma') THEN 1 ELSE 0 END = 1)";
+        String valid = ignoreNull ? "(name is null or (" + match + "))" : match;
+        String invalid = ignoreNull ? "not (" + match + ")" : "(name is null or not (" + match + "))";
+        assertTrue(generator.generateValidDataSql(qualityRule, 100, 0).contains("WHERE (" + valid + ")"));
+        assertTrue(generator.generateErrorSql(qualityRule).contains("WHERE (" + invalid + ")"));
+        assertTrue(generator.generateSql(qualityRule).contains("CASE WHEN (" + invalid + ") THEN"));
     }
 
 

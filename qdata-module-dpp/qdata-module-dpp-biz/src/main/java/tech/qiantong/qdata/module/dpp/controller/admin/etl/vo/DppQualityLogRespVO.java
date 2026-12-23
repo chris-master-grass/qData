@@ -24,6 +24,7 @@ import lombok.Data;
 import tech.qiantong.qdata.common.annotation.Excel;
 
 import java.io.Serializable;
+import java.math.BigDecimal;
 import java.util.Date;
 
 /**
@@ -51,12 +52,12 @@ public class DppQualityLogRespVO implements Serializable {
     private String successFlag;
 
     @Excel(name = "Start Time", width = 30, dateFormat = "yyyy-MM-dd HH:mm:ss")
-    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "Asia/Shanghai")
     @Schema(description = "Start Time", example = "")
     private Date startTime;
 
     @Excel(name = "End Time", width = 30, dateFormat = "yyyy-MM-dd HH:mm:ss")
-    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "Asia/Shanghai")
     @Schema(description = "End Time", example = "")
     private Date endTime;
 
@@ -66,7 +67,7 @@ public class DppQualityLogRespVO implements Serializable {
 
     @Excel(name = "Score")
     @Schema(description = "Score", example = "")
-    private Long score;
+    private BigDecimal score;
 
     @Excel(name = "Problem Data")
     @Schema(description = "Problem Data", example = "")

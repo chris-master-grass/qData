@@ -224,9 +224,12 @@ async function handleUpdateErrorData(params) {
     loading.value = true
     try {
         const res = await updateErrorData(params)
-        if (res?.data) {
-            await getList()
+        if (!res?.data) {
+            ElMessage.error(td('common.message.msgOpFailed'))
+            return false
         }
+        await getList()
+        return true
     } finally {
         loading.value = false
     }
@@ -273,17 +276,19 @@ function resetQuery() {
 }
 
 // Fetch list data
+let currentRequest = 0
 async function getList() {
+    const request = ++currentRequest
     loading.value = true
     try {
         const res = await pageErrorData(queryParams.value)
-        console.log("🚀 ~ getList ~ queryParams.value:", queryParams.value)
+        if (request !== currentRequest) return
         if (res.code == '200') {
             tableData.value = res.data.content || []
             total.value = res.data?.totalElements || 0
         }
     } finally {
-        loading.value = false
+        if (request === currentRequest) loading.value = false
     }
 }
 
@@ -324,14 +329,14 @@ async function submitComment() {
         return
     }
 
-    await handleUpdateErrorData({
+    const saved = await handleUpdateErrorData({
         id: row.value.id,
         reportId: obj.value.id,
         remark: commentForm.value.comment,
         updateType: '2',
     })
 
-    commentDialogVisible.value = false
+    if (saved) commentDialogVisible.value = false
 }
 
 // Save data
@@ -419,6 +424,10 @@ async function open(row) {
         keyWordData[name.trim()] = ''
     })
     queryParams.value.keyWordData = keyWordData
+    queryParams.value.pageNum = 1
+    selectedRows.value = []
+    tableData.value = []
+    total.value = 0
     queryParams.value.reportId = row.id
     getList()
     visible.value = true
