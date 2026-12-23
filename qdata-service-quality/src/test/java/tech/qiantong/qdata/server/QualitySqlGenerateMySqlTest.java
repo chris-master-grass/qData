@@ -21,19 +21,26 @@ package tech.qiantong.qdata.server;
 import com.google.common.collect.Lists;
 import lombok.extern.slf4j.Slf4j;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import tech.qiantong.qdata.common.database.constants.DbType;
 import tech.qiantong.qdata.quality.dal.dataobject.datasource.DaDatasourceDO;
 import tech.qiantong.qdata.quality.dal.dataobject.quality.QualityRuleEntity;
 import tech.qiantong.qdata.quality.utils.quality.enums.*;
+import tech.qiantong.qdata.quality.utils.qualityDB.dialect.MySqlQuality;
 
 import java.util.HashMap;
 import java.util.Map;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 @Slf4j
 public class QualitySqlGenerateMySqlTest {
 
-    @Test
-    public void generateCharacterSql() {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    public void generateCharacterSql(boolean ignoreNullValue) {
         QualityRuleEntity qualityRule = new QualityRuleEntity();
         qualityRule.setId("2");
         qualityRule.setRuleType("CHARACTER_VALIDATION");
@@ -44,19 +51,27 @@ public class QualitySqlGenerateMySqlTest {
 
         Map<String, Object> map = new HashMap<>();
         map.put("regex", "^[a-z0-9_ ]+$");
-        map.put("ignoreNullValue", true);
+        map.put("ignoreNullValue", ignoreNullValue);
         qualityRule.setConfig(map);
         DaDatasourceDO daDatasourceDO = new DaDatasourceDO();
         daDatasourceDO.setDatasourceType(DbType.MYSQL.getDb());
         qualityRule.setDaDatasourceById(daDatasourceDO);
 
         CharacterValidationGenerator generator = new CharacterValidationGenerator();
-        String sql = generator.generateSql(qualityRule);
-        System.out.println(sql + ";");
-        sql = generator.generateErrorSql(qualityRule);
-        System.out.println(sql + ";");
-        sql = generator.generateValidDataSql(qualityRule, 100, 0);
-        System.out.println(sql + ";");
+        String match = "REGEXP_LIKE(name, '^[a-z0-9_ ]+$', 'c')";
+        String valid = ignoreNullValue ? "(name is null or (" + match + "))" : match;
+        String invalid = ignoreNullValue ? "not (" + match + ")" : "(name is null or not (" + match + "))";
+        assertTrue(generator.generateSql(qualityRule).contains("CASE WHEN (" + invalid + ") THEN"));
+        assertTrue(generator.generateErrorSql(qualityRule).contains("WHERE (" + invalid + ")"));
+        assertTrue(generator.generateValidDataSql(qualityRule, 100, 0).contains("WHERE (" + valid + ")"));
+        assertTrue(generator.generateDataCheckSql(qualityRule, "ABC")
+                .contains("REGEXP_LIKE('ABC', '^[a-z0-9_ ]+$', 'c')"));
+    }
+
+    @Test
+    public void escapeCharacterPattern() {
+        assertEquals("REGEXP_LIKE(name, '^O''\\\\d+$', 'c')",
+                new MySqlQuality().regex("name", "^O'\\d+$"));
     }
 
     @Test

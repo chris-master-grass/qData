@@ -19,16 +19,15 @@
 package tech.qiantong.qdata.quality.utils.qualityDB.dialect;
 
 
-import tech.qiantong.qdata.quality.dal.dataobject.quality.QualityRuleEntity;
 import tech.qiantong.qdata.quality.utils.qualityDB.ComponentItem;
 
 public class MySqlQuality implements ComponentItem {
 
     @Override
-    public String fragCharacter(QualityRuleEntity rule) {
-        String column = rule.getRuleColumn();
-        String regex = (String) rule.getConfig().get("regex");
-        return String.format("BINARY %s REGEXP '%s'", column, regex);
+    public String regex(String column, String regex) {
+        // MySQL 8 rejects binary operands in regex functions. Keep case sensitivity via match_type.
+        String literal = regex.replace("\\", "\\\\").replace("'", "''");
+        return String.format("REGEXP_LIKE(%s, '%s', 'c')", column, literal);
     }
 
 }
