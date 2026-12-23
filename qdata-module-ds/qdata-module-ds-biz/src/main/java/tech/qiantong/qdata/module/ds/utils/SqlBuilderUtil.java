@@ -231,6 +231,14 @@ public class SqlBuilderUtil {
                 end = start;
             }
         }
+        // The dialect wraps the query in a subquery for pagination. Only remove its final terminator.
+        int end = sql.length();
+        while (end > 0 && Character.isWhitespace(sql.charAt(end - 1))) {
+            end--;
+        }
+        if (end > 0 && sql.charAt(end - 1) == ';') {
+            sql.deleteCharAt(end - 1);
+        }
         return new SqlFilterResult(sql.toString(), acceptedFilters);
     }
 

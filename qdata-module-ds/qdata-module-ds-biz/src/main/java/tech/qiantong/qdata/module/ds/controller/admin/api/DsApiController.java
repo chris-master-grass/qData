@@ -185,15 +185,21 @@ public class DsApiController extends BaseController {
     @PreAuthorize("@ss.hasPermi('da:asset:edit')")
     @PostMapping("/serviceTesting")
     public AjaxResult serviceTesting(@RequestBody DsApiDO dataApi) {
-        if (dataApi.getExecuteConfig() != null && StringUtils.isNotBlank(dataApi.getExecuteConfig().getSqlText())) {
-            try {
-                dataApi.getExecuteConfig().setSqlText(AesEncryptUtil.desEncrypt(dataApi.getExecuteConfig().getSqlText()).trim());
-            } catch (Exception e) {
-                logger.error("Operation failed", e);
-            }
-        } else {
-            if (dataApi.getExecuteConfig() != null) {
+        if (dataApi.getExecuteConfig() != null) {
+            String sql = StringUtils.defaultString(dataApi.getExecuteConfig().getSqlText());
+            // The test page sends plain queries. Older clients may send encrypted SQL.
+            if (StringUtils.isBlank(sql)) {
                 dataApi.getExecuteConfig().setSqlText("");
+            } else if (!StringUtils.startsWithIgnoreCase(sql.trim(), "SELECT")
+                    && !StringUtils.startsWithIgnoreCase(sql.trim(), "WITH")) {
+                try {
+                    String decrypted = AesEncryptUtil.desEncrypt(sql);
+                    if (StringUtils.isNotBlank(decrypted)) {
+                        dataApi.getExecuteConfig().setSqlText(decrypted.trim());
+                    }
+                } catch (Exception e) {
+                    logger.warn("Failed to decode test query", e);
+                }
             }
         }
         Object value = dsApiService.serviceTesting(dataApi);

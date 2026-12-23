@@ -24,7 +24,7 @@
                 {{ td('ds.apiEdit.simulation.apiCall') }}
             </div>
             <el-button  size="mini" style="border-radius: 30px !important" round
-                       @click="handleCall">
+                       @click="handleCall()">
                 {{td('ds.apiEdit.simulation.interfaceCall')}}
             </el-button>
         </div>
@@ -253,17 +253,16 @@ function showCard() {
 }
 
 function handleSizeChange(val) {
-    callData.pageNum = 1;
-    callData.pageSize = val;
-    handleCall();
+    callData.value.pageSize = val;
+    return handleCall();
 }
 
 function handleCurrentChange(val) {
-    callData.pageNum = val;
-    handleCall();
+    return handleCall(val);
 }
 
-function handleCall() {
+let latestCall = 0;
+async function handleCall(page = 1) {
     let isNull = false;
     props.form.reqParams.forEach((param) => {
         if (
@@ -281,8 +280,9 @@ function handleCall() {
         return;
     }
     const data = {};
-    data.pageNum = callData.pageNum;
-    data.pageSize = callData.pageSize;
+    callData.value.pageNum = page;
+    data.pageNum = page;
+    data.pageSize = callData.value.pageSize;
     props.form.reqParams.forEach((param) => {
         param = JSON.parse(JSON.stringify(param));
         if (param.paramType == 2) {
@@ -321,83 +321,39 @@ function handleCall() {
     delete params.resParams;
     delete params.createTime;
     delete params.updateTime;
-    // Processed based on request method (GET / POST)
-    if (props.form.reqMethod === '1') {
-        // Use serviceTesting to simulate GET requests
-        serviceTesting(params).then((response) => {
-            if (response.code === 200) {
-                proxy.$message.success(td('ds.apiEdit.simulation.callSuccess'));
-                const { data } = response;
-                const dataList = [];
-
-                // Process the returned data according to resDataType
-                if (props.form.resDataType == 3) {
-                    dataList.push(...data.data);
-                } else if (props.form.resDataType == '2') {
-                    dataList.push(...data);
-                } else {
-                    dataList.push(data);
-                }
-
-                // Get column names
-                let columnList = [];
-                if (dataList.length > 0) {
-                    columnList = Object.keys(dataList[0]);
-                }
-
-                // Update data and column names
-                callData.value.dataList = dataList;
-                callData.value.columnList = columnList;
-
-                // If resDataType is '1', update total
-                if (props.form.resDataType == '1' || props.form.resDataType == '3') {
-                    callData.value.dataTotal = data.total;
-                }
-                // Update API execution status
-                apiExecuting.value = true;
-            } else {
-                // Handling of failed requests
-                proxy.$message.warning(td('ds.apiEdit.simulation.callFailed'));
-            }
-        });
-    } else if (props.form.reqMethod === '2') {
-        serviceTesting(params).then((response) => {
-            if (response.code === 200) {
-                proxy.$message.success(td('ds.apiEdit.simulation.callSuccess'));
-
-                const { data } = response;
-                const dataList = [];
-
-                // Process the returned data according to resDataType
-                if (props.form.resDataType == 3) {
-                    dataList.push(...data.data);
-                } else if (props.form.resDataType === '2') {
-                    dataList.push(...data);
-                } else {
-                    dataList.push(data);
-                }
-
-                // Get column names
-                let columnList = [];
-                if (dataList.length > 0) {
-                    columnList = Object.keys(dataList[0]);
-                }
-
-                // Update data and column names
-                callData.value.dataList = dataList;
-                callData.value.columnList = columnList;
-
-                // If resDataType is '1', update total
-                if (props.form.resDataType === '1' || props.form.resDataType == '3') {
-                    callData.value.dataTotal = data.total;
-                }
-                // Update API execution status
-                apiExecuting.value = true;
-            } else {
-                proxy.$message.warning(td('ds.apiEdit.simulation.callFailed'));
-            }
-        });
+    // GET and POST both use the same test endpoint.
+    const callId = ++latestCall;
+    let response;
+    try {
+        response = await serviceTesting(params);
+    } catch {
+        // The request interceptor displays the server error.
+        if (callId === latestCall) clearResult();
+        return;
     }
+    if (callId !== latestCall) return;
+    if (response.code !== 200) {
+        clearResult();
+        proxy.$message.warning(td('ds.apiEdit.simulation.callFailed'));
+        return;
+    }
+    const result = response.data;
+    const paged = params.resDataType == '3';
+    const rows = paged ? result.data : params.resDataType == '2' ? result : [result];
+    callData.value.dataList = rows;
+    callData.value.columnList = rows.length && rows[0]
+        ? Object.keys(rows[0])
+        : (params.resParamsList || []).map(item => item.fieldName);
+    callData.value.dataTotal = paged ? Number(result.total) : 0;
+    apiExecuting.value = true;
+    proxy.$message.success(td('ds.apiEdit.simulation.callSuccess'));
+}
+
+function clearResult() {
+    callData.value.dataList = [];
+    callData.value.columnList = [];
+    callData.value.dataTotal = 0;
+    apiExecuting.value = false;
 }
 </script>
 
