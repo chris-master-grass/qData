@@ -21,7 +21,7 @@
   <div style="padding: 5px">
     <div class="justify-between mb15">
       <el-row :gutter="15" class="btn-style">
-        <el-col :span="1.5" v-if="form1.type != '6'">
+        <el-col :span="1.5" v-if="form1.type != '6' && !previewError">
           <el-button
             type="primary"
             plain
@@ -51,7 +51,7 @@
         </el-button>
       </el-row>
     </div>
-    <el-row :gutter="24" v-if="!formVisible && form1.type != '6'">
+    <el-row :gutter="24" v-if="!formVisible && form1.type != '6' && !previewError">
       <el-col :span="1">
         <el-button
           style=""
@@ -172,7 +172,21 @@
       </el-form>
     </div>
   </div>
-  <qt-table v-bind="tableStore" ref="tableRef">
+  <el-alert
+    v-if="previewError"
+    :title="previewError"
+    :type="restricted ? 'warning' : 'error'"
+    :closable="false"
+    show-icon
+  />
+  <el-alert
+    v-else-if="emptyMessage"
+    :title="emptyMessage"
+    type="info"
+    :closable="false"
+    show-icon
+  />
+  <qt-table v-show="!previewError" :key="assetId" v-bind="tableStore" ref="tableRef">
     <template #cellText="{ row, column_data }">
       {{ row?.[column_data?.prop] ?? "-" }}
     </template>
@@ -211,6 +225,7 @@
 import useDefaultLang from "@/composables/useDefaultLang";
 import { ref, reactive, watch } from "vue";
 import { useRoute } from "vue-router";
+import { checkPermi } from "@/utils/permission";
 import { preview } from "@/api/da/asset/assetColumn.js";
 import updateDataDialog from "../components/previewEdit.vue";
 import UpdateHistory from "../components/previewEditLog.vue";
@@ -224,7 +239,11 @@ const props = defineProps({
 });
 let tableRef = ref(null);
 const route = useRoute();
-let assetId = route.query.id || 1;
+const assetId = ref(route.query.id);
+const previewError = ref("");
+const restricted = ref(false);
+const emptyMessage = ref("");
+let requestId = 0;
 const { proxy } = getCurrentInstance();
 const tableColumns = ref([]);
 const loading = ref(false);
@@ -239,11 +258,17 @@ watch(
   () => route.query.id,
   (newId) => {
     if (route.path == "/da/asset/detail") {
-      assetId = newId || 1;
-      tableRef.value?.getList();
+      requestId++;
+      assetId.value = newId;
+      formData.value.rows = [];
+      formVisible.value = false;
+      query.value = "";
+      tableColumns.value = [];
+      tableStore.columns = [];
+      previewError.value = "";
+      emptyMessage.value = "";
     }
-  },
-  { immediate: true }
+  }
 );
 const toggleForm = (falg) => {
   formVisible.value = !formVisible.value;
@@ -258,7 +283,8 @@ const generateSqlQuery = () => {
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i];
     if (!row.checked) continue;
-    const cond = `${row.field} ${row.operator} '${row.value}'`;
+    const value = String(row.value ?? "").replaceAll("'", "''");
+    const cond = `${row.field} ${row.operator} '${value}'`;
     if (!firstAdded) {
       sql += cond;
       firstAdded = true;
@@ -275,7 +301,7 @@ const handleQuery = () => {
   let falg = validateFields();
   if (!falg) return false;
   query.value = generateSqlQuery();
-  tableRef.value?.getList();
+  tableRef.value?.resetQuery();
 };
 const validateFields = () => {
   for (let row of formData.value.rows) {
@@ -352,11 +378,13 @@ const tableStore = reactive({
     },
   },
   columns: [],
-  func: (params) => {
+  func: async (params) => {
+    const current = ++requestId;
     loading.value = true;
+    emptyMessage.value = "";
     const payload = {
-      id: assetId,
-      filter: query.value || generateSqlQuery(),
+      id: assetId.value,
+      filter: query.value || "",
       orderBy:
         params.orderByColumn && params.isAsc
           ? [{ orderByColumn: params.orderByColumn, isAsc: params.isAsc }]
@@ -364,44 +392,58 @@ const tableStore = reactive({
       pageNum: params.pageNum,
       pageSize: params.pageSize,
     };
-    return preview(payload)
-      .then((response) => {
-        tableColumns.value = response.data.columns || [];
-        const dynamicCols = (response.data.columns || []).map((c) => ({
-          label: `${c.en || "-"}（${c.cn || "-"})`,
-          prop: c.field,
-          sortable: true,
-          sortableKey: c.field,
-          slot: "cellText",
-          showOverflowTooltip: { effect: "light" },
-          width: 230,
-        }));
-        const handleCol = {
-          label: td("common.texts.operation", "Operation"),
-          fixed: "right",
-          slot: "handle",
-          width: 200,
-        };
-        tableStore.columns =
-          props.form1 && props.form1.type != "6"
-            ? [...dynamicCols, handleCol]
-            : dynamicCols;
-        loading.value = false;
-        return {
-          data: {
-            rows: response.data.tableData || [],
-            total: response.data.total || 0,
-          },
-        };
-      })
-      .catch(() => {
-        loading.value = false;
-        return { data: { rows: [], total: 0 } };
-      });
-  },
-  params: {
-    pageNum: 1,
-    pageSize: 10,
+    try {
+      if (!checkPermi(["da:asset:query"])) {
+        throw new Error("forbidden");
+      }
+      const response = await preview(payload);
+      if (current !== requestId) return;
+      const { columns, tableData, total } = response.data;
+      if (!Array.isArray(columns) || !Array.isArray(tableData) || total == null) {
+        throw new Error("invalid preview");
+      }
+      previewError.value = "";
+      if (Number(total) === 0) {
+        emptyMessage.value = payload.filter
+          ? td("da.preview.noMatch", "没有符合筛选条件的数据。")
+          : td("da.preview.empty", "查询成功，该资产暂无数据。");
+      }
+      tableColumns.value = columns;
+      const dynamicCols = columns.map((c) => ({
+        label: `${c.en || "-"}（${c.cn || "-"})`,
+        prop: c.field,
+        sortable: true,
+        sortableKey: c.field,
+        slot: "cellText",
+        showOverflowTooltip: { effect: "light" },
+        width: 230,
+      }));
+      const handleCol = {
+        label: td("common.texts.operation", "Operation"),
+        fixed: "right",
+        slot: "handle",
+        width: 200,
+      };
+      tableStore.columns =
+        props.form1 && props.form1.type != "6"
+          ? [...dynamicCols, handleCol]
+          : dynamicCols;
+      return { data: { rows: tableData, total } };
+    } catch (error) {
+      if (current !== requestId) return;
+      tableStore.columns = [];
+      tableColumns.value = [];
+      const denied = error === "error" || error?.message === "forbidden" || error?.response?.status === 403;
+      restricted.value = denied || !!error?.message?.startsWith("预览受限");
+      previewError.value = denied
+        ? td("da.preview.denied", "无权预览此资产，请联系管理员。")
+        : restricted.value
+          ? error.message
+          : td("da.preview.failed", "资产查询失败，请检查数据源、数据表或筛选条件后重试。");
+      return { data: { rows: [], total: 0 } };
+    } finally {
+      if (current === requestId) loading.value = false;
+    }
   },
   events: {
     formatParams(params) {

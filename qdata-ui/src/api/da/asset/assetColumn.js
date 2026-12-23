@@ -65,6 +65,7 @@ export function delDaAssetColumn(id) {
 export function preview(data) {
   return request({
     url: '/da/asset/preview',
+    headers: { hideErrorMessage: true, repeatSubmit: false },
     method: 'post',
     data: data
   })

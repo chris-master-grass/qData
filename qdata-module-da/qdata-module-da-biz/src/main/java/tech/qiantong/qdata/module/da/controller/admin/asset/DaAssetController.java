@@ -29,16 +29,16 @@ import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import tech.qiantong.qdata.common.annotation.Log;
+import tech.qiantong.qdata.common.constant.HttpStatus;
 import tech.qiantong.qdata.common.core.controller.BaseController;
 import tech.qiantong.qdata.common.core.domain.AjaxResult;
 import tech.qiantong.qdata.common.core.domain.CommonResult;
 import tech.qiantong.qdata.common.core.domain.TreeData;
-import tech.qiantong.qdata.common.core.domain.entity.SysUser;
 import tech.qiantong.qdata.common.core.page.PageParam;
 import tech.qiantong.qdata.common.core.page.PageResult;
 import tech.qiantong.qdata.common.core.text.Convert;
 import tech.qiantong.qdata.common.enums.BusinessType;
-import tech.qiantong.qdata.common.utils.SecurityUtils;
+import tech.qiantong.qdata.common.exception.ServiceException;
 import tech.qiantong.qdata.common.utils.StringUtils;
 import tech.qiantong.qdata.common.utils.object.BeanUtils;
 import tech.qiantong.qdata.common.utils.poi.ExcelUtil;
@@ -260,24 +260,36 @@ public class DaAssetController extends BaseController {
     @PreAuthorize("@ss.hasPermi('da:asset:query')")
     @PostMapping(value = "/preview")
     public AjaxResult getPreview(@RequestBody JSONObject jsonObject) {
-        if (StringUtils.isEmpty(jsonObject.getStr("id"))) {
-            return error("Please provide the asset ID");
+        Long assetId = jsonObject.getLong("id");
+        if (assetId == null || jsonObject.containsKey("taskId") || jsonObject.containsKey("tableName")) {
+            return error("请指定有效的预览资产。");
         }
-        Map<String, Object> columnData = daAssetService.getColumnData(jsonObject);
-        if (columnData == null) {
-            return error("Unable to retrieve table data from the database, please confirm whether the table exists!");
+        Long userId = getUserId();
+        if (userId == null) {
+            return AjaxResult.error(HttpStatus.FORBIDDEN, "无权预览此资产。");
         }
-
-        SysUser sysUser = SecurityUtils.getLoginUser().getUser();
-       // List<Map<String, Object>> dataMaskingList = daAssetService.dataMasking(Long.valueOf(jsonObject.getStr("id")), (List<Map<String, Object>>) columnData.get("tableData"));
-        //1. Data asset 2. Data query
-        List<Map<String, Object>> dataMaskingList = daAssetService.dataMaskings(Long.valueOf(jsonObject.getStr("id")), (List<Map<String, Object>>) columnData.get("tableData"),sysUser.getUserId(),"1");
-
-        if (dataMaskingList == null) {
-            return error("Please check whether asset fields and data table fields are consistent");
+        boolean checkingPolicy = false;
+        String restricted = "预览受限，脱敏规则缺失或不可用，请联系管理员检查配置。";
+        try {
+            Map<String, Object> columnData = daAssetService.getColumnData(jsonObject);
+            if (columnData == null || !(columnData.get("tableData") instanceof List)) {
+                return error("资产查询失败，请检查数据源和数据表。");
+            }
+            checkingPolicy = true;
+            List<Map<String, Object>> rows = daAssetService.dataMaskings(assetId,
+                    (List<Map<String, Object>>) columnData.get("tableData"), userId, "1");
+            if (rows == null) {
+                return warn(restricted);
+            }
+            columnData.put("tableData", rows);
+            return success(columnData);
+        } catch (RuntimeException ex) {
+            if (ex instanceof ServiceException && "da.asset.preview.mapping".equals(((ServiceException) ex).getI18nCode())) {
+                return warn(ex.getMessage());
+            }
+            logger.warn("Asset preview failed, assetId={}, checkingPolicy={}", assetId, checkingPolicy, ex);
+            return checkingPolicy ? warn(restricted) : error("资产查询失败，请检查数据源、数据表或筛选条件。");
         }
-        columnData.put("tableData", dataMaskingList);
-        return success(columnData);
     }
 
     @Operation(summary = "数据资产绑定资源")

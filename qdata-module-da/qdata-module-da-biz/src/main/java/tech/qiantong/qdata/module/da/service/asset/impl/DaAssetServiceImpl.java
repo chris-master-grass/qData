@@ -143,6 +143,8 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -879,14 +881,20 @@ public class DaAssetServiceImpl extends ServiceImpl<DaAssetMapper, DaAssetDO> im
         }
         DbQueryProperty dbQueryProperty = new DbQueryProperty(daDatasourceDO.getDatasourceType(), daDatasourceDO.getIp(), daDatasourceDO.getPort(), daDatasourceDO.getDatasourceConfig());
         DbQuery dbQuery = dataSourceFactory.createDbQuery(dbQueryProperty);
-        DbDialect dbDialect = DialectFactory.getDialect(DbType.getDbType(dbQueryProperty.getDbType()));
-        if (!dbQuery.valid()) {
+        try {
+            return queryPreviewPage(jsonObject, tableName, daDatasourceDO, dbQueryProperty, dbQuery, pageNum, pageSize);
+        } finally {
             dbQuery.close();
+        }
+    }
+
+    private Map<String, Object> queryPreviewPage(JSONObject jsonObject, String tableName, DaDatasourceDO daDatasourceDO,
+                                                  DbQueryProperty dbQueryProperty, DbQuery dbQuery, int pageNum, int pageSize) {
+        if (!dbQuery.valid()) {
             throw new DataQueryException("db.error.connection.fail", "Database connection failed");
         }
         int existsSQL = dbQuery.generateCheckTableExistsSQL(dbQueryProperty, tableName);
         if (existsSQL == 0) {
-            dbQuery.close();
             throw new DataQueryException("db.error.table.missing", "Table data not found in the database. Please confirm if the table exists.");
         }
         // Get field collection
@@ -900,7 +908,6 @@ public class DaAssetServiceImpl extends ServiceImpl<DaAssetMapper, DaAssetDO> im
             // Get table fields
             columns = dbQuery.getTableColumns(dbQueryProperty, tableName);
             if (columns.size() == 0) {
-                dbQuery.close();
                 throw new DataQueryException("db.error.connection.fail", "Database connection failed");
             }
             redisCache.setCacheList(CacheConstants.ASSET_PREVIEW_KEY + daDatasourceDO.getId() + "_" + tableName, columns);
@@ -919,18 +926,76 @@ public class DaAssetServiceImpl extends ServiceImpl<DaAssetMapper, DaAssetDO> im
         }
         List<Map> orderByList = jsonObject.getBeanList("orderBy", Map.class);
 
-        PageUtil pageUtil = new PageUtil(pageNum, pageSize);
-        List<Map<String, Object>> queryList;
+        String filter = jsonObject.getStr("filter");
+        // Discovery has its own table selection and no asset policy.
+        if (StringUtils.isEmpty(jsonObject.getStr("taskId"))) {
+            Set<String> names = daAssetColumns.stream().map(DbColumn::getColName).collect(Collectors.toSet());
+            Set<String> physical = columns.stream().map(DbColumn::getColName).collect(Collectors.toSet());
+            if (names.isEmpty() || names.size() != daAssetColumns.size() || physical.size() != columns.size()
+                    || !names.equals(physical) || names.stream().anyMatch(StringUtils::isBlank)) {
+                throw previewMappingError();
+            }
+            if (DbType.getDbType(dbQueryProperty.getDbType()) == DbType.DM8) {
+                // DM interprets an unquoted 2025_01 as a constant with alias _01.
+                // Keep the shared Redis metadata and the response field names unchanged.
+                columns = columns.stream().map(c -> DbColumn.builder()
+                        .colName(dmIdentifier(c.getColName(), names)).build()).collect(Collectors.toList());
+                filter = dmPreviewFilter(filter, names);
+                if (orderByList != null) {
+                    for (Map order : orderByList) {
+                        String direction = String.valueOf(order.get("isAsc"));
+                        if (!"asc".equalsIgnoreCase(direction) && !"desc".equalsIgnoreCase(direction)) {
+                            throw new IllegalArgumentException("Invalid preview sort direction");
+                        }
+                        order.put("orderByColumn", dmIdentifier((String) order.get("orderByColumn"), names));
+                    }
+                }
+            }
+        }
 
-        queryList = dbQuery.queryDbColumnByList(columns, tableName, dbQueryProperty, jsonObject.getStr("filter"), orderByList, pageUtil.getOffset(), pageSize);
-        int total = dbQuery.countNew(tableName, dbQueryProperty, jsonObject.getStr("filter"));
+        PageUtil pageUtil = new PageUtil(pageNum, pageSize);
+        List<Map<String, Object>> queryList = dbQuery.queryDbColumnByList(columns, tableName, dbQueryProperty,
+                filter, orderByList, pageUtil.getOffset(), pageSize);
+        int total = dbQuery.countNew(tableName, dbQueryProperty, filter);
 
         Map<String, Object> data = new HashMap<>();
         data.put("columns", columnTable);
         data.put("tableData", queryList);
         data.put("total", total);
-        dbQuery.close();
         return data;
+    }
+
+    private static ServiceException previewMappingError() {
+        return new ServiceException("da.asset.preview.mapping", "预览受限，资产登记字段与数据表不一致，请核对字段映射。");
+    }
+
+    private static String dmIdentifier(String name, Set<String> names) {
+        if (!names.contains(name)) {
+            throw previewMappingError();
+        }
+        return "\"" + name.replace("\"", "\"\"") + "\"";
+    }
+
+    // Only the conditions emitted by the preview form. Never rewrite names inside values.
+    private static final Pattern PREVIEW_CONDITION = Pattern.compile(
+            "([^\\s=><']+)\\s*(=|>)\\s*('(?:[^']++|'')*+')(?:\\s+(AND|OR)\\s+|$)");
+
+    private static String dmPreviewFilter(String filter, Set<String> names) {
+        if (StringUtils.isBlank(filter)) {
+            return "";
+        }
+        Matcher matcher = PREVIEW_CONDITION.matcher(filter.trim());
+        StringBuilder sql = new StringBuilder();
+        while (matcher.lookingAt()) {
+            sql.append(dmIdentifier(matcher.group(1), names)).append(' ')
+                    .append(matcher.group(2)).append(' ').append(matcher.group(3));
+            if (matcher.group(4) == null) {
+                return sql.toString();
+            }
+            sql.append(' ').append(matcher.group(4)).append(' ');
+            matcher.region(matcher.end(), matcher.regionEnd());
+        }
+        throw new IllegalArgumentException("Invalid preview filter");
     }
 
     @Override
@@ -1838,72 +1903,65 @@ public class DaAssetServiceImpl extends ServiceImpl<DaAssetMapper, DaAssetDO> im
     @Override
     public List<Map<String, Object>> dataMaskings(Long assetId, List<Map<String, Object>> data, Long userId, String scene) {
 
-        Map<String, Object>  mt  = new HashMap<>();// Stores final status: 1: no desensitization 2: desensitize
-        List<Map<String, Object>> out = new ArrayList<>(data.size());
-        Map<String, Object>  mk  = new HashMap<>(); // Stores replacement content
         List<DaAssetColumnDO> cols = daAssetColumnMapper.findByAssetId(assetId);
+        Set<String> names = new HashSet<>();
+        Map<String, DgDesensitizeRuleDO> rules = new HashMap<>();
+        Date now = new Date();
         for (DaAssetColumnDO col : cols) {
-            // Get desensitization rule via DaAssetColumnDO's id
-            DgDesensitizeAssetcolumnDO assetcolumnDO = dgDesensitizeAssetcolumnService.getDgDesensitizeAssetcolumnByAid(col.getId());
-            // 1. Check if a category is bound
-            if(assetcolumnDO == null){
-                mt.put(col.getColumnName(),1);
-            }else{
-                // Get the associated rule object
-                DgDesensitizeRuleDO rule = dgDesensitizeRuleService.getDgDesensitizeRuleByDataCategoryId(assetcolumnDO.getDataCategoryId());
-                DgDesensitizeWhitelistDO white =  whitelistService.getDgDesensitizeWhitelistByCategoryId(assetcolumnDO.getDataCategoryId());
-                // 2. Check if a rule is bound
-                if(rule == null){
-                    mt.put(col.getColumnName(),1);
-                }else{
-                    // 3. Check if rule is enabled or if scene requirement matches
-                    if(!rule.getValidFlag()|| !rule.getApplicationScene().contains(scene)){
-                        mt.put(col.getColumnName(),1);
-                    }else{
-                        mk.put("rp",rule.getReplaceContent());
-                        // 4. Rule interval exists
-                        if (rule.getIntervalList().size()>0){
-                            mk.put("gz",rule.getIntervalList());
-                            mt.put(col.getColumnName(),2);
-                        }else{
-                            mt.put(col.getColumnName(),1);
-                        }
-                    }
-
-                }
-                // Check if there is a whitelist
-                if(white != null){
-                    Date currtime = new Date();
-                    boolean b= (!currtime.before(white.getStartTime()))  && (!currtime.after(white.getEndTime()));
-                    boolean c= white.getUserList().stream()
-                            .anyMatch(userRelDO -> userRelDO
-                                    .getUserId() == userId);
-
-                    if(white.getValidFlag()&& c && b){
-                        mt.put(col.getColumnName(),1);
-                    }
-                }
+            String name = col.getColumnName();
+            if (StringUtils.isBlank(name) || !names.add(name)) {
+                throw previewMappingError();
             }
-
-
+            DgDesensitizeAssetcolumnDO binding = dgDesensitizeAssetcolumnService.getDgDesensitizeAssetcolumnByAid(col.getId());
+            if (binding == null) {
+                continue;
+            }
+            Long categoryId = binding.getDataCategoryId();
+            if (categoryId == null || userId == null || !assetId.equals(binding.getAssetId())) {
+                return null;
+            }
+            DgDesensitizeRuleDO rule = dgDesensitizeRuleService.getDgDesensitizeRuleByDataCategoryId(categoryId);
+            if (!hasPreviewRule(rule, scene)) {
+                // An unresolved binding must never be treated as public.
+                return null;
+            }
+            DgDesensitizeWhitelistDO white = whitelistService.getDgDesensitizeWhitelistByCategoryId(categoryId);
+            if (white != null && Boolean.TRUE.equals(white.getValidFlag())
+                    && white.getStartTime() != null && white.getEndTime() != null
+                    && !now.before(white.getStartTime()) && !now.after(white.getEndTime())
+                    && white.getUserList() != null && white.getUserList().stream()
+                    .anyMatch(u -> Boolean.TRUE.equals(u.getValidFlag()) && userId.equals(u.getUserId()))) {
+                continue;
+            }
+            rules.put(name, rule);
         }
-        // Based on final status, assemble the data
+
+        List<Map<String, Object>> out = new ArrayList<>(data.size());
         for (Map<String, Object> row : data) {
-            // Use LinkedHashMap to maintain field order, without modifying the original map
-            Map<String, Object> masked = new LinkedHashMap<>(row.size());
-            for (Map.Entry<String, Object> e : row.entrySet()) {
-                String key = e.getKey();
-                Object val = e.getValue();
-                if(mt.get(key).toString().equals("1")){
-                    masked.put(key, val);
-                }else if(mt.get(key).toString().equals("2")){
-                    String s=desensitizeByInterval2((String) val, (String) mk.get("rp"),(List<DgDesensitizeIntervalDO>) mk.get("gz"));
-                    masked.put(key, s);
+            if (!names.equals(row.keySet())) {
+                throw previewMappingError();
+            }
+            Map<String, Object> masked = new LinkedHashMap<>(row);
+            for (Map.Entry<String, DgDesensitizeRuleDO> entry : rules.entrySet()) {
+                String key = entry.getKey();
+                DgDesensitizeRuleDO rule = entry.getValue();
+                Object value = row.get(key);
+                if (value != null) {
+                    masked.put(key, desensitizeByInterval2(value.toString(), rule.getReplaceContent(), rule.getIntervalList()));
                 }
             }
             out.add(masked);
         }
         return out;
+    }
+
+    private boolean hasPreviewRule(DgDesensitizeRuleDO rule, String scene) {
+        return rule != null && Boolean.TRUE.equals(rule.getValidFlag()) && rule.getApplicationScene() != null
+                && Arrays.asList(rule.getApplicationScene().split(",")).contains(scene)
+                && StringUtils.isNotEmpty(rule.getReplaceContent()) && !CollectionUtils.isEmpty(rule.getIntervalList())
+                && rule.getIntervalList().stream().allMatch(i -> i != null && !Boolean.FALSE.equals(i.getValidFlag())
+                && i.getIntervalNo() != null && i.getStartNum() != null && i.getEndNum() != null
+                && i.getStartNum() >= 1 && i.getEndNum() >= i.getStartNum());
     }
 
     @Override
