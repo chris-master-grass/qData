@@ -57,6 +57,7 @@ public class AttClientApiRelController extends BaseController {
     private IAttClientApiRelService attClientApiRelService;
 
     @Operation(summary = "查询应用API服务关联列表")
+    @PreAuthorize("@ss.hasPermi('att:client:query')")
     @GetMapping("/list")
     public CommonResult<PageResult<AttClientApiRelRespVO>> list(AttClientApiRelPageReqVO attClientApiRel) {
         PageResult<AttClientApiRelDO> page = attClientApiRelService.getAttClientApiRelPage(attClientApiRel);
@@ -64,7 +65,7 @@ public class AttClientApiRelController extends BaseController {
     }
 
     @Operation(summary = "新增应用API服务关联")
-//    @PreAuthorize("@ss.hasPermi('att:clientApiRel:add')")
+    @PreAuthorize("@ss.hasPermi('att:clientApiRel:add')")
     @Log(title = "log.op.title.att.client.api.rel", businessType = BusinessType.INSERT)
     @PostMapping
     public CommonResult<Long> add(@Valid @RequestBody AttClientApiRelSaveReqVO attClientApiRel) {
@@ -75,7 +76,7 @@ public class AttClientApiRelController extends BaseController {
     }
 
     @Operation(summary = "修改应用API服务关联")
-//    @PreAuthorize("@ss.hasPermi('att:clientApiRel:edit')")
+    @PreAuthorize("@ss.hasPermi('att:clientApiRel:edit')")
     @Log(title = "log.op.title.att.client.api.rel", businessType = BusinessType.UPDATE)
     @PutMapping
     public CommonResult<Integer> edit(@Valid @RequestBody AttClientApiRelSaveReqVO attClientApiRel) {
@@ -86,7 +87,7 @@ public class AttClientApiRelController extends BaseController {
     }
 
     @Operation(summary = "删除应用API服务关联")
-//    @PreAuthorize("@ss.hasPermi('att:clientApiRel:remove')")
+    @PreAuthorize("@ss.hasPermi('att:clientApiRel:remove')")
     @Log(title = "log.op.title.att.client.api.rel", businessType = BusinessType.DELETE)
     @DeleteMapping("/{ids}")
     public CommonResult<Integer> remove(@PathVariable Long[] ids) {

@@ -162,7 +162,11 @@
 
 <script setup>
 import useDefaultLang from "@/composables/useDefaultLang";
-const { td } = useDefaultLang();
+import zh from '@/locales/zh-CN/team/data-service'
+import en from '@/locales/en-US/team/data-service'
+import ja from '@/locales/ja-JP/team/data-service'
+const { td, locale } = useDefaultLang();
+const labels = computed(() => ({ 'zh-CN': zh, 'en-US': en, 'ja-JP': ja }[locale.value] || zh));
 import { serviceTesting } from '@/api/ds/api/api.js';
 const { proxy } = getCurrentInstance();
 const { ds_api_bas_info_api_method_type, ds_api_param_type, ds_api_bas_info_res_data_type,  da_api_param_operator } =
@@ -263,53 +267,54 @@ function handleCurrentChange(val) {
 
 let latestCall = 0;
 async function handleCall(page = 1) {
-    let isNull = false;
-    props.form.reqParams.forEach((param) => {
-        if (
-            param.nullable == '0' &&
-            (param.paramValue == null ||
-                param.paramValue == undefined ||
-                param.paramValue == '')
-        ) {
-            proxy.$message.warning(td('ds.apiEdit.simulation.nullableWarning') + '‘' + param.paramName + '’' + td('ds.apiEdit.simulation.cannotBeEmpty'));
-            isNull = true;
-            return;
-        }
-    });
-    if (isNull) {
+    const callId = ++latestCall;
+    const data = { pageNum: page, pageSize: callData.value.pageSize };
+    if (!Number.isInteger(page) || page < 1 || !Number.isInteger(data.pageSize)
+        || data.pageSize < 1 || data.pageSize > 100 || page * data.pageSize > 2147483647) {
+        clearResult();
+        proxy.$message.warning(labels.value.badPage);
         return;
     }
-    const data = {};
-    callData.value.pageNum = page;
-    data.pageNum = page;
-    data.pageSize = callData.value.pageSize;
-    props.form.reqParams.forEach((param) => {
-        param = JSON.parse(JSON.stringify(param));
-        if (param.paramType == 2) {
-            if (
-                param.paramValue != null &&
-                param.paramValue != '' &&
-                param.paramValue != undefined
-            ) {
-                param.paramValue = parseInt(param.paramValue);
+    for (const param of props.form.reqParams || []) {
+        const name = param.paramName;
+        const raw = param.paramValue;
+        const text = String(raw ?? '').trim();
+        if (!text) {
+            if (param.nullable == '0') {
+                clearResult();
+                proxy.$message.warning(td('ds.apiEdit.simulation.nullableWarning') + '‘' + name + '’' + td('ds.apiEdit.simulation.cannotBeEmpty'));
+                return;
             }
+            continue;
         }
-      if (param.paramType == 5) {
-        if (
-            param.paramValue != null &&
-            param.paramValue != '' &&
-            param.paramValue != undefined
-        ) {
-          try {
-            param.paramValue = JSON.parse(param.paramValue);
-          } catch (error) {
-            proxy.$message.warning(td('ds.apiEdit.simulation.nullableWarning') + '‘' + param.paramName + '’' + td('ds.apiEdit.simulation.formatError'));
+        try {
+            if (param.paramType == 5) {
+                const list = Array.isArray(raw) ? raw : JSON.parse(text);
+                if (!Array.isArray(list) || (!list.length && param.nullable == '0')) throw new Error();
+                if (list.length) data[name] = list;
+            } else if (param.paramType == 2) {
+                if (!/^[+-]?\d+$/.test(text) || Number(text) < -2147483648 || Number(text) > 2147483647) throw new Error();
+                data[name] = Number(text);
+            } else if (param.paramType == 3) {
+                if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(text) || !Number.isFinite(Number(text))) throw new Error();
+                data[name] = text;
+            } else if (param.paramType == 4 || (name.toUpperCase() === 'STAT_DATE' && /yyyy-mm-dd/i.test(param.paramComment))) {
+                const date = text.split(' ')[0];
+                if (!/^\d{4}-\d{2}-\d{2}(?: ([01]\d|2[0-3]):[0-5]\d:[0-5]\d)?$/.test(text)
+                    || (param.paramType != 4 && text !== date)
+                    || new Date(date).toISOString().slice(0, 10) !== date) throw new Error();
+                data[name] = text;
+            } else {
+                data[name] = raw;
+            }
+        } catch {
+            clearResult();
+            const hint = { 2: '123', 3: '1.25', 5: '[1, 2]' }[param.paramType] || 'YYYY-MM-DD';
+            proxy.$message.warning(name + ' · ' + labels.value.badFormat + ' ' + hint);
             return;
-          }
         }
-      }
-        data[param.paramName] = param.paramValue;
-    });
+    }
+    callData.value.pageNum = page;
     props.form.params = data;
     let params = {};
     //Give all the values of props.form to params
@@ -322,7 +327,6 @@ async function handleCall(page = 1) {
     delete params.createTime;
     delete params.updateTime;
     // GET and POST both use the same test endpoint.
-    const callId = ++latestCall;
     let response;
     try {
         response = await serviceTesting(params);

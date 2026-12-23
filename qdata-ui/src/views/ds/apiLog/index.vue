@@ -73,6 +73,9 @@
                 {{ scope.row.catName || "-" }}
               </template>
             </el-table-column>
+            <el-table-column :label="td('ds.client.appName')" prop="callerBy" min-width="150" show-overflow-tooltip>
+              <template #default="{ row }">{{ row.callerBy || '-' }}</template>
+            </el-table-column>
             <el-table-column v-if="getColumnVisibility(4)" :label="td('ds.apiLog.callerIp')" align="left" prop="callerIp" width="130"
               :show-overflow-tooltip="{ effect: 'light' }">
               <template #default="scope">
@@ -88,13 +91,13 @@
             <el-table-column v-if="getColumnVisibility(6)" :label="td('ds.apiLog.callerSize')" align="center" prop="callerSize" width="120"
               sortable="custom" column-key="caller_size" :sort-orders="['descending', 'ascending']">
               <template #default="scope">
-                {{ scope.row.callerSize || "-" }}
+                {{ scope.row.callerSize ?? "-" }}
               </template>
             </el-table-column>
             <el-table-column v-if="getColumnVisibility(7)" :label="td('ds.apiLog.callerTime') + '(s)'" align="center" prop="callerTime" width="120"
               :show-overflow-tooltip="{ effect: 'light' }">
               <template #default="scope">
-                {{ scope.row.callerTime / 1000 || "-" }}
+                {{ scope.row.callerTime == null ? "-" : scope.row.callerTime / 1000 }}
               </template>
             </el-table-column>
             <el-table-column v-if="getColumnVisibility(8)" :label="td('common.texts.status')" align="center" prop="status" width="140"
@@ -251,6 +254,24 @@
               </div>
             </el-form-item>
           </el-col>
+          <el-col :span="12">
+            <el-form-item :label="td('ds.client.appName')">
+              {{ form.callerBy || '-' }} (ID {{ form.callerId || '-' }})
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item :label="td('ds.apiLog.callerSize')">{{ form.callerSize ?? '-' }}</el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item :label="td('ds.apiLog.callerStartDate')">
+              {{ parseTime(form.callerStartDate, '{y}-{m}-{d} {h}:{i}:{s}') || '-' }}
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item :label="td('ds.apiLog.callerEndDate')">
+              {{ parseTime(form.callerEndDate, '{y}-{m}-{d} {h}:{i}:{s}') || '-' }}
+            </el-form-item>
+          </el-col>
           <el-col :span="24">
             <el-form-item :label="td('ds.apiLog.callerUrl')" :label-position="labelPosition">
               <div class="form-readonly">
@@ -277,7 +298,7 @@
           <el-col :span="12">
             <el-form-item :label="td('ds.apiLog.callerTime') + '(s)'" :label-position="labelPosition">
               <div class="form-readonly">
-                {{ form.callerTime / 1000 || '-' }}
+                {{ form.callerTime == null ? '-' : form.callerTime / 1000 }}
               </div>
             </el-form-item>
           </el-col>
@@ -290,20 +311,12 @@
               </div>
             </el-form-item>
           </el-col>
-          <el-col :span="12">
-            <el-form-item :label="td('ds.apiLog.callerSize')" :label-position="labelPosition">
-              <div class="form-readonly">
-                {{ form.callerSize || "-" }}
-              </div>
-            </el-form-item>
-          </el-col>
-
         </el-row>
         <el-row :gutter="20">
           <el-col :span="24">
             <el-form-item :label="td('ds.apiLog.exceptionRecord')" :label-position="labelPosition">
               <div class="form-readonly textarea">
-                {{ form.MSG || "-" }}
+                {{ form.msg || "-" }}
               </div>
             </el-form-item>
           </el-col>

@@ -21,7 +21,7 @@
     <div class="justify-between mb15">
       <el-row :gutter="15" class="btn-style">
         <el-col :span="1.5">
-          <el-button type="primary" plain @click="handleAdd" @mousedown="(e) => e.preventDefault()">
+          <el-button type="primary" plain v-hasPermi="['att:clientApiRel:add']" @click="handleAdd" @mousedown="(e) => e.preventDefault()">
             <i class="iconfont-mini icon-xinzeng mr5"></i>{{ td('common.button.add') }}
           </el-button>
         </el-col>
@@ -79,8 +79,9 @@
       </el-table-column>
       <el-table-column :label="td('ds.client.details.authStatus')" align="center" prop="status" :show-overflow-tooltip="{ effect: 'light' }" width="160">
         <template #default="scope">
-          <el-switch v-model="scope.row.status" active-color="#13ce66" inactive-color="#ff4949" active-value="1"
-            inactive-value="0" @change="(e) => handleStatusChange(scope.row.id, scope.row, e)" />
+          <span class="mr5">{{ scope.row.status === '1' ? td('common.texts.enable') : td('common.texts.disable') }}</span>
+          <el-switch v-hasPermi="['att:clientApiRel:edit']" v-model="scope.row.status" active-color="#13ce66" inactive-color="#ff4949" active-value="1"
+            inactive-value="0" @change="handleStatusChange(scope.row)" />
         </template>
       </el-table-column>
       <el-table-column :label="td('common.texts.remark')" align="left" prop="remark" :show-overflow-tooltip="{ effect: 'light' }">
@@ -90,8 +91,8 @@
       </el-table-column>
       <el-table-column :label="td('common.texts.operation')" align="center" class-name="small-padding fixed-width" fixed="right" width="140">
         <template #default="scope">
-          <el-button link type="primary" icon="Edit" @click="handleUpdate(scope.row)">{{ td('common.button.update') }}</el-button>
-          <el-button link type="danger" icon="Delete" @click="handleDelete(scope.row)">{{ td('common.button.delete') }}</el-button>
+          <el-button link type="primary" icon="Edit" v-hasPermi="['att:clientApiRel:edit']" @click="handleUpdate(scope.row)">{{ td('common.button.update') }}</el-button>
+          <el-button link type="danger" icon="Delete" v-hasPermi="['att:clientApiRel:remove']" @click="handleDelete(scope.row)">{{ td('common.button.delete') }}</el-button>
         </template>
       </el-table-column>
 
@@ -117,8 +118,8 @@
     <el-form ref="clientApiRelRef" :model="form" :rules="rules" @submit.prevent :label-position="labelPosition">
       <el-row :gutter="20">
         <el-col :span="12">
-          <el-form-item :label="td('ds.client.details.apiService')" prop="apiName" :label-position="labelPosition">
-            <el-autocomplete :disabled="form.id" v-model="form.apiName" :fetch-suggestions="remoteMethod"
+          <el-form-item :label="td('ds.client.details.apiService')" prop="apiId" :label-position="labelPosition">
+            <el-autocomplete :disabled="!!form.id" v-model="form.apiName" @input="form.apiId = null" :fetch-suggestions="remoteMethod"
               :placeholder="td('ds.client.details.apiServicePlaceholder')" @select="handleApiIdSelect" />
           </el-form-item>
         </el-col>
@@ -224,7 +225,6 @@
 <script setup name="ClientApiRel">
 import { listClientApiRel, getClientApiRel, delClientApiRel, addClientApiRel, updateClientApiRel } from "@/api/ds/client/clientApiRel";
 import { selectByName } from "@/api/ds/api/api.js";
-import { status } from "nprogress";
 import useDefaultLang from "@/composables/useDefaultLang";
 
 const { td } = useDefaultLang();
@@ -239,13 +239,6 @@ const props = defineProps({
   },
 });
 const clientId = ref(null);
-watch(
-  () => props.clientDetail,
-  (newValue) => {
-    clientId.value = newValue.id;
-    getList();
-  }
-);
 const clientApiRelList = ref([]);
 
 const open = ref(false);
@@ -275,20 +268,32 @@ const data = reactive({
     status: null,
   },
   rules: {
-    apiName: [{ required: true, message: td('ds.client.details.apiServiceRequired'), trigger: "change" }],
+    apiId: [{ required: true, message: td('ds.client.details.apiServiceRequired'), trigger: "change" }],
     pvFlag: [{ required: true, message: td('ds.client.details.permanentRequired'), trigger: "blur" }],
-    dateRange: [{ required: true, message: td('ds.client.details.validPeriodRequired'), trigger: "blur" }],
+    dateRange: [{ type: "array", len: 2, required: true, message: td('ds.client.details.validPeriodRequired'), trigger: "blur" }],
   },
 });
 
 const { queryParams, form, rules } = toRefs(data);
 
+watch(() => props.clientDetail?.id, (id) => {
+  clientId.value = id;
+  queryParams.value.pageNum = 1;
+  open.value = false;
+  clientApiRelList.value = [];
+  total.value = 0;
+  if (id) getList();
+}, { immediate: true });
+
 /** Query application API service association list */
 function getList() {
-  queryParams.value.clientId = clientId.value;
+  const selectedClient = clientId.value;
+  if (!selectedClient) return;
+  queryParams.value.clientId = selectedClient;
   loading.value = true;
   listClientApiRel(queryParams.value)
     .then((response) => {
+      if (selectedClient !== clientId.value) return;
       clientApiRelList.value = response.data.rows;
       total.value = response.data.total;
     })
@@ -298,8 +303,7 @@ function getList() {
 }
 
 /** Change enabled status value */
-function handleStatusChange(id, row, e) {
-  console.log(e);
+function handleStatusChange(row) {
   const text = row.status == "1" ? td('ds.client.details.authorize') : td('ds.client.details.deauthorize');
   // Confirmation box pops up
   proxy.$modal
@@ -336,6 +340,8 @@ const handlePvFlagChange = (e) => {
 const apiIdloading = ref(false);
 const handleApiIdSelect = (row) => {
   form.value.apiId = row.id;
+  form.value.apiName = row.name;
+  proxy.$refs.clientApiRelRef.clearValidate("apiId");
   form.value.reqMethod = row.reqMethod;
   form.value.apiUrl = row.apiUrl;
 };
@@ -378,7 +384,7 @@ function reset() {
     dateRange: [],
     startTime: null,
     endTime: null,
-    status: null,
+    status: "1",
     validFlag: null,
     delFlag: null,
     createBy: null,
@@ -387,7 +393,7 @@ function reset() {
     updateBy: null,
     updaterId: null,
     updateTime: null,
-    REMARK: null,
+    remark: null,
   };
   proxy.resetForm("clientApiRelRef");
 }
@@ -452,8 +458,9 @@ function submitForm() {
   proxy.$refs["clientApiRelRef"].validate((valid) => {
     if (valid) {
       form.value.clientId = clientId.value;
-      form.value.startTime = form.value.dateRange[0];
-      form.value.endTime = form.value.dateRange[1];
+      const permanent = form.value.pvFlag === "1";
+      form.value.startTime = permanent ? null : form.value.dateRange[0];
+      form.value.endTime = permanent ? null : form.value.dateRange[1];
       if (form.value.id != null) {
         updateClientApiRel(form.value)
           .then((response) => {

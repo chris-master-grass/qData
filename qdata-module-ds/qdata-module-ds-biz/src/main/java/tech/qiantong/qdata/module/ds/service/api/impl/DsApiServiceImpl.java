@@ -82,7 +82,9 @@ import tech.qiantong.qdata.mybatis.core.query.LambdaQueryWrapperX;
 
 import javax.annotation.Resource;
 import javax.servlet.http.HttpServletResponse;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeParseException;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -236,6 +238,63 @@ public class DsApiServiceImpl extends ServiceImpl<DsApiMapper, DsApiDO> implemen
         return AjaxResult.success();
     }
 
+    static int testPageParam(Map<String, Object> params, String key, int fallback) {
+        if (!params.containsKey(key)) {
+            return fallback;
+        }
+        try {
+            int number = Integer.parseInt(String.valueOf(params.get(key)));
+            if (number > 0) {
+                return number;
+            }
+        } catch (NumberFormatException ignored) {
+            // Return the same validation error for malformed and out-of-range values.
+        }
+        throw new ServiceException("ds.error.test.page", "Invalid pagination (pageSize 1–100)");
+    }
+
+    static void validateTestParams(List<ReqParam> definitions, Map<String, Object> params) {
+        if (definitions == null) {
+            return;
+        }
+        for (ReqParam param : definitions) {
+            String name = param.getParamName();
+            Object value = params.get(name);
+            if (value == null || value instanceof String && ((String) value).trim().isEmpty()
+                    || value instanceof List && ((List<?>) value).isEmpty()) {
+                if ("0".equals(param.getNullable())) {
+                    throw new ServiceException("ds.error.test.required", "Missing parameter: {0}", name);
+                }
+                params.remove(name);
+                continue;
+            }
+            String type = param.getParamType();
+            String text = value.toString();
+            try {
+                // Some script APIs declare a calendar date as a VARCHAR with an explicit format.
+                if ("4".equals(type) || "STAT_DATE".equalsIgnoreCase(name)
+                        && StringUtils.containsIgnoreCase(param.getParamComment(), "yyyy-MM-dd")) {
+                    if ("4".equals(type) && text.matches("[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}")) {
+                        LocalDateTime.parse(text.replace(' ', 'T'));
+                    } else {
+                        LocalDate.parse(text);
+                    }
+                } else if ("2".equals(type)) {
+                    Integer.parseInt(text);
+                } else if ("3".equals(type)) {
+                    if (!Double.isFinite(new java.math.BigDecimal(text).doubleValue())) {
+                        throw new NumberFormatException();
+                    }
+                } else if ("5".equals(type) && !(value instanceof List)
+                        || "1".equals(type) && !(value instanceof String)) {
+                    throw new IllegalArgumentException();
+                }
+            } catch (IllegalArgumentException | DateTimeParseException ex) {
+                throw new ServiceException("ds.error.test.type", "Invalid format for parameter: {0}", name);
+            }
+        }
+    }
+
     /**
      * Tests call parameters.
      *
@@ -244,12 +303,15 @@ public class DsApiServiceImpl extends ServiceImpl<DsApiMapper, DsApiDO> implemen
      */
     @Override
     public Object serviceTesting(DsApiDO dataApi) {
+        Map<String, Object> params = dataApi.getParams();
+        int pageNum = testPageParam(params, "pageNum", 1);
+        int pageSize = testPageParam(params, "pageSize", 20);
+        if (pageSize > 100 || (long) pageNum * pageSize > Integer.MAX_VALUE) {
+            throw new ServiceException("ds.error.test.page", "Invalid pagination (pageSize 1–100)");
+        }
+        validateTestParams(dataApi.getReqParamsList(), params);
         DsApiDO dataApiEntity = shareCode(dataApi);
         List<ResParam> resParamsList = dataApiEntity.getResParamsList();
-        Map<String, Object> params = dataApi.getParams();
-
-        // Result type (1: paginated, 2: list, 3: detail) - deprecated
-        // Result type (1: detail, 2: list, 3: paginated)
         String resDataType = dataApiEntity.getResDataType();
         DaDatasourceRespDTO dataSource = iDaDatasourceApiService
                 .getDatasourceById(Long.valueOf(dataApiEntity.getExecuteConfig().getSourceId()));
@@ -260,10 +322,6 @@ public class DsApiServiceImpl extends ServiceImpl<DsApiMapper, DsApiDO> implemen
                 dataSource.getPort(),
                 dataSource.getDatasourceConfig());
         DbQuery dbQuery = dataSourceFactory.createDbQuery(dbQueryProperty);
-        // Parameter
-
-        Integer pageNum = Integer.parseInt(MapUtils.getString(params, "pageNum", "1"));
-        Integer pageSize = Integer.parseInt(MapUtils.getString(params, "pageSize", "20"));
         PageUtil pageUtil = new PageUtil(pageNum, pageSize);
         Integer offset = pageUtil.getOffset();
         SqlBuilderUtil.SqlFilterResult sqlFilterResult;
@@ -540,7 +598,7 @@ public class DsApiServiceImpl extends ServiceImpl<DsApiMapper, DsApiDO> implemen
         // Status (0: failed, 1: successful)
         apiLogEntity.setStatus(Integer.valueOf(status));
         // Trigger time.
-        apiLogEntity.setCallerStartDate(LocalDateTime.now());
+        apiLogEntity.setCallerStartDate(new Date());
         apiLogEntity.setCallerIp("");
         // Service type (1: request, 2: create, 3: update, 4: delete, 5: publish, 6: unpublish, 7: view)
         return apiLogEntity;

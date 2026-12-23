@@ -19,6 +19,8 @@
 package tech.qiantong.qdata.module.att.dal.mapper.client;
 
 import com.github.yulichang.wrapper.MPJLambdaWrapper;
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
 import org.apache.commons.lang3.StringUtils;
 import tech.qiantong.qdata.common.core.page.PageResult;
 import tech.qiantong.qdata.module.att.controller.admin.client.vo.AttClientApiRelPageReqVO;
@@ -36,6 +38,13 @@ import java.util.Set;
  * @date 2025-08-21
  */
 public interface AttClientApiRelMapper extends BaseMapperX<AttClientApiRelDO> {
+
+    // Serialize grants for the same application, including the first grant for an API.
+    @Select("SELECT ID FROM ATT_CLIENT WHERE ID = #{id} AND DEL_FLAG = '0' AND VALID_FLAG = '1' FOR UPDATE")
+    Long lockActiveClient(@Param("id") Long id);
+
+    @Select("SELECT COUNT(*) FROM DS_API WHERE ID = #{id} AND DEL_FLAG = '0' AND VALID_FLAG = '1' AND STATUS = '1'")
+    int countPublishedApi(@Param("id") Long id);
 
     default PageResult<AttClientApiRelDO> selectPage(AttClientApiRelPageReqVO reqVO) {
         // Define sortable fields (prevent SQL injection, must match database column names)

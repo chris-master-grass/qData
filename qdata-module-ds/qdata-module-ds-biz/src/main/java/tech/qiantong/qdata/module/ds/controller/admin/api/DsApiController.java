@@ -291,10 +291,13 @@ public class DsApiController extends BaseController {
     }
 
     @Operation(summary = "查询API下拉选服务列表")
+    @PreAuthorize("@ss.hasPermi('att:clientApiRel:add')")
     @GetMapping("/selectList")
     public CommonResult<List<DsApiRespVO>> selectList(String name) {
         IPage<DsApiDO> page = dsApiService.page(new Page(1, 20), Wrappers.lambdaQuery(DsApiDO.class)
-                .like(StringUtils.isNotBlank(name),DsApiDO::getName, name)
+                .eq(DsApiDO::getStatus, "1")
+                .eq(DsApiDO::getValidFlag, true)
+                .like(StringUtils.isNotBlank(name), DsApiDO::getName, name)
                 .select(DsApiDO::getId, DsApiDO::getName));
         return CommonResult.success(BeanUtils.toBean(page.getRecords(), DsApiRespVO.class));
     }

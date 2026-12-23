@@ -24,7 +24,7 @@ import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.*;
 import tech.qiantong.qdata.common.core.domain.BaseEntity;
 
-import java.time.LocalDateTime;
+import java.util.Date;
 
 /**
  * API service call log DO DS_API_LOG
@@ -82,10 +82,10 @@ public class DsApiLogDO extends BaseEntity {
     private String callerParams;
 
     /** Call start time */
-    private LocalDateTime callerStartDate;
+    private Date callerStartDate;
 
     /** Call end time */
-    private LocalDateTime callerEndDate;
+    private Date callerEndDate;
 
     /** Called record count */
     private int callerSize;

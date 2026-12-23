@@ -19,6 +19,7 @@
 package tech.qiantong.qdata.module.att.service.client.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -61,19 +62,73 @@ public class AttClientApiRelServiceImpl  extends ServiceImpl<AttClientApiRelMapp
 
     @Override
     public Long createAttClientApiRel(AttClientApiRelSaveReqVO createReqVO) {
-        AttClientApiRelDO dictType = BeanUtils.toBean(createReqVO, AttClientApiRelDO.class);
-        attClientApiRelMapper.insert(dictType);
-        return dictType.getId();
+        if (createReqVO.getId() != null) {
+            throw new ServiceException("新增授权不能指定记录 ID");
+        }
+        if (createReqVO.getStatus() == null) {
+            createReqVO.setStatus("1");
+        }
+        validateGrant(createReqVO);
+        Long count = attClientApiRelMapper.selectCount(Wrappers.<AttClientApiRelDO>lambdaQuery()
+                .eq(AttClientApiRelDO::getClientId, createReqVO.getClientId())
+                .eq(AttClientApiRelDO::getApiId, createReqVO.getApiId()));
+        if (count > 0) {
+            throw new ServiceException("该应用已有此 API 的授权记录，请编辑原记录");
+        }
+        AttClientApiRelDO grant = BeanUtils.toBean(createReqVO, AttClientApiRelDO.class);
+        attClientApiRelMapper.insert(grant);
+        return grant.getId();
     }
 
     @Override
-    public int updateAttClientApiRel(AttClientApiRelSaveReqVO updateReqVO) {
-        // Validation
-
-        // Update App API Service Relation
-        AttClientApiRelDO updateObj = BeanUtils.toBean(updateReqVO, AttClientApiRelDO.class);
-        return attClientApiRelMapper.updateById(updateObj);
+    public int updateAttClientApiRel(AttClientApiRelSaveReqVO request) {
+        if (request.getId() == null) {
+            throw new ServiceException("请选择要修改的授权记录");
+        }
+        validateGrant(request);
+        // Bind changes to the original pair. Explicit nulls clear dates when switching to permanent.
+        AttClientApiRelDO audit = new AttClientApiRelDO();
+        audit.setUpdateBy(request.getUpdateBy());
+        audit.setUpdatorId(request.getUpdatorId());
+        audit.setUpdateTime(request.getUpdateTime());
+        int updated = attClientApiRelMapper.update(audit, Wrappers.<AttClientApiRelDO>lambdaUpdate()
+                .eq(AttClientApiRelDO::getId, request.getId())
+                .eq(AttClientApiRelDO::getClientId, request.getClientId())
+                .eq(AttClientApiRelDO::getApiId, request.getApiId())
+                .set(AttClientApiRelDO::getPvFlag, request.getPvFlag())
+                .set(AttClientApiRelDO::getStartTime, request.getStartTime())
+                .set(AttClientApiRelDO::getEndTime, request.getEndTime())
+                .set(AttClientApiRelDO::getStatus, request.getStatus())
+                .set(AttClientApiRelDO::getRemark, request.getRemark()));
+        if (updated != 1) {
+            throw new ServiceException("授权记录不存在或应用与 API 不匹配");
+        }
+        return updated;
     }
+
+    private void validateGrant(AttClientApiRelSaveReqVO request) {
+        if (request.getClientId() == null || request.getApiId() == null) {
+            throw new ServiceException("请选择应用和 API 服务");
+        }
+        if (!"0".equals(request.getStatus()) && !"1".equals(request.getStatus())) {
+            throw new ServiceException("授权状态必须为开启或关闭");
+        }
+        if ("1".equals(request.getPvFlag())) {
+            request.setStartTime(null);
+            request.setEndTime(null);
+        } else if (!"0".equals(request.getPvFlag()) || request.getStartTime() == null
+                || request.getEndTime() == null || request.getStartTime().after(request.getEndTime())) {
+            throw new ServiceException("请设置有效的授权日期范围，结束日期不能早于开始日期");
+        }
+        if (attClientApiRelMapper.lockActiveClient(request.getClientId()) == null) {
+            throw new ServiceException("应用不存在或已停用");
+        }
+        if ((request.getId() == null || "1".equals(request.getStatus()))
+                && attClientApiRelMapper.countPublishedApi(request.getApiId()) != 1) {
+            throw new ServiceException("请选择有效且已上线的 API 服务");
+        }
+    }
+
     @Override
     public int removeAttClientApiRel(Collection<Long> idList) {
         // Batch delete App API Service Relation

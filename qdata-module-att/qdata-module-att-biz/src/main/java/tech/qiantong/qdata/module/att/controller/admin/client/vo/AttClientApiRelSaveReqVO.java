@@ -19,6 +19,7 @@
 package tech.qiantong.qdata.module.att.controller.admin.client.vo;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
+import com.fasterxml.jackson.annotation.OptBoolean;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 import tech.qiantong.qdata.common.core.domain.BaseEntity;
@@ -52,11 +53,11 @@ public class AttClientApiRelSaveReqVO extends BaseEntity {
     private String pvFlag;
 
     @Schema(description = "开始时间", example = "")
-    @JsonFormat(pattern = "yyyy-MM-dd")
+    @JsonFormat(pattern = "yyyy-MM-dd", lenient = OptBoolean.FALSE)
     private Date startTime;
 
     @Schema(description = "结束时间", example = "")
-    @JsonFormat(pattern = "yyyy-MM-dd")
+    @JsonFormat(pattern = "yyyy-MM-dd", lenient = OptBoolean.FALSE)
     private Date endTime;
 
     @Schema(description = "授权状态", example = "")

@@ -38,6 +38,8 @@ import javax.servlet.http.HttpServletResponse;
 @Component
 public class DsCheckClientTokenInterceptor implements HandlerInterceptor {
 
+    public static final String CLIENT_ID = DsCheckClientTokenInterceptor.class.getName() + ".clientId";
+
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {
         if (handler instanceof HandlerMethod) {
@@ -46,7 +48,10 @@ public class DsCheckClientTokenInterceptor implements HandlerInterceptor {
             if (annotation != null) {
                 // Execute the validation logic.
                 ClientTokenModel clientTokenModel = SaOAuth2Util.checkClientToken(SaHolder.getRequest().getParam(SaOAuth2Consts.Param.client_token));
-                return clientTokenModel != null;
+                if (clientTokenModel == null) {
+                    return false;
+                }
+                request.setAttribute(CLIENT_ID, clientTokenModel.getClientId());
             }
         }
         return true;
