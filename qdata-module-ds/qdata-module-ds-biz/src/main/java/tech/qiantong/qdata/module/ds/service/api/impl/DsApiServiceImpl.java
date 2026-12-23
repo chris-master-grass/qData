@@ -40,8 +40,6 @@ import net.sf.jsqlparser.statement.StatementVisitorAdapter;
 import net.sf.jsqlparser.statement.select.*;
 import net.sf.jsqlparser.util.SelectUtils;
 import net.sf.jsqlparser.util.TablesNamesFinder;
-import org.apache.commons.collections4.CollectionUtils;
-import org.apache.commons.collections4.MapUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -61,7 +59,6 @@ import tech.qiantong.qdata.common.utils.PageUtil;
 import tech.qiantong.qdata.common.utils.StringUtils;
 import tech.qiantong.qdata.common.utils.object.BeanUtils;
 import tech.qiantong.qdata.module.da.api.datasource.dto.DaDatasourceRespDTO;
-import tech.qiantong.qdata.module.da.api.sensitiveLevel.dto.DaSensitiveLevelRespDTO;
 import tech.qiantong.qdata.module.da.api.service.asset.IDaDatasourceApiService;
 import tech.qiantong.qdata.module.da.api.service.assetchild.api.IDaApiOutService;
 import tech.qiantong.qdata.module.da.api.service.assetchild.gis.IDaAssetGisOutService;
@@ -76,7 +73,9 @@ import tech.qiantong.qdata.module.ds.dal.dataobject.dto.ReqParam;
 import tech.qiantong.qdata.module.ds.dal.dataobject.dto.ResParam;
 import tech.qiantong.qdata.module.ds.dal.mapper.api.DsApiMapper;
 import tech.qiantong.qdata.module.ds.service.api.IDsApiService;
+import tech.qiantong.qdata.module.ds.handler.ApiAccessGuard;
 import tech.qiantong.qdata.module.ds.utils.JsonUtil;
+import tech.qiantong.qdata.module.ds.service.api.QueryResultPolicy;
 import tech.qiantong.qdata.module.ds.utils.SqlBuilderUtil;
 import tech.qiantong.qdata.mybatis.core.query.LambdaQueryWrapperX;
 
@@ -106,6 +105,9 @@ public class DsApiServiceImpl extends ServiceImpl<DsApiMapper, DsApiDO> implemen
 
     @Autowired
     private DataSourceFactory dataSourceFactory;
+
+    @Autowired(required = false)
+    private QueryResultPolicy resultPolicy;
 
     @Resource
     private AsyncTask asyncTask;
@@ -209,6 +211,7 @@ public class DsApiServiceImpl extends ServiceImpl<DsApiMapper, DsApiDO> implemen
     @Override
     @Transactional(rollbackFor = Exception.class)
     public AjaxResult updateDataApi(DsApiDO dataApi) {
+        ApiAccessGuard.parseLimit(dataApi.getLimitJson());
         String apiServiceType = dataApi.getApiServiceType();
         if (StringUtils.equals("3", apiServiceType)) {
             dataApiDaoUpdateById(dataApi);
@@ -228,6 +231,7 @@ public class DsApiServiceImpl extends ServiceImpl<DsApiMapper, DsApiDO> implemen
     @Override
     @Transactional(rollbackFor = Exception.class)
     public AjaxResult saveDataApi(DsApiDO dataApi) {
+        ApiAccessGuard.parseLimit(dataApi.getLimitJson());
         String apiServiceType = dataApi.getApiServiceType();
         if (StringUtils.equals("3", apiServiceType)) {
             dataApiDaoInsert(dataApi);
@@ -310,6 +314,7 @@ public class DsApiServiceImpl extends ServiceImpl<DsApiMapper, DsApiDO> implemen
             throw new ServiceException("ds.error.test.page", "Invalid pagination (pageSize 1–100)");
         }
         validateTestParams(dataApi.getReqParamsList(), params);
+        QueryOutput output = QueryOutput.prepare(dataApi, null, resultPolicy);
         DsApiDO dataApiEntity = shareCode(dataApi);
         List<ResParam> resParamsList = dataApiEntity.getResParamsList();
         String resDataType = dataApiEntity.getResDataType();
@@ -343,8 +348,7 @@ public class DsApiServiceImpl extends ServiceImpl<DsApiMapper, DsApiDO> implemen
                     tech.qiantong.qdata.common.database.core.PageResult<Map<String, Object>> pageResult = dbQuery
                             .queryByPage(sqlFilterResult.getSql(), acceptedFilters, offset, pageSize, cacheSwitch);
                     List<Map<String, Object>> data = pageResult.getData();
-                    List<Map<String, Object>> list = this.encryptQueryResultList(data,
-                            String.valueOf(dataApiEntity.getId()));
+                    List<Map<String, Object>> list = output.rows(data);
                     this.dateToStr(resParamsList, list);
 
                     pageResult.setPageNum(pageNum).setPageSize(pageSize).setData(list);
@@ -354,15 +358,17 @@ public class DsApiServiceImpl extends ServiceImpl<DsApiMapper, DsApiDO> implemen
                     List<Map<String, Object>> listResult = dbQuery.queryList(sqlFilterResult.getSql(), acceptedFilters,
                             cacheSwitch);
                     this.dateToStr(resParamsList, listResult);
-                    result = this.encryptQueryResultList(listResult, String.valueOf(dataApiEntity.getId()));
+                    result = output.rows(listResult);
                     break;
                 case "1":
                     Map<String, Object> mapResult = dbQuery.queryOne(sqlFilterResult.getSql(), acceptedFilters,
                             cacheSwitch);
                     this.dateToStr(resParamsList, mapResult);
-                    result = encryptQueryResultMap(mapResult, String.valueOf(dataApiEntity.getId()));
+                    result = output.row(mapResult);
                     break;
             }
+        } catch (ServiceException e) {
+            throw e;
         } catch (Exception e) {
             throw new ServiceException("ds.error.api.query.rs", "API call: failed to query result set");
         } finally {
@@ -602,80 +608,6 @@ public class DsApiServiceImpl extends ServiceImpl<DsApiMapper, DsApiDO> implemen
         apiLogEntity.setCallerIp("");
         // Service type (1: request, 2: create, 3: update, 4: delete, 5: publish, 6: unpublish, 7: view)
         return apiLogEntity;
-    }
-
-    /**
-     * Desensitizes data.
-     *
-     * @param data
-     * @param apiId
-     * @return
-     */
-    private List<Map<String, Object>> encryptQueryResultList(List<Map<String, Object>> data, String apiId) {
-        if (CollectionUtils.isEmpty(data)) {
-            return data;
-        }
-        List<DaSensitiveLevelRespDTO> metadataDsnRuleLinkList = new ArrayList<>();
-        try {
-            // metadataDsnRuleLinkList =
-            // metadataSourceServiceFeign.getMetadataDsnRuleLinkList(apiId);
-        } catch (Exception e) {
-            throw new ServiceException("ds.error.api.desensitize", "API call: failed to query desensitization rules");
-        }
-
-        if (CollectionUtils.isEmpty(metadataDsnRuleLinkList)) {
-            return data;
-        }
-        // Desensitize the data.
-        // for (Map<String, Object> datum : data) {
-        // metadataDsnRuleLinkList.stream()
-        // .filter(columnEntity -> datum.containsKey(columnEntity.getColumnName()))
-        // .forEach(columnEntity -> {
-        //
-        // String columnName = columnEntity.getColumnName();
-        // Object value = datum.get(columnName);
-        //
-        // if (value != null) {
-        // MaskRuleUtil.MaskRule maskRule = MaskRuleUtil.mapToMaskRule(columnEntity);
-        // Object object = MaskRuleUtil.processRule(value, maskRule);
-        // datum.put(columnName, object);
-        // }
-        // });
-        // }
-        return data;
-    }
-
-    private Map<String, Object> encryptQueryResultMap(Map<String, Object> mapResult, String apiId) {
-        if (MapUtils.isEmpty(mapResult)) {
-            return mapResult;
-        }
-
-        List<DaSensitiveLevelRespDTO> metadataDsnRuleLinkList = new ArrayList<>();
-        try {
-            // metadataDsnRuleLinkList =
-            // metadataSourceServiceFeign.getMetadataDsnRuleLinkList(apiId);
-        } catch (Exception e) {
-            throw new ServiceException("ds.error.api.desensitize", "API call: failed to query desensitization rules");
-        }
-
-        if (CollectionUtils.isEmpty(metadataDsnRuleLinkList)) {
-            return mapResult;
-        }
-
-        // metadataDsnRuleLinkList.stream()
-        // .filter(columnEntity -> mapResult.containsKey(columnEntity.getColumnName()))
-        // .forEach(columnEntity -> {
-        // String columnName = columnEntity.getColumnName();
-        // Object value = mapResult.get(columnName);
-        //
-        // if (value != null) {
-        // MaskRuleUtil.MaskRule maskRule = MaskRuleUtil.mapToMaskRule(columnEntity);
-        // Object object = MaskRuleUtil.processRule(value, maskRule);
-        // mapResult.put(columnName, object);
-        // }
-        // });
-
-        return mapResult;
     }
 
     private DsApiDO shareCode(DsApiDO dataApiDto) {

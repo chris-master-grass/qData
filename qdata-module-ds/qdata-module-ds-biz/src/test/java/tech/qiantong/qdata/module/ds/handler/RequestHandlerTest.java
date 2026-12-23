@@ -21,6 +21,7 @@ package tech.qiantong.qdata.module.ds.handler;
 import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONObject;
 import org.junit.Test;
+import tech.qiantong.qdata.common.exception.ServiceException;
 import tech.qiantong.qdata.module.ds.dal.dataobject.api.DsApiDO;
 import tech.qiantong.qdata.module.ds.dal.dataobject.dto.ReqParam;
 
@@ -51,6 +52,19 @@ public class RequestHandlerTest {
         assertEquals("***", logged.getString("STATION_CODE"));
         assertEquals("***", logged.getString("password"));
         assertEquals("sample", params.get("STATION_CODE"));
+    }
+
+    @Test
+    public void validatesLimitBeforeSavingOrCounting() {
+        assertNull(ApiAccessGuard.parseLimit(null));
+        assertNull(ApiAccessGuard.parseLimit("{\"enable\":0}"));
+        assertEquals(60, ApiAccessGuard.parseLimit("{\"enable\":\"1\",\"times\":60,\"seconds\":60}").get("times").asInt());
+        for (String value : Arrays.asList("{", "{}", "null", "{\"enable\":1}",
+                "{\"enable\":1,\"times\":-1,\"seconds\":10}",
+                "{\"enable\":1,\"times\":1,\"seconds\":0}",
+                "{\"enable\":1,\"times\":1.5,\"seconds\":10}")) {
+            assertThrows(ServiceException.class, () -> ApiAccessGuard.parseLimit(value));
+        }
     }
 
     private ReqParam field(String name) {

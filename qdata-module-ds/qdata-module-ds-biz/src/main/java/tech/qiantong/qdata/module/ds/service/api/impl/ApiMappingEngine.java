@@ -49,6 +49,7 @@ import tech.qiantong.qdata.module.ds.dal.dataobject.api.ExecuteConfig;
 import tech.qiantong.qdata.module.ds.dal.dataobject.dto.ReqParam;
 import tech.qiantong.qdata.module.ds.dal.dataobject.dto.ResParam;
 import tech.qiantong.qdata.module.ds.utils.JsonUtil;
+import tech.qiantong.qdata.module.ds.service.api.QueryResultPolicy;
 import tech.qiantong.qdata.module.ds.utils.SqlBuilderUtil;
 
 import javax.annotation.Resource;
@@ -63,6 +64,9 @@ public class ApiMappingEngine {
     @Autowired
     private DataSourceFactory dataSourceFactory;
 
+    @Autowired(required = false)
+    private QueryResultPolicy resultPolicy;
+
     @Resource
     private IDaDatasourceApiService iDaDatasourceApiService;
 
@@ -72,7 +76,7 @@ public class ApiMappingEngine {
     private IDaAssetGisOutService iDaAssetGisOutService;
 
 
-    public Object execute(DsApiDO dataApi, Map<String, Object> params) {
+    public Object execute(DsApiDO dataApi, Map<String, Object> params, Long clientId) {
         DaDatasourceRespDTO dataSource;
 
         //Result type (1: paginated, 2: list, 3: detail)
@@ -81,6 +85,7 @@ public class ApiMappingEngine {
         String configJson = dataApi.getConfigJson();
         ExecuteConfig executeConfig = JSONObject.parseObject(configJson, ExecuteConfig.class);
         dataApi.setExecuteConfig(executeConfig);
+        QueryOutput output = QueryOutput.prepare(dataApi, clientId, resultPolicy);
         dataSource = iDaDatasourceApiService.getDatasourceById(Long.valueOf(executeConfig.getSourceId()));
 
         tech.qiantong.qdata.common.database.constants.DbQueryProperty dbQueryProperty = new DbQueryProperty(
@@ -126,22 +131,22 @@ public class ApiMappingEngine {
                 case "3":
                     PageResult<Map<String, Object>> pageResult = dbQuery.queryByPage(sqlFilterResult.getSql(), acceptedFilters, offset, pageSize, cacheSwitch);
                     List<Map<String, Object>> data = pageResult.getData();
-                    List<Map<String, Object>> list = this.encryptQueryResultList(data, String.valueOf(dataApi.getId()));
+                    List<Map<String, Object>> list = output.rows(data);
 
                     pageResult.setPageNum(pageNum).setPageSize(pageSize).setData(list);
                     result = pageResult;
                     break;
                 case "2":
                     List<Map<String, Object>> listResult = dbQuery.queryList(sqlFilterResult.getSql(), acceptedFilters, cacheSwitch);
-                    result = this.encryptQueryResultList(listResult, String.valueOf(dataApi.getId()));
-//                    result = listResult;
+                    result = output.rows(listResult);
                     break;
                 case "1":
                     Map<String, Object> mapResult = dbQuery.queryOne(sqlFilterResult.getSql(), acceptedFilters, cacheSwitch);
-                    result = encryptQueryResultMap(mapResult, String.valueOf(dataApi.getId()));
-//                    result = mapResult;
+                    result = output.row(mapResult);
                     break;
             }
+        } catch (ServiceException e) {
+            throw e;
         } catch (Exception e) {
             throw new ServiceException("ds.error.api.query.rs", "API call: failed to query result set");
         }finally {
@@ -182,78 +187,6 @@ public class ApiMappingEngine {
         Select select = SelectUtils.buildSelectFromTableAndExpressions(table, resParams);
         return SqlBuilderUtil.getInstance().buildHql(select.toString(), dataApi.getReqParamsList());
     }
-
-    private Map<String, Object> encryptQueryResultMap(Map<String, Object> mapResult, String apiId) {
-        if (MapUtils.isEmpty(mapResult)) {
-            return mapResult;
-        }
-
-//        List<MetadataDsnRuleLinkEntity> metadataDsnRuleLinkList = new ArrayList<>();
-//        try {
-//            metadataDsnRuleLinkList = metadataSourceServiceFeign.getMetadataDsnRuleLinkList(apiId);
-//        } catch (Exception e) {
-//            throw new ServiceException("ds.error.api.desensitize", "API call: failed to query desensitization rules");
-//        }
-//
-//        if (CollectionUtils.isEmpty(metadataDsnRuleLinkList)) {
-//            return mapResult;
-//        }
-//
-//        metadataDsnRuleLinkList.stream()
-//                .filter(columnEntity -> mapResult.containsKey(columnEntity.getColumnName()))
-//                .forEach(columnEntity -> {
-//                    String columnName = columnEntity.getColumnName();
-//                    Map.Entry<String, Object> item = getIgnoreCaseData(mapResult, columnName);
-//
-//                    if (item != null) {
-//                        MaskRuleUtil.MaskRule maskRule = MaskRuleUtil.mapToMaskRule(columnEntity);
-//                        Object object = MaskRuleUtil.processRule(item.getValue(), maskRule);
-//                        mapResult.put(item.getKey(), object);
-//                    }
-//                });
-
-        return mapResult;
-    }
-
-    /**
-     * Desensitizes data.
-     *
-     * @param data
-     * @param apiId
-     * @return
-     */
-    private List<Map<String, Object>> encryptQueryResultList(List<Map<String, Object>> data, String apiId) {
-//        if (CollectionUtils.isEmpty(data)) {
-//            return data;
-//        }
-//        List<MetadataDsnRuleLinkEntity> metadataDsnRuleLinkList = new ArrayList<>();
-//        try {
-//            metadataDsnRuleLinkList = metadataSourceServiceFeign.getMetadataDsnRuleLinkList(apiId);
-//        } catch (Exception e) {
-//            throw new ServiceException("ds.error.api.desensitize", "API call: failed to query desensitization rules");
-//        }
-//
-//        if (CollectionUtils.isEmpty(metadataDsnRuleLinkList)) {
-//            return data;
-//        }
-//
-//        for (Map<String, Object> datum : data) {
-//            metadataDsnRuleLinkList.stream()
-//                    .filter(columnEntity -> datum.containsKey(columnEntity.getColumnName()))
-//                    .forEach(columnEntity -> {
-//                        String columnName = columnEntity.getColumnName();
-//                        Map.Entry<String, Object> item = getIgnoreCaseData(datum, columnName);
-//
-//                        if (item != null) {
-//                            MaskRuleUtil.MaskRule maskRule = MaskRuleUtil.mapToMaskRule(columnEntity);
-//                            Object object = MaskRuleUtil.processRule(item.getValue(), maskRule);
-//                            datum.put(item.getKey(), object);
-//                        }
-//                    });
-//        }
-        return data;
-    }
-
 
     public static <K, V> Map.Entry<K, V> getIgnoreCaseData(Map<K, V> map, K key) {
         if (map == null || key == null) {

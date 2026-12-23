@@ -61,6 +61,9 @@ public class RequestHandler {
     @Resource
     private ClientApi clientApi;
 
+    @Resource
+    private ApiAccessGuard accessGuard;
+
     private RequestInterceptor requestInterceptor;
 
     private ApiMappingEngine apiMappingEngine;
@@ -70,13 +73,6 @@ public class RequestHandler {
     @Lazy
     @Resource
     private AsyncTask asyncTask;
-
-//    @Autowired
-//    private DataApiApplyServiceFeign dataApiApplyService;
-//
-//    @Autowired
-//    SysUserServiceFeign sysUserService;
-
 
     public void setRequestInterceptor(RequestInterceptor requestInterceptor) {
         this.requestInterceptor = requestInterceptor;
@@ -123,6 +119,7 @@ public class RequestHandler {
             entry.setApiId(api.getId());
             entry.setCatId(api.getCatId());
             entry.setCatCode(api.getCatCode());
+            accessGuard.check(clientId, api.getId());
             api = objectMapper.readValue(objectMapper.writeValueAsString(api), DsApiDO.class);
             try {
                 requestInterceptor.preHandle(request, response, api, params);
@@ -141,12 +138,18 @@ public class RequestHandler {
                 return null;
             }
 
-            Object value = apiMappingEngine.execute(api, params);
+            Object value = apiMappingEngine.execute(api, params, Long.valueOf(clientId));
             requestInterceptor.postHandle(request, response, api, params, value);
             Object rows = value instanceof PageResult ? ((PageResult<?>) value).getData() : value;
             entry.setCallerSize(rows instanceof List ? ((List<?>) rows).size() : rows == null ? 0 : 1);
             return AjaxResult.success(value);
         } catch (Exception e) {
+            if (e instanceof ServiceException && !response.isCommitted()) {
+                Integer status = ((ServiceException) e).getCode();
+                if (status != null && (status == 403 || status == 429 || status == 503)) {
+                    response.setStatus(status);
+                }
+            }
             // Exception messages can contain SQL, credentials or supplied values.
             String key = e instanceof ServiceException ? ((ServiceException) e).getI18nCode() : null;
             if (key != null && key.matches("[a-zA-Z0-9_.-]{1,100}")) {

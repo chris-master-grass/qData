@@ -20,11 +20,15 @@ package tech.qiantong.qdata.module.ds.dal.mapper.api;
 
 import com.github.yulichang.wrapper.MPJLambdaWrapper;
 import org.apache.commons.lang3.StringUtils;
+import org.apache.ibatis.annotations.Options;
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
 import tech.qiantong.qdata.common.core.page.PageResult;
 import tech.qiantong.qdata.module.ds.controller.admin.api.vo.DsApiPageReqVO;
 import tech.qiantong.qdata.module.ds.dal.dataobject.api.DsApiDO;
 import tech.qiantong.qdata.mybatis.core.mapper.BaseMapperX;
 
+import java.time.LocalDate;
 import java.util.Arrays;
 
 /**
@@ -34,6 +38,20 @@ import java.util.Arrays;
  * @date 2025-02-12
  */
 public interface DsApiMapper extends BaseMapperX<DsApiDO> {
+
+    // Grants are mutable even while a route and its OAuth token remain valid.
+    // Both grant dates are calendar dates, including the last day.
+    @Options(useCache = false)
+    @Select("SELECT a.ID, a.LIMIT_JSON AS limitJson FROM DS_API a " +
+            "JOIN ATT_CLIENT_API_REL g ON g.API_ID = a.ID " +
+            "JOIN ATT_CLIENT c ON c.ID = g.CLIENT_ID " +
+            "WHERE a.ID = #{apiId} AND c.ID = #{clientId} " +
+            "AND a.DEL_FLAG = '0' AND a.VALID_FLAG = '1' AND a.STATUS = '1' " +
+            "AND c.DEL_FLAG = '0' AND c.VALID_FLAG = '1' " +
+            "AND g.DEL_FLAG = '0' AND g.VALID_FLAG = '1' AND g.STATUS = '1' " +
+            "AND (g.PV_FLAG = '1' OR (g.PV_FLAG = '0' AND #{today} BETWEEN g.START_TIME AND g.END_TIME))")
+    DsApiDO activeGrant(@Param("clientId") Long clientId, @Param("apiId") Long apiId,
+                        @Param("today") LocalDate today);
 
     default PageResult<DsApiDO> selectPage(DsApiPageReqVO reqVO) {
         // Defines sortable fields to prevent SQL injection; values must match database column names.

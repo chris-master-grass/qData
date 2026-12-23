@@ -126,9 +126,9 @@
                 <!-- class="input-number" -->
                 <el-form-item v-if="form1.rateLimit.enable === '1'" :label="td('ds.apiEdit.base.rateLimitConfig')">
                     {{td('ds.apiEdit.base.seconds')}}&nbsp;
-                    <el-input-number v-model="form1.rateLimit.seconds" :min="1" />
+                    <el-input-number v-model="form1.rateLimit.seconds" :min="1" :max="2147483647" :precision="0" :value-on-clear="60" />
                     &nbsp;{{td('ds.apiEdit.base.withinSeconds')}}&nbsp;
-                    <el-input-number v-model="form1.rateLimit.times" :min="1" />
+                    <el-input-number v-model="form1.rateLimit.times" :min="1" :max="2147483647" :precision="0" :value-on-clear="60" />
                     &nbsp;{{td('ds.apiEdit.base.times')}}
                 </el-form-item>
             </el-col>

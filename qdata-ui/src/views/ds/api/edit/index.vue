@@ -139,7 +139,7 @@ const data = reactive({
     form1: {
         status: '0',
         rateLimit: {
-            enable: '0'
+            enable: '0', times: 60, seconds: 60
         }
     },
     form2: {},
@@ -339,6 +339,8 @@ function submitForm() {
             });
             let params = {};
             Object.assign(params, form1.value);
+            params.limitJson = JSON.stringify(params.rateLimit);
+            delete params.rateLimit;
             params.reqParamsList = params.reqParams;
             params.resParamsList = params.resParams;
             //Remove reqParams and resParams
@@ -425,14 +427,26 @@ function getDataApiById(id) {
         form1.value = {};
         form2.value = {};
         activeReult.value = 0;
-        form1.value.rateLimit = { enable: '0' };
+        form1.value.rateLimit = { enable: '0', times: 60, seconds: 60 };
         form1.status = 0;
         return;
     }
     getDsApi(id).then(async (response) => {
         if (response.code === 200) {
             form1.value = response.data;
-            form1.value.rateLimit = { enable: '1', times: 5, seconds: 60 };
+            let limit;
+            try {
+                limit = JSON.parse(response.data.limitJson || 'null');
+            } catch {
+                // Require an explicit choice instead of silently saving a disabled limit.
+                limit = { enable: '' };
+                proxy.$message.error(td('ds.api.limitConfig') + ' · ' + td('ds.apiEdit.saveFailedRetry'));
+            }
+            form1.value.rateLimit = {
+                enable: String(limit?.enable ?? '0'),
+                times: limit?.times ?? 60,
+                seconds: limit?.seconds ?? 60
+            };
             form1.value.executeConfig = JSON.parse(form1.value.configJson);
             form1.value.reqParams = JSON.parse(form1.value.reqParams);
             form1.value.resParams = JSON.parse(form1.value.resParams);
