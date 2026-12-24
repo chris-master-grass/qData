@@ -36,7 +36,11 @@ public class McTableLogServiceImpl  extends ServiceImpl<McTableLogMapper,McTable
 
     @Override
     public PageResult<McTableLogDO> getMcTableLogPage(McTableLogPageReqVO pageReqVO) {
-        return mcTableLogMapper.selectPage(pageReqVO);
+        PageResult<McTableLogDO> page = mcTableLogMapper.selectPage(pageReqVO);
+        for (McTableLogDO row : page.getRows()) {
+            row.setComplete(row.getSnapshotSize() != null && mcTableLogMapper.complete(row.getId()) == 1);
+        }
+        return page;
     }
 
     @Override
@@ -63,7 +67,9 @@ public class McTableLogServiceImpl  extends ServiceImpl<McTableLogMapper,McTable
 
     @Override
     public McTableLogDO getMcTableLogById(Long id) {
-        return mcTableLogMapper.selectById(id);
+        McTableLogDO row = mcTableLogMapper.selectById(id);
+        if (row != null) row.setComplete(mcTableLogMapper.complete(id) == 1);
+        return row;
     }
 
     @Override
@@ -77,9 +83,31 @@ public class McTableLogServiceImpl  extends ServiceImpl<McTableLogMapper,McTable
      * @return metadata version change log id
      */
     @Override
-    public Long createMcTableLog(McTableSaveReqVO table) {
-        McTableLogSaveReqVO mcTableLogSaveReqVO = this.convertMcTableLogSaveReqVO(table);
-        return this.createMcTableLog(mcTableLogSaveReqVO);
+    public boolean hasSnapshot(Long instanceId, McTableSaveReqVO table) {
+        if (instanceId == null) throw new IllegalArgumentException("Missing collection instance");
+        McTableLogDO previous = mcTableLogMapper.selectOne(com.baomidou.mybatisplus.core.toolkit.Wrappers.lambdaQuery(McTableLogDO.class)
+                .eq(McTableLogDO::getInstanceId, instanceId).eq(McTableLogDO::getTaskId, table.getTaskId())
+                .eq(McTableLogDO::getDbId, table.getDbId()).eq(McTableLogDO::getTableName, table.getTableName()));
+        if (previous == null) return false;
+        verifySnapshot(previous.getId());
+        return true;
+    }
+
+    @Override
+    public Long createSnapshot(McTableSaveReqVO table, Long instanceId, int size) {
+        if (instanceId == null || size < 1) throw new IllegalArgumentException("Missing snapshot fields");
+        McTableLogDO row = BeanUtils.toBean(convertMcTableLogSaveReqVO(table), McTableLogDO.class);
+        row.setInstanceId(instanceId);
+        row.setSnapshotSize(size);
+        row.setVersion(getVersion());
+        row.setValidFlag(true);
+        if (mcTableLogMapper.insert(row) != 1 || row.getId() == null) throw new IllegalStateException("Missing snapshot");
+        return row.getId();
+    }
+
+    @Override
+    public void verifySnapshot(Long logId) {
+        if (mcTableLogMapper.complete(logId) != 1) throw new IllegalStateException("Incomplete snapshot");
     }
 
     @Override
@@ -99,7 +127,7 @@ public class McTableLogServiceImpl  extends ServiceImpl<McTableLogMapper,McTable
      * @return version number
      */
     public  String getVersion(){
-        return "V" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy.MM.ddHHmm"));
+        return "V" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy.MM.ddHHmmssSSS"));
     }
 
 

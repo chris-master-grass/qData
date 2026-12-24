@@ -1,0 +1,72 @@
+{
+  "1": {
+    "table": "ods_wr_water_level",
+    "total": 1000,
+    "columns": "ID,STATION_CODE,OBS_TIME,WATER_LEVEL,QUALITY_FLAG,TS"
+  },
+  "3": {
+    "table": "ods_hyd_discharge",
+    "total": 1000,
+    "columns": "ID,STATION_CODE,SENSOR_ID,OBS_TIME,OBS_DATE,DISCHARGE_M3S,QUALITY_CODE,SOURCE,TRACE_ID,EXT_JSON,CREATED_AT"
+  },
+  "4": {
+    "table": "ods_hyd_water_level",
+    "total": 1000,
+    "columns": "ID,STATION_CODE,SENSOR_ID,OBS_TIME,OBS_DATE,WATER_LEVEL_M,QUALITY_CODE,SOURCE,TRACE_ID,EXT_JSON,CREATED_AT"
+  },
+  "15": {
+    "table": "ods_wr_station",
+    "total": 1000,
+    "columns": "STATION_ID,STATION_CODE,STATION_NAME,BASIN_CODE,RIVER_NAME,LONGITUDE,LATITUDE,ADMIN_REGION_CODE,STATUS,CREATED_AT,UPDATED_AT"
+  },
+  "16": {
+    "table": "dwd_water_level_clean_outlier",
+    "total": 500,
+    "columns": "ID,STATION_CODE,OBS_TIME,WATER_LEVEL,QUALITY_FLAG,TS"
+  },
+  "17": {
+    "table": "dwd_water_level_clean_missing",
+    "total": 500,
+    "columns": "ID,STATION_CODE,OBS_TIME,WATER_LEVEL,QUALITY_FLAG,TS"
+  },
+  "18": {
+    "table": "dwd_water_level_clean_std",
+    "total": 500,
+    "columns": "ID,STATION_CODE,OBS_TIME,WATER_LEVEL,QUALITY_FLAG,TS"
+  },
+  "19": {
+    "table": "dwd_station_water_month_report",
+    "total": 500,
+    "columns": "STATION_ID,STATION_NAME,AVG_WATER_LEVEL,STAT_MONTH"
+  },
+  "20": {
+    "table": "dwd_station_water_month_report_wide",
+    "total": 500,
+    "columns": "STATION_ID,STATION_NAME,2025_01,2025_02,2025_03,2025_04,2025_05,2025_06,2025_07"
+  },
+  "21": {
+    "table": "ads_basin_water_month_report_wide_append",
+    "total": 200,
+    "columns": "BASIN_CODE,STAT_MONTH,STATION_CNT,AVG_LEVEL,MAX_LEVEL,MIN_LEVEL"
+  },
+  "22": {
+    "table": "ads_basin_water_month_report_wide_full",
+    "total": 200,
+    "columns": "BASIN_CODE,STAT_MONTH,STATION_CNT,AVG_LEVEL,MAX_LEVEL,MIN_LEVEL"
+  },
+  "23": {
+    "table": "ads_basin_water_month_report_wide_update",
+    "total": 200,
+    "columns": "BASIN_CODE,STAT_MONTH,STATION_CNT,AVG_LEVEL,MAX_LEVEL,MIN_LEVEL"
+  },
+  "24": {
+    "table": "dws_water_level_daily_agg",
+    "total": 500,
+    "columns": "STAT_DATE,STATION_ID,STATION_CODE,AVG_LEVEL,P95_LEVEL,MAX_LEVEL,MIN_LEVEL,FIRST_OBS_TIME,LAST_OBS_TIME,ETL_TIME"
+  },
+  "25": {
+    "table": "dws_water_level_warning_lvl",
+    "total": 0,
+    "columns": "STATION_ID,STATION_CODE,OBS_TIME,WATER_LEVEL,WARNING_LEVEL,THRESHOLD_BLUE,THRESHOLD_YELLOW,THRESHOLD_RED,ETL_TIME"
+  }
+}

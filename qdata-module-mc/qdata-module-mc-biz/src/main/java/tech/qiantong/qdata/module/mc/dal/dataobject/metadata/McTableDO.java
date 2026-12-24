@@ -40,6 +40,8 @@ public class McTableDO extends BaseEntity {
 
     /** version */
     private Integer version;
+    private Long releasedLogId;
+    private Integer releasedVersion;
 
     /** Table name (table English name) */
     private String tableName;

@@ -69,3 +69,14 @@ export function batchDeleteCheck(id) {
     });
 }
 
+
+export function listTableVersions(params) {
+    return request({ url: '/mc/mcTableLog/list', method: 'get', params })
+}
+
+export function compareVersions(params) {
+    return request({ url: '/mc/mcTableLog/compare', method: 'get', params })
+}
+export function snapshotColumns(id, tableId) {
+    return request({ url: '/mc/mcTableLog/' + id + '/columns', method: 'get', params: { tableId } })
+}

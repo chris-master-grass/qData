@@ -105,5 +105,9 @@ public interface IDgDesensitizeRuleService extends IService<DgDesensitizeRuleDO>
      * @return Rule count
      */
     Long getCountByCategoryIds(Collection<Long> idList);
-    DgDesensitizeRuleDO getDgDesensitizeRuleByDataCategoryId(Long dataCategoryId);
+    default DgDesensitizeRuleDO getDgDesensitizeRuleByDataCategoryId(Long dataCategoryId) {
+        return resolveRule(dataCategoryId, DesensitizationPolicy.PREVIEW);
+    }
+
+    DgDesensitizeRuleDO resolveRule(Long dataCategoryId, String scene);
 }

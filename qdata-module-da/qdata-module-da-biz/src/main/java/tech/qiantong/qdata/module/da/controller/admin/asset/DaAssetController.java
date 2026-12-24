@@ -339,7 +339,7 @@ public class DaAssetController extends BaseController {
             if (ex instanceof ServiceException && "da.asset.preview.mapping".equals(((ServiceException) ex).getI18nCode())) {
                 return warn(ex.getMessage());
             }
-            logger.warn("Asset preview failed, assetId={}, checkingPolicy={}", assetId, checkingPolicy, ex);
+            logger.warn("Asset preview failed, assetId={}, checkingPolicy={}", assetId, checkingPolicy);
             return checkingPolicy ? warn(restricted) : error("资产查询失败，请检查数据源、数据表或筛选条件。");
         }
     }

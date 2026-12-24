@@ -133,7 +133,7 @@
           </el-form-item>
 
           <!-- Step 3: Related dimension table -->
-          <el-form-item :label="td('ai.chat.dimensionTable')" required>
+          <el-form-item :label="td('ai.chat.dimensionTable')">
             <el-select
               v-model="internalDimensionTableNames"
               :disabled="disabled"
@@ -171,8 +171,7 @@
             @click="handleConfirm"
             :disabled="
               !internalDatasourceId ||
-              !internalFactTableName ||
-              !internalDimensionTableNames?.length
+              !internalFactTableName
             "
           >
             {{ td('ai.chat.confirmScopeAndStart') }}
@@ -276,7 +275,6 @@ import { ref, watch, onMounted, computed, nextTick } from "vue";
 import { Coin, ArrowDown, ArrowUp, Setting } from "@element-plus/icons-vue";
 import DatasourceList from "@/components/Datasource/List.vue";
 import {
-  getTablesByDataSourceId,
   getColumnByAssetId,
 } from "@/api/dpp/task/index.js";
 import { ChatConversationApi } from "@/api/ai/chat/conversation/index.js";
@@ -509,11 +507,8 @@ const remoteSearchFactTables = async (query) => {
     return;
   }
   try {
-    const res = await getTablesByDataSourceId({
-      datasourceId: internalDatasourceId.value,
-      tableName: query,
-    });
-    const newOptions = res?.data || [];
+    const res = await ChatConversationApi.tables(internalDatasourceId.value);
+    const newOptions = (res?.data || []).filter(row => row.tableName === "water_observation");
     // Make sure the currently selected value is always in the options
     if (
       internalFactTableName.value &&
@@ -557,11 +552,8 @@ const remoteSearchDimensionTables = async (query) => {
     return;
   }
   try {
-    const res = await getTablesByDataSourceId({
-      datasourceId: internalDatasourceId.value,
-      tableName: query,
-    });
-    const newOptions = res?.data || [];
+    const res = await ChatConversationApi.tables(internalDatasourceId.value);
+    const newOptions = (res?.data || []).filter(row => row.tableName === "station_registry");
     // Make sure the currently selected value is always in the options
     internalDimensionTableNames.value.forEach((name) => {
       if (!newOptions.some((o) => o.tableName === name)) {

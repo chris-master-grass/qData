@@ -52,6 +52,10 @@ public class ChatModelServiceImpl implements IChatModelService {
 
     @Resource
     private IAiModelService aiModelService;
+    @org.springframework.beans.factory.annotation.Value("${QDATA_AI_APPROVED_URL:}")
+    private String approvedUrl;
+    @org.springframework.beans.factory.annotation.Value("${QDATA_AI_MODEL_ID:0}")
+    private long approvedModel;
 
     /**
      * Get chatModel
@@ -68,7 +72,7 @@ public class ChatModelServiceImpl implements IChatModelService {
         try {
             apiKey = AesEncryptUtil.desEncrypt(apiKey);
         } catch (Exception e) {
-            e.printStackTrace();
+            throw ObservationScope.denied();
         }
         switch (AiPlatformEnum.validatePlatform(platForm)) {
             case OPENAI -> chatModel = this.getOpenAiChatModel(baseUrl, apiKey, modelName);
@@ -82,7 +86,13 @@ public class ChatModelServiceImpl implements IChatModelService {
 
     @Override
     public ChatModel getChatModel(Long modelId) {
+        if (modelId == null || modelId != approvedModel || approvedModel <= 0 || approvedUrl.isBlank())
+            throw ObservationScope.denied();
         AiModelDO aiModelDO = aiModelService.getAiModelById(modelId);
+        if (aiModelDO == null || !Boolean.TRUE.equals(aiModelDO.getValidFlag())
+                || !approvedUrl.equals(aiModelDO.getApiUrl())
+                || AiPlatformEnum.validatePlatform(aiModelDO.getPlatform()) != AiPlatformEnum.OPENAI)
+            throw ObservationScope.denied();
         return this.getChatModel(aiModelDO.getPlatform(),
                 aiModelDO.getApiUrl(),
                 aiModelDO.getApiKey(),

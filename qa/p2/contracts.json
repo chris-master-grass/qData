@@ -1,0 +1,201 @@
+{
+  "version": "P1-B2.1",
+  "output": {
+    "scenes": {
+      "preview": "1",
+      "query": "2",
+      "api": "3",
+      "export": "4"
+    },
+    "principal": {
+      "application": "clientId",
+      "debug": "userId",
+      "exclusive": true
+    },
+    "mappingKey": [
+      "apiId",
+      "apiVersion",
+      "datasourceId",
+      "schema",
+      "table",
+      "column",
+      "alias"
+    ],
+    "missingMapping": "deny",
+    "policyFailure": "unavailable",
+    "allowlistBypass": false,
+    "mappings": [
+      {
+        "apiId": 9,
+        "apiVersion": "v1.0.0",
+        "datasourceId": 8,
+        "schema": "WATER_TP",
+        "table": "STATION",
+        "columns": [
+          {
+            "column": "STATION_ID",
+            "alias": "STATION_ID"
+          },
+          {
+            "column": "STATION_CODE",
+            "alias": "STATION_CODE"
+          },
+          {
+            "column": "STATION_NAME",
+            "alias": "STATION_NAME"
+          },
+          {
+            "column": "BASIN_CODE",
+            "alias": "BASIN_CODE"
+          },
+          {
+            "column": "RIVER_NAME",
+            "alias": "RIVER_NAME"
+          }
+        ],
+        "review": "classification",
+        "authorized": false
+      },
+      {
+        "apiId": 10,
+        "apiVersion": "2.0.0",
+        "datasourceId": 3,
+        "schema": "DWS",
+        "table": "DWS_WATER_LEVEL_DAILY_AGG",
+        "columns": [
+          {
+            "column": "STAT_DATE",
+            "alias": "STAT_DATE"
+          },
+          {
+            "column": "STATION_CODE",
+            "alias": "STATION_CODE"
+          },
+          {
+            "column": "AVG_LEVEL",
+            "alias": "AVG_LEVEL"
+          },
+          {
+            "column": "P95_LEVEL",
+            "alias": "P95_LEVEL"
+          },
+          {
+            "column": "MAX_LEVEL",
+            "alias": "MAX_LEVEL"
+          },
+          {
+            "column": "MIN_LEVEL",
+            "alias": "MIN_LEVEL"
+          }
+        ],
+        "review": "aggregateLineage",
+        "authorized": false
+      },
+      {
+        "apiId": 11,
+        "apiVersion": "v3.0.0",
+        "datasourceId": 7,
+        "schema": "hydrology",
+        "table": "hyd_water_level",
+        "columns": [
+          {
+            "column": "station_code",
+            "alias": "station_code"
+          },
+          {
+            "column": "obs_date",
+            "alias": "stat_date"
+          },
+          {
+            "column": "water_level_m",
+            "alias": "avg_water_level"
+          }
+        ],
+        "review": "aggregateLineage",
+        "authorized": false
+      }
+    ],
+    "reservedScenes": [
+      "2",
+      "3"
+    ]
+  },
+  "analytics": {
+    "platform": "OPENAI",
+    "endpointSetting": "QDATA_AI_APPROVED_URL",
+    "userSetting": "QDATA_AI_READER",
+    "jdbcSetting": "QDATA_AI_READ_URL",
+    "allowedTable": "water_observation",
+    "allowedColumns": [
+      "station_code",
+      "obs_date",
+      "water_level_m"
+    ],
+    "limit": 500,
+    "querySeconds": 15,
+    "modelSetting": "QDATA_AI_MODEL_ID",
+    "projectSetting": "QDATA_AI_PROJECT_ID",
+    "sourceSetting": "QDATA_AI_SOURCE_ID",
+    "membersSetting": "QDATA_AI_USERS",
+    "passwordSetting": "QDATA_AI_READ_PASSWORD",
+    "reader": "basin_report",
+    "modelTimeoutSeconds": 30,
+    "operations": [
+      "AVG",
+      "MIN",
+      "MAX"
+    ],
+    "projectId": 71,
+    "sourceId": 12
+  },
+  "collection": {
+    "project": "basin_observation",
+    "worker": "metadata-isolated",
+    "callbackKey": [
+      "taskId",
+      "instanceId",
+      "dbId",
+      "tableName"
+    ],
+    "callback": "QDATA_MC_CALLBACK_URL",
+    "quartzSchema": "quartz_basin",
+    "acknowledgeAfterCommit": true,
+    "onFailure": "record failure and retry with same key"
+  },
+  "reference": {
+    "station": "station_registry",
+    "key": "station_code",
+    "active": "active_flag",
+    "missingKey": "reject",
+    "missingReading": "reject",
+    "enabledValue": "1",
+    "disabledValue": "0"
+  },
+  "dashboard": {
+    "operator": [
+      "dpp:integratioTask:list",
+      "dpp:integratioTask:instance:list",
+      "dpp:developTask:list",
+      "dpp:developTask:instance:list",
+      "dpp:jobTask:list"
+    ],
+    "catalog": [
+      "da:asset:list",
+      "da:dataSource:list",
+      "ds:api:list",
+      "ds:apiLog:list"
+    ],
+    "visitor": [],
+    "all": [
+      "dpp:integratioTask:list",
+      "dpp:integratioTask:instance:list",
+      "dpp:developTask:list",
+      "dpp:developTask:instance:list",
+      "dpp:jobTask:list",
+      "da:asset:list",
+      "da:dataSource:list",
+      "ds:api:list",
+      "ds:apiLog:list"
+    ]
+  }
+}

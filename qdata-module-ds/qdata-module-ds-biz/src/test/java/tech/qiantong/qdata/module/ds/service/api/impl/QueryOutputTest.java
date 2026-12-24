@@ -46,13 +46,20 @@ public class QueryOutputTest {
     }
 
     @Test
-    public void previewAndPublishedCallsOnlyReturnDeclaredDemoFields() {
+    public void missingPolicyFailsClosedAndExplicitPolicyOnlySeesDeclaredFields() {
         Map<String, Object> input = new HashMap<>();
         input.put("STATION_CODE", "A");
         input.put("STATION_NAME", "hidden");
         input.put("other", "hidden");
         for (Long client : Arrays.asList(null, 1L)) {
-            QueryOutput output = QueryOutput.prepare(stations(), client, null);
+            assertEquals(503, assertThrows(ServiceException.class, () -> QueryOutput.prepare(stations(), client, null)).getCode().intValue());
+            if (client==null) continue;
+            QueryOutput output = QueryOutput.prepare(stations(), client, (api,id,user) -> row -> {
+                assertEquals(Collections.singleton("STATION_CODE"),row.keySet());
+                return row;
+            });
+            assertThrows(ServiceException.class, () -> output.row(Collections.emptyMap()));
+            assertThrows(ServiceException.class, () -> QueryOutput.prepare(stations(),client,(api,id,user)->row->input).row(input));
             assertEquals(Collections.singletonMap("STATION_CODE", "A"), output.row(input));
             assertEquals(Collections.singletonList(output.row(input)), output.rows(Collections.singletonList(input)));
             assertTrue(output.rows(Collections.emptyList()).isEmpty());

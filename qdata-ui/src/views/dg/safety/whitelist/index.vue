@@ -173,6 +173,9 @@
             disabled
           />
         </el-form-item>
+        <el-form-item label="授权范围">
+          <el-checkbox v-model="form.previewApproved">仅允许有效期内的资产预览显示原值</el-checkbox>
+        </el-form-item>
         <el-form-item :label="td('dg.whitelist.effectiveCategory')" prop="effectiveCategory" :label-position="labelPosition">
           <el-radio-group
             v-model="form.effectiveCategory"
@@ -915,6 +918,7 @@ function reset() {
     id: null,
     name: null,
     dataCategoryId: null,
+    previewApproved: false,
     effectiveCategory: "1",
     effectiveAccount: [],
     userList: [],
@@ -960,6 +964,7 @@ function applyApiToForm(api) {
     ...src,
     name: src.name ?? src.whitelistName ?? null,
     dataCategoryId: src.dataCategoryId ?? src.dataCategoryCode ?? null,
+    previewApproved: src.previewApproved === true,
     effectiveCategory:
       src.effectiveCategory == null || src.effectiveCategory == ""
         ? "1"

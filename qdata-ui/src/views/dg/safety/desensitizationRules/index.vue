@@ -72,8 +72,15 @@
             :value="(row.applicationScene || '').split(',')"
           />
         </template>
+        <template #priority="{ row }">
+          {{ row.sortOrder ?? 0 }} · ID {{ row.id }}
+          <el-tooltip v-if="row.conflict" content="同分类、同场景且有效期重叠。同权重时 ID 较小的优先。">
+            <el-tag type="warning">同权重冲突</el-tag>
+          </el-tooltip>
+        </template>
         <template #maskType="{ row }">
-          <dict-tag :options="dg_mask_type" :value="row.maskType" />
+          <span v-if="row.replaceRule === 'NULL'">置空</span>
+          <dict-tag v-else :options="dg_mask_type" :value="row.maskType" />
         </template>
         <template #validFlag="scope">
           <el-switch
@@ -219,6 +226,7 @@ const tableStore = reactive({
       minWidth: 180,
       showOverflowTooltip: { effect: "light" },
     },
+    { label: '权重降序 · 同权 ID 升序', slot: 'priority', minWidth: 200 },
     { label: td('dg.desensitizationRules.applicationScene'), slot: "applicationScene", width: 120 },
     { label: td('dg.desensitizationRules.maskType'), prop: "maskType", slot: "maskType", width: 120 },
     { label: td('common.texts.status'), prop: "validFlag", slot: "validFlag", minWidth: 120 },
@@ -249,7 +257,7 @@ const tableStore = reactive({
     return { data: { rows, total } };
   },
   params: {
-    orderByColumn: "create_time",
+    orderByColumn: "sort_order",
     isAsc: "descending",
   },
 });

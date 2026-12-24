@@ -57,7 +57,7 @@ class DashboardServiceTest {
         DashboardVO result = service.overview(user, 9L, "P");
         assertEquals("ok", result.getTotals().get("integration").getState());
         assertEquals(0, result.getTotals().get("integration").getData().getTotal());
-        assertEquals("unavailable", result.getTotals().get("api").getState());
+        assertEquals("timeout", result.getTotals().get("api").getState());
         assertEquals("denied", result.getTotals().get("asset").getState());
         assertEquals("denied", result.getMonitors().get("batch").getState());
         assertEquals(7, result.getDates().size());

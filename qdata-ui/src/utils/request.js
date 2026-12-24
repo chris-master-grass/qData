@@ -151,6 +151,7 @@ service.interceptors.response.use(res => {
     if (!hideErrorMessage) {
       ElMessage({ message: msg, type: 'warning' })
     }
+    if (res.config.url === '/system/dashboard/overview') return Promise.reject({ code })
     return Promise.reject('error')
   } else {
     return Promise.resolve(res.data)

@@ -1,0 +1,162 @@
+"""Ephemeral stack. No shared configuration, accounts, ports or external database targets."""
+import json
+import os
+from pathlib import Path
+import secrets
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from contextlib import ExitStack
+from http.server import HTTPServer
+import fixtures
+import integration
+import quality
+from migrations import BASELINE, ROOT, preflight, require, upgrade
+from smoke import Stack
+sys.path.insert(0,str(Path('qa/p2').resolve()))
+from acceptance import Endpoint
+
+APPS={
+    'main':('QA_MAIN_CP','tech.qiantong.qdata.server.QDataApplication',8080),
+    'quality':('QA_QUALITY_CP','tech.qiantong.qdata.quality.QualityApplication',8083),
+    'ai':('QA_AI_CP','tech.qiantong.qdata.ai.server.QDataAiApplication',8087)
+}
+
+def run(work,cleanup):
+    for key,_,_ in APPS.values():
+        require(os.environ.get(key) and all(Path(p).is_absolute() for p in os.environ[key].split(os.pathsep)),
+                'Provide absolute classpath '+key)
+    offset=18000+secrets.randbelow(10000)
+    for _,_,base in APPS.values():
+        with socket.socket() as probe: probe.bind(('127.0.0.1',base+offset))
+    dev=work/'dev'
+    dev.mkdir()
+    for name in ['compose.yaml','init.mjs','java.args','package.json','package-lock.json']:
+        shutil.copyfile(Path('dev',name),dev/name)
+    subprocess.run(['npm','ci','--ignore-scripts','--prefer-offline','--no-audit','--no-fund'],cwd=dev,check=True)
+    subprocess.run(['node','init.mjs',str(offset)],cwd=dev,check=True,stdout=subprocess.DEVNULL)
+    local=dev/'.local'
+    identity=json.loads((local/'identity.json').read_text())
+    compose=['docker','compose','-p','qdata-dev-'+identity['instance'],'--env-file','dev/.local/compose.env',
+             '-f','dev/compose.yaml','--profile','quality']
+    env={k:v for k,v in os.environ.items() if not k.startswith(('QD_','COMPOSE_'))}
+    cleanup.callback(subprocess.run,compose+['down','-v'],cwd=work,env=env,check=True)
+    services=['--no-deps','redis','rabbit','graph','mongo']
+    subprocess.run(compose+['up','-d',*services],cwd=work,env=env,check=True)
+    port=13306+offset
+    cid=subprocess.check_output(['docker','run','-d','--rm','--tmpfs','/var/lib/mysql',
+        '-e','MYSQL_ROOT_PASSWORD','-e','MYSQL_PASSWORD','-e','MYSQL_USER=qdev','-e','MYSQL_DATABASE=qdata',
+        '-e','TZ=Asia/Shanghai','-p',f'127.0.0.1:{port}:3306','mysql:8.0','--skip-log-bin',
+        '--event-scheduler=OFF','--lower-case-table-names=1','--character-set-server=utf8mb4',
+        '--collation-server=utf8mb4_general_ci'],text=True,
+        env=dict(env,MYSQL_ROOT_PASSWORD=secrets.token_hex(20),MYSQL_PASSWORD=identity['db'])).strip()
+    cleanup.callback(subprocess.run,['docker','stop',cid],check=True,stdout=subprocess.DEVNULL)
+
+    def sql(statement):
+        result=subprocess.run(['docker','exec','-i',cid,'sh','-ec',
+            'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -h127.0.0.1 -uroot --default-character-set=utf8mb4 -N qdata'],
+            text=True,input=statement,capture_output=True,check=True)
+        return result.stdout.strip()
+
+    for _ in range(90):
+        try:
+            if sql('SELECT 1')=='1': break
+        except subprocess.CalledProcessError: pass
+        time.sleep(1)
+    else: raise TimeoutError('MySQL unavailable')
+    sql(Path('sql/mysql/initialization/latest初始化.sql').read_text())
+    sql((local/'02-local.sql').read_text())
+    for path in BASELINE: sql((ROOT/path).read_text())
+    preflight(sql)
+    upgrade(sql)
+    sql("""UPDATE system_config SET config_value='false' WHERE config_key='sys.account.captchaEnabled';
+        UPDATE quartz_job SET status='1';
+        UPDATE da_datasource SET ip='127.0.0.1',port=1,datasource_config='{}';
+        UPDATE system_user u JOIN system_user a ON a.user_id=1 SET u.password=a.password,u.status='0' WHERE u.user_id=2;
+        DELETE FROM system_user_role WHERE user_id=2;
+        INSERT INTO system_user_role(user_id,role_id) VALUES(2,7)""")
+    def encrypt(value):
+        return subprocess.check_output(['java','-cp',env['QA_MAIN_CP'],'qa/release/ReaderConfig.java'],
+            text=True,env=dict(env,QA_READER_PASSWORD=value)).strip().splitlines()[-1]
+
+    reader=secrets.token_hex(20)
+    os.environ.update(QA_LOGIN=identity['login'],QA_CLIENT_SECRET=secrets.token_hex(20))
+    fixtures.seed(sql,port,reader,encrypt(reader),os.environ['QA_CLIENT_SECRET'])
+    fixtures.legacy(sql)
+    props=local/'application.properties'
+    with props.open('a') as f:
+        for key in ('spring.redis.host','spring.data.redis.host','spring.rabbitmq.host','ds.redis.host'):
+            print(key+'=127.0.0.1',file=f)
+        print('qdata.profile='+str(work/'files'),file=f)
+        print('logging.file.path='+str(work/'logs'),file=f)
+    def stop(proc):
+        if proc.poll() is None:
+            proc.terminate()
+            try: proc.wait(timeout=25)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+
+    def start(name,**config):
+        key,app,base=APPS[name]
+        path=work/(name+'-'+secrets.token_hex(4)+'.log')
+        log=cleanup.enter_context(path.open('xb'))
+        proc=subprocess.Popen(['java','-Xmx1024m','-XX:ActiveProcessorCount=4','@dev/.local/'+name+'.args',
+            '-Djava.io.tmpdir='+str(work),'-Duser.home='+str(work),'-cp',env[key],app],
+            cwd=work,env=dict(env,**config),stdout=log,stderr=subprocess.STDOUT)
+        cleanup.callback(stop,proc)
+        for _ in range(120):
+            require(proc.poll() is None,name+' exited during startup')
+            if ('Started '+app.split('.')[-1]+' in ').encode() in path.read_bytes(): return proc
+            time.sleep(1)
+        raise TimeoutError(name+' did not start')
+
+    stack=Stack(8080+offset,8087+offset)
+    subprocess.run(compose+['up','-d','--wait',*services],cwd=work,env=env,check=True)
+    main=start('main')
+    admin,guest=stack.roles()
+    integration.calls(sql,stack,admin)
+    quota_reset=time.monotonic()+61
+    table,first,second=integration.collect(sql,stack,admin)
+    stop(main)
+    fixtures.contact(sql,table)
+    start('main')
+    start('quality')
+    admin,guest=stack.roles()
+    quality.check(sql,stack.request,admin,8083+offset)
+    stack.quality(admin)
+    client=stack.client()
+    time.sleep(max(0,quota_reset-time.monotonic()))
+    stack.legacy(client)
+    stack.contact(admin,client)
+    server=cleanup.enter_context(HTTPServer(('127.0.0.1',0),Endpoint))
+    threading.Thread(target=server.serve_forever,daemon=True).start()
+    cleanup.callback(server.shutdown)
+    url=f'http://127.0.0.1:{server.server_port}'
+    password=secrets.token_hex(20)
+    sql(f"""INSERT INTO att_project_user_rel(project_id,user_id,valid_flag,del_flag) VALUES (1,1,1,0);
+        CREATE USER 'basin_scope'@'%' IDENTIFIED BY '{password}';
+        GRANT SELECT(station_code,obs_date,water_level_m) ON basin.water_observation TO 'basin_scope'@'%';
+        GRANT SELECT(station_code,district,active_flag) ON basin.station_registry TO 'basin_scope'@'%';
+        INSERT INTO ai_model(id,name,platform,api_url,api_key,sort_order,valid_flag,del_flag)
+        VALUES (76,'basin-analytics','OpenAI','{url}','{encrypt(secrets.token_hex(20))}',1,1,0);
+        INSERT INTO ai_chat_conversation(id,user_id,title,datasource_id,fact_table_name,dimension_table,datasource_type)
+        VALUES (76,1,'青溪断面水位查询',7,'water_observation','[{{"tableName":"station_registry"}}]','MySql')""")
+    start('ai',QDATA_AI_APPROVED_URL=url,QDATA_AI_MODEL_ID='76',QDATA_AI_USERS='1',
+          QDATA_AI_DISTRICT_USERS='1',QDATA_AI_PROJECT_ID='1',QDATA_AI_SOURCE_ID='7',
+          QDATA_AI_READER='basin_scope',QDATA_AI_READ_PASSWORD=password,
+          QDATA_AI_READ_URL=f'jdbc:mysql://127.0.0.1:{port}/basin?useSSL=false&allowPublicKeyRetrieval=true')
+    stack.question(admin,guest)
+    for path in work.glob('*.log'):
+        require(b'55580126' not in path.read_bytes(),'Contact disclosure in '+path.name)
+    print('All six service checks passed')
+
+if __name__=='__main__':
+    from build import compile_apps
+    compile_apps()
+    with tempfile.TemporaryDirectory(prefix='qdata-rc-') as work, ExitStack() as cleanup:
+        run(Path(work),cleanup)

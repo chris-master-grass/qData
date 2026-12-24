@@ -198,7 +198,7 @@ public class DsApiController extends BaseController {
                         dataApi.getExecuteConfig().setSqlText(decrypted.trim());
                     }
                 } catch (Exception e) {
-                    logger.warn("Failed to decode test query", e);
+                    logger.warn("Failed to decode test query");
                 }
             }
         }

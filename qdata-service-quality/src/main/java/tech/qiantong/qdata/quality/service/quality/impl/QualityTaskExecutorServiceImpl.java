@@ -553,7 +553,7 @@ public class QualityTaskExecutorServiceImpl implements QualityTaskExecutorServic
                 }
                 JSONObject updated = new JSONObject(original);
                 updated.putAll(changes);
-                update.set("data_json", updated.toJSONString()).set("json_data", updated)
+                update.set("data_json", updated.toJSONString(com.alibaba.fastjson2.JSONWriter.Feature.WriteNulls)).set("json_data", updated)
                         .set("data_json_old", stored.getDataJsonStr()).set("json_data_old", original)
                         .set("repair", 1);
                 break;
@@ -570,7 +570,15 @@ public class QualityTaskExecutorServiceImpl implements QualityTaskExecutorServic
                 if (CollectionUtils.isEmpty(dto.getErrorDataId())) {
                     return false;
                 }
-                query.addCriteria(Criteria.where("id").in(dto.getErrorDataId()));
+                Set<String> ids = new HashSet<>(dto.getErrorDataId());
+                if (ids.size() != dto.getErrorDataId().size() || ids.stream().anyMatch(StringUtils::isBlank)) {
+                    return false;
+                }
+                query.addCriteria(Criteria.where("id").in(ids));
+                query.addCriteria(Criteria.where("repair").nin(1, 2));
+                if (mongoTemplate.count(query, CheckErrorData.class) != ids.size()) {
+                    return false;
+                }
                 update.set("repair", 2);
                 break;
 
@@ -581,7 +589,8 @@ public class QualityTaskExecutorServiceImpl implements QualityTaskExecutorServic
         UpdateResult result = "3".equals(updateType)
                 ? mongoTemplate.updateMulti(query, update, CheckErrorData.class)
                 : mongoTemplate.updateFirst(query, update, CheckErrorData.class);
-        return result.getModifiedCount() > 0;
+        long expected = "3".equals(updateType) ? dto.getErrorDataId().size() : 1;
+        return result.getMatchedCount() == expected && result.getModifiedCount() == expected;
     }
 
     private boolean updatePhysicalTable(CheckErrorDataReqDTO dto, Map<String, Object> original) {

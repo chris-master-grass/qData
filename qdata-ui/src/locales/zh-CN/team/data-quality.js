@@ -17,6 +17,14 @@
  */
 
 export default {
+  reference: {"MEDIAN_DISTANCE": "选择数值字段，偏离中位数超过阈值时报告异常", "ACTIVE_REFERENCE": "选择站码，参考站点必须存在且启用", "DAILY_RECONCILE": "依次选择站码、业务日期、日均水位。超过容差、缺少对端或重复分别报告", "PARENT_EXISTS": "选择引用站码，检查父记录是否存在", "optional": "允许空键", "invalid": "请按顺序选择字段并填写非负阈值"},
+  record: {"MUTUALLY_EXCLUSIVE": "选择 2 至 64 个字段，最多填写一项。", "EMPTY_RECORD": "仅选择业务字段，全部为空时判为缺失。", "CONDITIONAL_REQUIRED": "依次选择状态字段和必填字段。", "ORDERED_NUMBERS": "依次选择最小值、均值、最大值。缺值或非数值为异常。", "when": "触发值", "invalid": "字段数量、顺序或触发值无效"},
+  format: "日期格式",
+  skipNull: "忽略 NULL",
+  placeholders: "非法值，每行一项",
+  badList: "请填写 1 至 100 个不同的值，每项不超过 100 字符，不含反斜杠。",
+  requiredHint: "NULL、空串和纯空白均不通过，数字 0 有效。",
+  uniqueHint: "重复值的每一行均计为异常。",
   coverage: "请为每个稽查对象至少配置一条规则",
   inUse: "请先移除或调整该对象关联的规则",
   duplicate: "同一数据源下的表不能重复添加",

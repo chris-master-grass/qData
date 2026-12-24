@@ -16,3 +16,11 @@ export function weeklyChange(total, labels) {
   const percent = Math.abs((recent - previous) * 100 / previous)
   return { text: Number(percent.toFixed(1)) + '%', direction: recent > previous ? 'up' : 'down' }
 }
+
+export function dashboardFailure(error, online) {
+  if (!online) return 'offline'
+  const status = Number(error?.response?.status ?? error?.code)
+  if ([401, 403].includes(status)) return 'denied'
+  if ([408, 504].includes(status) || ['ECONNABORTED', 'ETIMEDOUT'].includes(error?.code)) return 'timeout'
+  return 'unavailable'
+}

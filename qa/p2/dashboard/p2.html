@@ -1,0 +1,26 @@
+<meta charset="utf-8"><style>body{font-family:sans-serif;margin:10px;background:#f0f4f9} .app-container{padding:10px} .border-item{background:white} .border-item-head{padding:12px} *{box-sizing:border-box}</style>
+<div id="app"></div>
+<script type="module">
+import {createApp,h} from 'vue'
+import {createRouter,createMemoryHistory} from 'vue-router'
+import {createI18n} from 'vue-i18n'
+import EP from 'element-plus'
+import * as echarts from 'echarts'
+import 'element-plus/dist/index.css'
+import Dashboard from './src/views/sys/index.vue'
+import sys from '@/locales/zh-CN/sys'
+import en from '@/locales/en-US/sys'
+import ja from '@/locales/ja-JP/sys'
+const blank={render(){return h('div')}}
+const paths=window.paths=['/da/datasource','/da/asset','/dpp/task/integratioTask','/dpp/task/developTask','/ds/api']
+const router=window.router=createRouter({history:createMemoryHistory(),routes:['/',...paths].map(path=>({path,component:blank}))})
+const i18n=window.i18n=createI18n({legacy:false,locale:'zh-CN',messages:{'zh-CN':{sys},'en-US':{sys:en},'ja-JP':{sys:ja}}})
+const app=createApp(Dashboard)
+app.use(router).use(i18n).use(EP)
+app.component("DictTag",blank).component('SvgIcon',blank)
+app.directive('hasPermi',{})
+Object.assign(app.config.globalProperties,{$bus:{on(){},off(){}},useDict:()=>({})})
+await router.isReady()
+window.vm=app.mount('#app')
+window.values=()=>[...document.querySelectorAll('.chart-container')].map(el=>echarts.getInstanceByDom(el).getOption().series.map(s=>s.data))
+</script>

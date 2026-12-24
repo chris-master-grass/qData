@@ -76,6 +76,12 @@ public class DgDesensitizeRuleDO extends BaseEntity {
 
     /** Sort Order */
     private Long sortOrder;
+    @com.baomidou.mybatisplus.annotation.TableField(exist=false)
+    private Boolean conflict;
+    @com.fasterxml.jackson.annotation.JsonFormat(pattern="yyyy-MM-dd HH:mm:ss", timezone="Asia/Shanghai")
+    private java.util.Date effectiveFrom;
+    @com.fasterxml.jackson.annotation.JsonFormat(pattern="yyyy-MM-dd HH:mm:ss", timezone="Asia/Shanghai")
+    private java.util.Date effectiveUntil;
 
     /** Description */
     private String description;

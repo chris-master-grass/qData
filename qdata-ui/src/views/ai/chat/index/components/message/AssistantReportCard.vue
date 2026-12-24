@@ -241,29 +241,14 @@ const buildOption = (chartData) => {
 
     // If there is only one set of data, use a style with background slots
     if (seriesList.length == 1) {
-      const yData = (seriesList[0].data || []).map((v) =>
-        v == null || v == undefined ? 0 : v
-      );
-      const maxYData = Math.max(...yData, 0);
-      const bgData = yData.map(() => (maxYData > 0 ? maxYData * 1.2 : 0));
-
-      series.push({
-        name: "bg",
-        type: "bar",
-        barWidth: 30,
-        barGap: "0%",
-        data: bgData,
-        itemStyle: {
-          color: "#EEF6FD ",
-        },
-        silent: true,
-      });
-
+      const yData = seriesList[0].data || []
       series.push({
         name: seriesList[0].name || td('ai.chat.quantity'),
         type: "bar",
         barWidth: 30,
-        barGap: "-100%",
+        showBackground: true,
+        backgroundStyle: { color: "#EEF6FD" },
+        label: { show:true, position:"top", color:"#224371" },
         z: 10,
         itemStyle: {
           borderRadius: [2, 2, 0, 0],
@@ -325,22 +310,14 @@ const buildOption = (chartData) => {
     tooltip: {
       trigger: isPie ? "item" : "axis",
       axisPointer: { type: "shadow" },
-      formatter: (params) => {
-        if (isPie)
-          return `${params.name}: ${params.value} (${params.percent}%)`;
-        const arr = params.filter((item) => item.seriesName !== "bg");
-        if (arr.length == 0) return "";
-        let res = `${arr[0].name}<br/>`;
-        arr.forEach((item) => {
-          res += `${item.marker}${item.seriesName}: ${item.value}<br/>`;
-        });
-        return res;
-      },
+      renderMode: "richText",
     },
     legend: { show: false },
-    grid: { left: 40, right: 10, top: 10, bottom: isPie ? 20 : 35 },
+    grid: { left: 54, right: 26, top: 48, bottom: xAxis.length > 16 ? 78 : 48 },
+    title: isPie ? undefined : { text: chartData.series?.[0]?.name || "", left: 12, top: 5,
+      textStyle: { fontSize: 14, fontWeight: 500, color: "#345" } },
     series,
-    dataZoom: isPie
+    dataZoom: isPie || xAxis.length <= 16
       ? []
       : [
           {
@@ -456,6 +433,7 @@ const handleExport = async () => {
       conversationId,
       messageId,
     });
+    if (!(res instanceof Blob) || res.size===0 || res.type.includes('json') || (await res.slice(0,2).text())!=='PK') throw new Error()
     const blob = new Blob([res], {
       type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     });

@@ -72,12 +72,20 @@ public class DgDesensitizeRuleRespVO implements Serializable {
     private String replaceContent;
 
     @Excel(name = "Desensitize intervals")
+    private String intervalRanges;
     @Schema(description = "Desensitize intervals", example = "")
     private List<DgDesensitizeIntervalDO> intervalList;
 
     @Excel(name = "Sort order")
     @Schema(description = "Sort order", example = "")
     private Long sortOrder;
+    private Boolean conflict;
+    @com.fasterxml.jackson.annotation.JsonFormat(pattern="yyyy-MM-dd HH:mm:ss", timezone="Asia/Shanghai")
+    @Excel(name = "Effective From", dateFormat = "yyyy-MM-dd HH:mm:ss")
+    private java.util.Date effectiveFrom;
+    @com.fasterxml.jackson.annotation.JsonFormat(pattern="yyyy-MM-dd HH:mm:ss", timezone="Asia/Shanghai")
+    @Excel(name = "Effective Until", dateFormat = "yyyy-MM-dd HH:mm:ss")
+    private java.util.Date effectiveUntil;
 
     @Excel(name = "Description")
     @Schema(description = "Description", example = "")

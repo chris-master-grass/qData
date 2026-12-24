@@ -47,7 +47,17 @@
         />
       </el-form-item>
 
-      <!-- 👇 Application scenario: changed to checkbox group -->
+      <el-form-item label="权重" prop="sortOrder">
+        <el-input-number v-model="form.sortOrder" :min="0" :max="2147483647" :precision="0" />
+        <span>数值越大越优先。同权重按规则 ID 从小到大匹配。</span>
+      </el-form-item>
+      <el-form-item label="生效时间">
+        <el-date-picker v-model="form.effectiveFrom" type="datetime" value-format="YYYY-MM-DD HH:mm:ss" placeholder="立即生效" />
+      </el-form-item>
+      <el-form-item label="截止时间">
+        <el-date-picker v-model="form.effectiveUntil" type="datetime" value-format="YYYY-MM-DD HH:mm:ss" placeholder="长期有效" />
+        <span>北京时间，到达截止时间即失效</span>
+      </el-form-item>
       <qt-form-item
           :label="td('dg.desensitizationRules.applicationScene')"
           prop="applicationScene"
@@ -63,7 +73,7 @@
             {{ dict.label }}
           </el-checkbox>
         </el-checkbox-group>
-        <div>未勾选的场景将拒绝返回该分类的数据。有效白名单仅在已勾选场景中生效。</div>
+        <div>按场景和有效期选择规则，未命中时拒绝输出。</div>
       </qt-form-item>
 
       <qt-form-item
@@ -84,6 +94,7 @@
       </qt-form-item>
       <el-form-item :label="td('dg.desensitizationRules.replaceRule')" prop="replaceRule" :label-position="labelPosition">
         <el-select v-model="form.replaceRule" :placeholder="td('dg.desensitizationRules.replaceRulePlaceholder')">
+          <el-option label="置空" value="NULL" />
           <el-option
               v-for="opt in maskRuleOptions"
               :key="opt.value"
@@ -92,6 +103,7 @@
           />
         </el-select>
       </el-form-item>
+      <template v-if="form.replaceRule !== 'NULL'">
       <el-form-item :label="td('dg.desensitizationRules.replaceContent')" prop="replaceContent" :label-position="labelPosition">
         <el-input v-model="form.replaceContent" maxlength="512" :placeholder="td('dg.desensitizationRules.replaceContentPlaceholder')" />
       </el-form-item>
@@ -145,6 +157,7 @@
           </div>
         </div>
       </qt-form-item>
+      </template>
       <el-form-item :label="td('common.texts.status')" prop="validFlag" class="row-full" :label-position="labelPosition">
         <el-radio-group v-model="form.validFlag">
           <el-radio :label="false">{{ td('dg.desensitizationRules.detailStatusDisable') }}</el-radio>
@@ -268,6 +281,7 @@ const defaultForm = {
   dataCategoryId: null,
   // Checkbox binding array
   applicationScene: [],
+  sortOrder: 0, effectiveFrom: null, effectiveUntil: null,
   maskType: "2",
   replaceRule: "CUSTOM",
   replaceContent: null,
@@ -286,7 +300,6 @@ async function getDataCategoryList() {
     const rawData = res?.data || [];
     const processTree = (nodes) => {
       return nodes
-          .filter((node) => String(node.desensitizationRulesFlag) !== "1")
           .map((node) => {
             const newNode = { ...node };
             newNode.disabled = String(node.type) === "1";
@@ -399,6 +412,9 @@ function close() {
 }
 
 function submit() {
+  if (form.value.effectiveFrom && form.value.effectiveUntil && form.value.effectiveUntil <= form.value.effectiveFrom) {
+    return proxy.$modal.msgWarning('截止时间须晚于生效时间')
+  }
   formRef.value?.validate(async (valid) => {
     if (!valid) return;
     loading.value = true;
@@ -407,7 +423,7 @@ function submit() {
       ...form.value,
       // Convert comma separated string when submitting
       applicationScene: form.value.applicationScene.join(","),
-      intervalList: form.value.intervalList.map((it, idx) => {
+      intervalList: form.value.replaceRule === "NULL" ? [] : form.value.intervalList.map((it, idx) => {
         const { id, ...rest } = it;
         return {
           ...rest,

@@ -1,0 +1,88 @@
+"""Isolated MySQL acceptance only. Run with a single writer and all application services stopped."""
+from hashlib import sha256
+from pathlib import Path
+
+ROOT=Path("sql/changes")
+BASELINE=("asset-security/mysql/phase2.sql","asset-security/mysql/phase2-sample.sql",
+          "asset-security/mysql/phase3.sql","dashboard/mysql/20261223_D1_002_job_view.sql",
+          "data-service/mysql/20261223_D4_001_water_level_apis.sql",
+          "data-service/mysql/20261223_D4_002_demo_limits.sql")
+PLAN=[
+    ("asset-security","D6_02"), ("metadata","D2_02"), ("metadata","D2_03"),
+    ("data-quality","D3_01"), ("data-quality","D3_02"), ("data-quality","D3_03"),
+    ("ai","D5_03"), ("asset-security","D6_03"), ("data-service","D4_02"),
+    ("asset-security","D6_02_enable")]
+STEPS={name:ROOT/module/"mysql"/("20261224_P1_"+name+".sql") for module,name in PLAN}
+
+def require(condition, message):
+    if not condition: raise RuntimeError(message)
+
+def preflight(sql):
+    require(sql("SELECT COUNT(*) FROM dg_desensitize_whitelist WHERE del_flag=0 AND valid_flag=1")=="0",
+            "Stop. Downgrade would disable existing whitelist entries.")
+    require(sql("SELECT COUNT(*) FROM dg_desensitize_rule WHERE replace_rule='NULL'")=="0","Incompatible legacy policy")
+    require(sql("SELECT COUNT(*) FROM att_audit_rule WHERE del_flag=0 AND valid_flag=1")=="8","Unexpected policy baseline")
+    require(sql("SELECT COUNT(*) FROM system_dict_data WHERE dict_type='dg_application_scene' AND dict_value='3'")=="0",
+            "Review existing API scene before applying")
+    require(sql("""SELECT COUNT(*) FROM (SELECT 1 FROM mc_table_log
+        WHERE instance_id IS NOT NULL AND task_id IS NOT NULL AND db_id IS NOT NULL AND table_name IS NOT NULL
+        GROUP BY instance_id,task_id,db_id,table_name HAVING COUNT(*)>1) x""")=="0","Conflicting snapshot keys")
+    sql("""CREATE TABLE IF NOT EXISTS qa_release_ledger (
+        step VARCHAR(40) PRIMARY KEY, digest CHAR(64) NOT NULL, state VARCHAR(12) NOT NULL)""")
+
+def verify(sql, upgraded):
+    expected=20 if upgraded else 8
+    result=sql("""SELECT COUNT(*),COUNT(DISTINCT code),COUNT(DISTINCT strategy_key)
+        FROM att_audit_rule WHERE del_flag='0' AND valid_flag='1'""").split()
+    require(result==[str(expected)]*3, "Strategy count/key mismatch "+str(result))
+    columns=sql("""SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND
+        (table_name,column_name) IN (('mc_table_log','snapshot_size'),('mc_table','released_log_id'),
+        ('mc_table','released_version'),('ai_chat_message','question_key'),('dg_desensitize_rule','effective_from'),
+        ('dg_desensitize_rule','effective_until'),('dg_desensitize_whitelist','preview_approved'))""")
+    require(int(columns)==(7 if upgraded else 0),"Unexpected columns")
+    indexes=sql("""SELECT GROUP_CONCAT(DISTINCT index_name ORDER BY index_name)
+        FROM information_schema.statistics WHERE table_schema=DATABASE()
+        AND index_name IN ('uq_rule_category','ix_rule_resolution','uq_mc_snapshot_run','uq_ai_question')""")
+    require(indexes==("ix_rule_resolution,uq_ai_question,uq_mc_snapshot_run" if upgraded else "uq_rule_category"),"Index drift")
+    require(sql("""SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE()
+        AND table_name='ds_output_review'""")==str(int(upgraded)), "Review table drift")
+    require(sql("SELECT COUNT(*) FROM system_dict_data WHERE dict_type='dg_application_scene' AND dict_value='3'")==str(int(upgraded)), "Scene drift")
+
+def upgrade(sql):
+    applied=[]
+    for key,path in STEPS.items():
+        digest=sha256(path.read_bytes()).hexdigest()
+        row=sql(f"SELECT digest,state FROM qa_release_ledger WHERE step='{key}'")
+        if row:
+            require(row.split()==[digest,"applied"], "Incomplete or changed migration "+key)
+            continue
+        sql(f"INSERT INTO qa_release_ledger VALUES('{key}','{digest}','running')")
+        result=sql(path.read_text())
+        if key.startswith("D3_"): require(result.split()==["4","4"],"Strategy preconditions failed "+key)
+        sql(f"UPDATE qa_release_ledger SET state='applied' WHERE step='{key}'")
+        applied.append(key)
+    verify(sql,True)
+    return applied
+
+def rollback(sql):
+    verify(sql,True)
+    # DDL implicitly commits. Refuse destructive downgrade before the first change.
+    for statement in [
+        "SELECT COUNT(*) FROM ds_output_review",
+        "SELECT COUNT(*) FROM ai_chat_message WHERE question_key IS NOT NULL",
+        "SELECT COUNT(*) FROM mc_table WHERE released_log_id IS NOT NULL OR released_version IS NOT NULL",
+        "SELECT COUNT(*) FROM mc_table_log WHERE snapshot_size IS NOT NULL",
+        "SELECT COUNT(*) FROM dg_desensitize_whitelist WHERE preview_approved=1 OR (valid_flag=1 AND del_flag=0)",
+        "SELECT COUNT(*) FROM dg_desensitize_rule WHERE replace_rule='NULL' OR effective_from IS NOT NULL OR effective_until IS NOT NULL",
+        "SELECT COUNT(*) FROM (SELECT 1 FROM dg_desensitize_rule WHERE del_flag=0 GROUP BY data_category_id HAVING COUNT(*)>1) d"]:
+        require(sql(statement)=="0","Archive new data and stop writers before rollback")
+    for key,path in STEPS.items():
+        require(sql(f"SELECT digest,state FROM qa_release_ledger WHERE step='{key}'").split()==
+                [sha256(path.read_bytes()).hexdigest(),"applied"],"History drift "+key)
+    for key,path in reversed(list(STEPS.items())):
+        if key=="D6_02_enable": continue  # Restored by D6_02 under its own conflict guard.
+        result=sql((path.parent/"rollback"/path.name).read_text())
+        if key.startswith("D3_"): require(result.split()[:1]==["4"],"Rule rollback failed "+key)
+        sql(f"DELETE FROM qa_release_ledger WHERE step='{key}'")
+    sql("DELETE FROM qa_release_ledger WHERE step='D6_02_enable'")
+    verify(sql,False)

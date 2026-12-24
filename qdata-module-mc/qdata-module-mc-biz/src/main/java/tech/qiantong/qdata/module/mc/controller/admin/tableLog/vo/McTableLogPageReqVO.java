@@ -25,6 +25,8 @@ public class McTableLogPageReqVO extends PageParam {
 
     @Schema(description = "表 id", example = "")
     private Long tableId;
+    private Long pinnedId;
+    private boolean released;
 
     @Schema(description = "版本", example = "")
     private String version;

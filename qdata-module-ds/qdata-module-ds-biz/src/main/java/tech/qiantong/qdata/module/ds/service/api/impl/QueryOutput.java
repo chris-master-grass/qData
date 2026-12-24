@@ -22,7 +22,6 @@ import org.apache.commons.lang3.StringUtils;
 import tech.qiantong.qdata.common.exception.ServiceException;
 import tech.qiantong.qdata.common.utils.SecurityUtils;
 import tech.qiantong.qdata.module.ds.dal.dataobject.api.DsApiDO;
-import tech.qiantong.qdata.module.ds.dal.dataobject.api.ExecuteConfig;
 import tech.qiantong.qdata.module.ds.dal.dataobject.dto.ResParam;
 import tech.qiantong.qdata.module.ds.service.api.QueryResultPolicy;
 
@@ -31,22 +30,6 @@ import java.util.function.UnaryOperator;
 
 /** One output filter per request, shared by preview and published queries. */
 final class QueryOutput {
-    // Pin the two approved demo statements from 20261223_D4_001. Matching a column alias alone
-    // must never turn a different query into an approved one.
-    private static final String DAILY = "SELECT STAT_DATE, STATION_CODE, AVG_LEVEL, P95_LEVEL, MAX_LEVEL, MIN_LEVEL " +
-            "FROM DWS.DWS_WATER_LEVEL_DAILY_AGG " +
-            "WHERE 1 = 1 " +
-            "${ AND STAT_DATE = :STAT_DATE } " +
-            "${ AND STATION_CODE = :STATION_CODE } " +
-            "ORDER BY STAT_DATE DESC, STATION_CODE, STATION_ID";
-    private static final String MONTH = "SELECT station_code, CAST(DATE(obs_date) AS CHAR) AS stat_date, AVG(water_level_m) AS avg_water_level " +
-            "FROM hydrology.hyd_water_level " +
-            "WHERE obs_date >= CURDATE() - INTERVAL 29 DAY " +
-            "AND obs_date < CURDATE() + INTERVAL 1 DAY " +
-            "${ AND station_code = :station_code } " +
-            "GROUP BY station_code, stat_date " +
-            "ORDER BY station_code, stat_date";
-
     private final Set<String> fields;
     private final UnaryOperator<Map<String, Object>> filter;
 
@@ -65,12 +48,8 @@ final class QueryOutput {
                 throw denied();
             }
         }
-        if (policy == null) {
-            if (!approvedDemo(api, fields)) {
-                throw denied();
-            }
-            return new QueryOutput(fields, UnaryOperator.identity());
-        }
+        if (policy == null) throw unavailable();
+        if (clientId!=null && clientId<=0) throw denied();
         UnaryOperator<Map<String, Object>> filter;
         try {
             filter = policy.resolve(api, clientId, clientId == null ? SecurityUtils.getUserId() : null);
@@ -81,27 +60,6 @@ final class QueryOutput {
             throw denied();
         }
         return new QueryOutput(fields, filter);
-    }
-
-    private static boolean approvedDemo(DsApiDO api, Set<String> fields) {
-        ExecuteConfig cfg = api.getExecuteConfig();
-        String sql = StringUtils.defaultString(cfg.getSqlText()).trim().replaceFirst(";$", "").trim()
-                .replaceAll("\\s+", " ");
-        if (Long.valueOf(9).equals(api.getId()) && "8".equals(cfg.getSourceId())) {
-            return "1".equals(cfg.getApiServiceType()) && "STATION".equals(cfg.getTableName())
-                    && StringUtils.isBlank(cfg.getDbName()) && StringUtils.isBlank(cfg.getSid()) && sql.isEmpty()
-                    && api.getReqParamsList() != null && api.getReqParamsList().stream()
-                    .allMatch(param -> param != null && "STATION_CODE".equals(param.getParamName()))
-                    && Arrays.asList("STATION_ID", "STATION_CODE", "STATION_NAME", "BASIN_CODE", "RIVER_NAME").containsAll(fields);
-        }
-        if (!"2".equals(cfg.getApiServiceType())) {
-            return false;
-        }
-        if (Long.valueOf(10).equals(api.getId()) && "3".equals(cfg.getSourceId()) && DAILY.equals(sql)) {
-            return Arrays.asList("STAT_DATE", "STATION_CODE", "AVG_LEVEL", "P95_LEVEL", "MAX_LEVEL", "MIN_LEVEL").containsAll(fields);
-        }
-        return Long.valueOf(11).equals(api.getId()) && "7".equals(cfg.getSourceId()) && MONTH.equals(sql)
-                && Arrays.asList("station_code", "stat_date", "avg_water_level").containsAll(fields);
     }
 
     List<Map<String, Object>> rows(List<Map<String, Object>> data) {
@@ -121,11 +79,13 @@ final class QueryOutput {
         }
         Map<String, Object> safe;
         try {
-            safe = filter.apply(new LinkedHashMap<>(data));
+            Map<String,Object> projected=new LinkedHashMap<>();
+            for (String key:fields) if (data.containsKey(key)) projected.put(key,data.get(key));
+            safe = projected.size()==fields.size()?filter.apply(projected):null;
         } catch (RuntimeException e) {
             throw unavailable();
         }
-        if (safe == null) {
+        if (safe == null || !fields.equals(safe.keySet())) {
             throw denied();
         }
         Map<String, Object> result = new LinkedHashMap<>();

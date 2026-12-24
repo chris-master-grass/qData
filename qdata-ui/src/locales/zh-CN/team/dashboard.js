@@ -1,4 +1,5 @@
 export default {
+  timeout: '查询超时',
   loading: '加载中', denied: '无权限', unavailable: '暂不可用', offline: '网络已断开',
   refresh: '刷新', retry: '重试', updated: '更新于', project: '当前项目', global: '授权列表',
   change: '新增周环比', fresh: '新增', steady: '持平', period: '近 7 天新增量与前 7 天相比，含今天',

@@ -52,7 +52,7 @@ public class McColumnLogServiceImpl  extends ServiceImpl<McColumnLogMapper,McCol
     @Override
     public Long createMcColumnLog(List<McColumnDO> columnDOList) {
         List<McColumnLogDO> mcColumnLogDOS = this.convertMcColumnLogDO(columnDOList);
-        mapper.insertBatch(mcColumnLogDOS);
+        if (!mapper.insertBatch(mcColumnLogDOS)) throw new IllegalStateException("Column history write failed");
         return 1L;
     }
 

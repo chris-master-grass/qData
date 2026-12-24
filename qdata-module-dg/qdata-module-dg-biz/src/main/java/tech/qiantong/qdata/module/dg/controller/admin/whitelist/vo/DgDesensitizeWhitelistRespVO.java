@@ -60,6 +60,7 @@ public class DgDesensitizeWhitelistRespVO implements Serializable {
     @Excel(name = "生效分类;1：用户 2：角色 3：部门")
     @Schema(description = "生效分类;1：用户 2：角色 3：部门", example = "")
     private String effectiveCategory;
+    private Boolean previewApproved;
 
     @Schema(description = "分类详情;1：用户 2：角色 3：部门", example = "")
     private List<DgDesensitizeUserRelDO> userList;

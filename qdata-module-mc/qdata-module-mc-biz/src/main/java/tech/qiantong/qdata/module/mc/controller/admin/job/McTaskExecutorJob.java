@@ -19,16 +19,13 @@
 package tech.qiantong.qdata.module.mc.controller.admin.job;
 
 import org.springframework.stereotype.Component;
-import tech.qiantong.qdata.common.core.domain.CommonResult;
-import tech.qiantong.qdata.common.exception.enums.GlobalErrorCodeConstants;
-import tech.qiantong.qdata.common.utils.MessageUtils;
 import tech.qiantong.qdata.module.mc.service.task.IMcTaskService;
 
 import javax.annotation.Resource;
 
 /**
- * Quartz entry point for DPP.
- * Quartz invokes this endpoint when triggered, while the DPP task service performs the actual data integration.
+ * Quartz entry point for metadata collection.
+ * Propagate a failed collection to the scheduler so the run cannot be marked successful.
  */
 @Component("mcTaskExecutorJob")
 public class McTaskExecutorJob {
@@ -43,16 +40,8 @@ public class McTaskExecutorJob {
      * @return execution result
      */
     public void runExecuteTask(Long id) {
-        try {
-            mcTaskService.runDaDiscoveryTask(id);
-            CommonResult.success(MessageUtils.messageWithFallback(
-                    "mc.job.task.execute.success", "Task {0} executed successfully", id));
-        } catch (NumberFormatException e) {
-            CommonResult.error(GlobalErrorCodeConstants.ERROR.getCode(), MessageUtils.messageWithFallback(
-                    "mc.job.task.id.invalid", "Invalid task ID format: {0}", id));
-        } catch (Exception e) {
-            CommonResult.error(GlobalErrorCodeConstants.ERROR.getCode(), MessageUtils.messageWithFallback(
-                    "mc.job.task.execute.fail", "Task execution failed: {0}", e.getMessage()));
+        if (id == null || !mcTaskService.runDaDiscoveryTask(id)) {
+            throw new IllegalStateException("Metadata collection failed for task " + id);
         }
     }
 }

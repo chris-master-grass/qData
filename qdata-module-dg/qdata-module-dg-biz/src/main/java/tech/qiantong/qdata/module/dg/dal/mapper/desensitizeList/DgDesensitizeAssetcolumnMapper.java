@@ -74,7 +74,8 @@ public interface DgDesensitizeAssetcolumnMapper extends BaseMapperX<DgDesensitiz
                 .innerJoin("DA_ASSET_COLUMN t3 ON t.ASSETCOLUMN_ID=t3.ID AND t3.ASSET_ID=t.ASSET_ID AND t3.DEL_FLAG = '0'")
                 .leftJoin("DG_DATA_CATEGORY  t4 ON t.DATA_CATEGORY_ID =t4.ID AND t4.DEL_FLAG = '0'")
                 .leftJoin("DG_DATA_LEVEL t5 ON t4.DATA_LEVEL_ID =t5.ID AND t5.DEL_FLAG = '0'")
-                .leftJoin("DG_DESENSITIZE_RULE t6 ON t6.DATA_CATEGORY_ID =t4.ID  AND t6.DEL_FLAG = '0'")
+                .leftJoin("(SELECT DATA_CATEGORY_ID, GROUP_CONCAT(NAME ORDER BY COALESCE(SORT_ORDER,0) DESC, ID SEPARATOR ', ') AS NAME " +
+                        "FROM DG_DESENSITIZE_RULE WHERE DEL_FLAG='0' GROUP BY DATA_CATEGORY_ID) t6 ON t6.DATA_CATEGORY_ID=t4.ID")
                 .like(StringUtils.isNotBlank(reqVO.getAssetName()),"t2.NAME", reqVO.getAssetName());
 
         lambdaWrapper
@@ -107,9 +108,11 @@ public interface DgDesensitizeAssetcolumnMapper extends BaseMapperX<DgDesensitiz
                 .innerJoin("DA_ASSET_COLUMN t3 ON t.ASSETCOLUMN_ID=t3.ID AND t3.ASSET_ID=t.ASSET_ID AND t3.DEL_FLAG = '0'")
                 .leftJoin("DG_DATA_CATEGORY  t4 ON t.DATA_CATEGORY_ID =t4.ID AND t4.DEL_FLAG = '0'")
                 .leftJoin("DG_DATA_LEVEL t5 ON t4.DATA_LEVEL_ID =t5.ID AND t5.DEL_FLAG = '0'")
-                .leftJoin("DG_DESENSITIZE_RULE t6 ON t6.DATA_CATEGORY_ID =t4.ID  AND t6.DEL_FLAG = '0'")
+                .leftJoin("(SELECT DATA_CATEGORY_ID, GROUP_CONCAT(NAME ORDER BY COALESCE(SORT_ORDER,0) DESC, ID SEPARATOR ', ') AS NAME " +
+                        "FROM DG_DESENSITIZE_RULE WHERE DEL_FLAG='0' GROUP BY DATA_CATEGORY_ID) t6 ON t6.DATA_CATEGORY_ID=t4.ID")
                 .like(StringUtils.isNotBlank(reqVO.getAssetName()), "t2.NAME", reqVO.getAssetName())
-                .eq(reqVO.getRuleId() != null, "t6.ID", reqVO.getRuleId())
+                .apply(reqVO.getRuleId() != null, "EXISTS (SELECT 1 FROM DG_DESENSITIZE_RULE f " +
+                        "WHERE f.DATA_CATEGORY_ID=t4.ID AND f.DEL_FLAG='0' AND f.ID={0})", reqVO.getRuleId())
                 // Sort by createTime field in descending order
                 .orderByStr(StringUtils.isNotBlank(reqVO.getOrderByColumn()),
                         StringUtils.equals("asc", reqVO.getIsAsc()), StringUtils.isNotBlank(reqVO.getOrderByColumn()) ? Arrays.asList(reqVO.getOrderByColumn().split(",")) : null);
@@ -135,7 +138,8 @@ public interface DgDesensitizeAssetcolumnMapper extends BaseMapperX<DgDesensitiz
                 .innerJoin("DA_ASSET_COLUMN t3 ON t.ASSETCOLUMN_ID=t3.ID AND t3.ASSET_ID=t.ASSET_ID AND t3.DEL_FLAG = '0'")
                 .leftJoin("DG_DATA_CATEGORY  t4 ON t.DATA_CATEGORY_ID =t4.ID AND t4.DEL_FLAG = '0'")
                 .leftJoin("DG_DATA_LEVEL t5 ON t4.DATA_LEVEL_ID =t5.ID AND t5.DEL_FLAG = '0'")
-                .leftJoin("DG_DESENSITIZE_RULE t6 ON t6.DATA_CATEGORY_ID =t4.ID  AND t6.DEL_FLAG = '0'")
+                .leftJoin("(SELECT DATA_CATEGORY_ID, GROUP_CONCAT(NAME ORDER BY COALESCE(SORT_ORDER,0) DESC, ID SEPARATOR ', ') AS NAME " +
+                        "FROM DG_DESENSITIZE_RULE WHERE DEL_FLAG='0' GROUP BY DATA_CATEGORY_ID) t6 ON t6.DATA_CATEGORY_ID=t4.ID")
                 .eq(id != null, "t.ID", id);
         // Build dynamic query conditions
         return selectJoinOne(DgDesensitizeAssetcolumnDO.class, lambdaWrapper);

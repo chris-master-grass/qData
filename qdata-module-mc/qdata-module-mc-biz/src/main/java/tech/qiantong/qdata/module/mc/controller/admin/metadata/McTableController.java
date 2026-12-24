@@ -1,6 +1,9 @@
 package tech.qiantong.qdata.module.mc.controller.admin.metadata;
 
 import cn.hutool.core.date.DateUtil;
+import org.springframework.security.access.AccessDeniedException;
+import tech.qiantong.qdata.common.utils.SecurityUtils;
+import tech.qiantong.qdata.module.mc.dal.mapper.metadata.McTableMapper;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -43,6 +46,8 @@ import java.util.List;
 public class McTableController extends BaseController {
     @Resource
     private IMcTableService mcTableService;
+    @Resource
+    private McTableMapper tableMapper;
 
     @Operation(summary = "查询元数据信息列表")
     @PreAuthorize("@ss.hasPermi('mc:metadata:table:list')")
@@ -85,6 +90,9 @@ public class McTableController extends BaseController {
     @PreAuthorize("@ss.hasPermi('mc:metadata:table:query')")
     @GetMapping(value = "/{id}")
     public CommonResult<McTableRespVO> getInfo(@PathVariable("id") Long id) {
+        if (tableMapper.visibleTable(id, getUserId(), SecurityUtils.isAdmin(getUserId())) == null) {
+            throw new AccessDeniedException("Table unavailable");
+        }
         McTableRespVO respVO = mcTableService.getMcTableById(id);
         return CommonResult.success(respVO);
     }
@@ -94,6 +102,7 @@ public class McTableController extends BaseController {
     @Log(title = "log.op.title.mc.table", businessType = BusinessType.INSERT)
     @PostMapping
     public CommonResult<Long> add(@Valid @RequestBody McTableSaveReqVO mcTable) {
+        mcTable.setStatus("0");
         mcTable.setCreatorId(getUserId());
         mcTable.setCreateBy(getNickName());
         mcTable.setCreateTime(DateUtil.date());
@@ -105,6 +114,7 @@ public class McTableController extends BaseController {
     @Log(title = "log.op.title.mc.table", businessType = BusinessType.UPDATE)
     @PutMapping
     public CommonResult<Integer> edit(@Valid @RequestBody McTableSaveReqVO mcTable) {
+        mcTable.setStatus(null);
         mcTable.setUpdatorId(getUserId());
         mcTable.setUpdateBy(getNickName());
         mcTable.setUpdateTime(DateUtil.date());
@@ -116,6 +126,7 @@ public class McTableController extends BaseController {
     @Log(title = "log.op.title.mc.table.draft", businessType = BusinessType.INSERT)
     @PostMapping("draft")
     public CommonResult<Long> draft(@RequestBody McTableSaveReqVO saveReqVO) {
+        saveReqVO.setStatus(saveReqVO.getId()==null ? "0" : null);
         return CommonResult.toAjax(mcTableService.saveDraft(saveReqVO));
     }
 
@@ -142,6 +153,8 @@ public class McTableController extends BaseController {
     @Log(title = "log.op.title.mc.table.toggle", businessType = BusinessType.UPDATE)
     @PostMapping("/toggle")
     public CommonResult<Integer> toggle(@Valid @RequestBody ToggleStatusVO param) {
+        if (tableMapper.visibleTable(param.getId(), getUserId(), SecurityUtils.isAdmin(getUserId())) == null)
+            throw new org.springframework.security.access.AccessDeniedException("Table unavailable");
         return CommonResult.toAjax(mcTableService.toggle(param.getId(), param.getStatus()));
     }
 }

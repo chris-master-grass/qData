@@ -167,7 +167,7 @@ public class DgDataCategoryServiceImpl extends ServiceImpl<DgDataCategoryMapper,
         MPJLambdaWrapperX<DgDataCategoryDO> lambdaWrapper = new MPJLambdaWrapperX<>();
         lambdaWrapper
                 .select("l.short_name AS dataLevelShortName", "c.name AS catName", "r.id AS desensitizationRulesId", "(CASE WHEN r.id IS NOT NULL THEN '1' ELSE '0' END) AS desensitizationRulesFlag")
-                .leftJoin("DG_DESENSITIZE_RULE r on t.id = r.DATA_CATEGORY_ID AND r.DEL_FLAG = '0'")
+                .leftJoin(DgDataCategoryMapper.CONFIGURED_RULE)
                 .leftJoin(DgDataLevelDO.class, "l", DgDataLevelDO::getId, DgDataCategoryDO::getDataLevelId)
                 .leftJoin(DgDataCategoryCatDO.class, "c", DgDataCategoryCatDO::getCode, DgDataCategoryDO::getCatCode);
         lambdaWrapper.selectAll(DgDataCategoryDO.class)
@@ -314,7 +314,7 @@ public class DgDataCategoryServiceImpl extends ServiceImpl<DgDataCategoryMapper,
         lambdaWrapper.selectAll(DgDataCategoryDO.class)
                 .select(subQuery)
                 .innerJoin("DG_DATA_LEVEL l ON t.DATA_LEVEL_ID=l.ID AND l.DEL_FLAG='0' AND l.VALID_FLAG='1'")
-                .leftJoin("DG_DESENSITIZE_RULE r on t.id = r.DATA_CATEGORY_ID AND r.DEL_FLAG = '0'")
+                .leftJoin(DgDataCategoryMapper.CONFIGURED_RULE)
                 .leftJoin("DG_DESENSITIZE_WHITELIST w on t.id = w.DATA_CATEGORY_ID AND w.DEL_FLAG = '0'")
                 .eq(DgDataCategoryDO::getValidFlag, true);
         List<DgDataCategoryDO> dataCategoryDOList = dgDataCategoryMapper.selectJoinList(DgDataCategoryDO.class, lambdaWrapper);

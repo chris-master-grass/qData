@@ -77,6 +77,11 @@ public class ApiMappingEngine {
 
 
     public Object execute(DsApiDO dataApi, Map<String, Object> params, Long clientId) {
+        if (clientId==null || clientId<=0) throw new ServiceException("ds.error.api.outputDenied","Application required",403);
+        return QueryAudit.execute(dataApi,clientId,null,()->executeQuery(dataApi,params,clientId));
+    }
+
+    private Object executeQuery(DsApiDO dataApi, Map<String,Object> params, Long clientId) {
         DaDatasourceRespDTO dataSource;
 
         //Result type (1: paginated, 2: list, 3: detail)

@@ -37,15 +37,21 @@ public interface DgDesensitizeRuleMapper extends BaseMapperX<DgDesensitizeRuleDO
         MPJLambdaWrapperX<DgDesensitizeRuleDO> lambdaWrapper = new MPJLambdaWrapperX<>();
         lambdaWrapper.selectAll(DgDesensitizeRuleDO.class)
                 .select("t2.NAME AS dataCategoryName")
+                .select("EXISTS (SELECT 1 FROM dg_desensitize_rule other_rule WHERE other_rule.data_category_id=t.data_category_id " +
+                        "AND other_rule.id<>t.id AND other_rule.del_flag='0' AND other_rule.valid_flag='1' AND t.valid_flag='1' " +
+                        "AND COALESCE(other_rule.sort_order,0)=COALESCE(t.sort_order,0) " +
+                        "AND (other_rule.effective_until IS NULL OR t.effective_from IS NULL OR other_rule.effective_until>t.effective_from) " +
+                        "AND (t.effective_until IS NULL OR other_rule.effective_from IS NULL OR t.effective_until>other_rule.effective_from) " +
+                        "AND ((FIND_IN_SET('1',other_rule.application_scene)>0 AND FIND_IN_SET('1',t.application_scene)>0) " +
+                        "OR (FIND_IN_SET('3',other_rule.application_scene)>0 AND FIND_IN_SET('3',t.application_scene)>0) " +
+                        "OR (FIND_IN_SET('4',other_rule.application_scene)>0 AND FIND_IN_SET('4',t.application_scene)>0))) AS conflict")
                 .leftJoin("DG_DATA_CATEGORY t2 ON t.DATA_CATEGORY_ID =t2.ID  AND t2.DEL_FLAG = '0'")
                 .like(StringUtils.isNotBlank(reqVO.getName()), DgDesensitizeRuleDO::getName, reqVO.getName())
                 .eq(reqVO.getDataCategoryId() != null, DgDesensitizeRuleDO::getDataCategoryId, reqVO.getDataCategoryId())
                 // Query by ValidFlag
                 .eq(reqVO.getValidFlag() != null, DgDesensitizeRuleDO::getValidFlag, reqVO.getValidFlag())
-                .orderBy(true, "asc".equalsIgnoreCase(reqVO.getIsAsc()),
-                        "id".equals(reqVO.getOrderByColumn()) ? DgDesensitizeRuleDO::getId
-                                : "update_time".equals(reqVO.getOrderByColumn()) ? DgDesensitizeRuleDO::getUpdateTime
-                                : DgDesensitizeRuleDO::getCreateTime);
+                .orderByDesc(DgDesensitizeRuleDO::getSortOrder)
+                .orderByAsc(DgDesensitizeRuleDO::getId);
         // Build dynamic query conditions
         return selectJoinPage(reqVO, DgDesensitizeRuleDO.class, lambdaWrapper);
 

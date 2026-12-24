@@ -60,6 +60,9 @@ import tech.qiantong.qdata.module.dg.service.desensitizeRules.IDgDesensitizeRule
 @Service
 @Transactional(rollbackFor = Exception.class)
 public class DgDesensitizeRuleServiceImpl  extends ServiceImpl<DgDesensitizeRuleMapper,DgDesensitizeRuleDO> implements IDgDesensitizeRuleService {
+    @org.springframework.beans.factory.annotation.Value("${qdata.mask.multiple:false}")
+    private boolean multiple;
+
     @Resource
     private DgDesensitizeRuleMapper dgDesensitizeRuleMapper;
 
@@ -72,7 +75,17 @@ public class DgDesensitizeRuleServiceImpl  extends ServiceImpl<DgDesensitizeRule
 
     @Override
     public PageResult<DgDesensitizeRuleDO> getDgDesensitizeRulePage(DgDesensitizeRulePageReqVO pageReqVO) {
-        return dgDesensitizeRuleMapper.selectPage(pageReqVO);
+        PageResult<DgDesensitizeRuleDO> page = dgDesensitizeRuleMapper.selectPage(pageReqVO);
+        if (!page.getRows().isEmpty() && java.util.Objects.equals(pageReqVO.getPageSize(), tech.qiantong.qdata.common.core.page.PageParam.PAGE_SIZE_NONE)) {
+            List<Long> ids = page.getRows().stream().map(DgDesensitizeRuleDO::getId).collect(Collectors.toList());
+            Map<Long,List<DgDesensitizeIntervalDO>> intervals = dgDesensitizeIntervalMapper.selectList(
+                    Wrappers.lambdaQuery(DgDesensitizeIntervalDO.class)
+                            .in(DgDesensitizeIntervalDO::getDesensitizeRuleId, ids)
+                            .orderByAsc(DgDesensitizeIntervalDO::getIntervalNo)).stream()
+                    .collect(Collectors.groupingBy(DgDesensitizeIntervalDO::getDesensitizeRuleId));
+            page.getRows().forEach(row -> row.setIntervalList(intervals.get(row.getId())));
+        }
+        return page;
     }
 
     @Override
@@ -80,7 +93,7 @@ public class DgDesensitizeRuleServiceImpl  extends ServiceImpl<DgDesensitizeRule
         DgDesensitizeRuleDO record = BeanUtils.toBean(request, DgDesensitizeRuleDO.class);
         record.setId(null);
         validate(record);
-        if (dgDesensitizeRuleMapper.selectCount(new LambdaQueryWrapper<DgDesensitizeRuleDO>()
+        if (!multiple && dgDesensitizeRuleMapper.selectCount(new LambdaQueryWrapper<DgDesensitizeRuleDO>()
                 .eq(DgDesensitizeRuleDO::getDataCategoryId, record.getDataCategoryId())) > 0) {
             throw new ServiceException("dg.error.duplicate.category", "该分类已存在配置");
         }
@@ -109,6 +122,12 @@ public class DgDesensitizeRuleServiceImpl  extends ServiceImpl<DgDesensitizeRule
         DgDesensitizeRuleDO record = BeanUtils.toBean(request, DgDesensitizeRuleDO.class);
         validate(record);
         int updated = dgDesensitizeRuleMapper.updateById(record);
+        if (updated == 1 && (record.getEffectiveFrom() == null || record.getEffectiveUntil() == null)) {
+            dgDesensitizeRuleMapper.update(null, Wrappers.lambdaUpdate(DgDesensitizeRuleDO.class)
+                    .eq(DgDesensitizeRuleDO::getId, record.getId())
+                    .set(record.getEffectiveFrom() == null, DgDesensitizeRuleDO::getEffectiveFrom, null)
+                    .set(record.getEffectiveUntil() == null, DgDesensitizeRuleDO::getEffectiveUntil, null));
+        }
         if (updated == 1) {
             dgDesensitizeIntervalMapper.delete(new LambdaQueryWrapper<DgDesensitizeIntervalDO>()
                     .eq(DgDesensitizeIntervalDO::getDesensitizeRuleId, record.getId()));
@@ -125,13 +144,24 @@ public class DgDesensitizeRuleServiceImpl  extends ServiceImpl<DgDesensitizeRule
             throw new ServiceException("dg.policy.invalid", "请填写名称、有效分类及启用状态");
         }
 
+        if (!multiple && ("NULL".equals(record.getReplaceRule()) || record.getEffectiveFrom() != null
+                || record.getEffectiveUntil() != null)) {
+            throw new ServiceException("dg.policy.upgrade", "请在完成规则升级后设置置空或有效期");
+        }
+        if (record.getSortOrder() == null) record.setSortOrder(0L);
+        if (record.getSortOrder() < 0 || record.getSortOrder() > 2147483647L)
+            throw new ServiceException("dg.policy.priority", "权重超出范围");
+        if ("NULL".equals(record.getReplaceRule())) {
+            record.setIntervalList(java.util.Collections.emptyList());
+            record.setReplaceContent("");
+        }
         if (record.getIntervalList() != null) {
             for (DgDesensitizeIntervalDO interval : record.getIntervalList()) {
                 if (interval != null && interval.getValidFlag() == null) interval.setValidFlag(true);
             }
         }
         if (!DesensitizationPolicy.validDefinition(record)) {
-            throw new ServiceException("dg.rule.invalid", "请选择有效场景和自定义掩码，区间从 1 开始且须按顺序、不重叠");
+            throw new ServiceException("dg.rule.invalid", "请检查场景、有效期和替换区间，结束时间须晚于开始时间");
         }
     }
 
@@ -180,10 +210,13 @@ public class DgDesensitizeRuleServiceImpl  extends ServiceImpl<DgDesensitizeRule
     }
 
     @Override
-    public DgDesensitizeRuleDO getDgDesensitizeRuleByDataCategoryId(Long dataCategoryId) {
+    public DgDesensitizeRuleDO resolveRule(Long dataCategoryId, String scene) {
         DgDataCategoryDO category = dgDataCategoryMapper.selectById(dataCategoryId);
         if (category == null || !Boolean.TRUE.equals(category.getValidFlag())) return null;
-        DgDesensitizeRuleDO rule = dgDesensitizeRuleMapper.selectOne(new LambdaQueryWrapper<DgDesensitizeRuleDO>().eq(DgDesensitizeRuleDO::getDataCategoryId, dataCategoryId));
+        DgDesensitizeRuleDO rule = DesensitizationPolicy.winner(dgDesensitizeRuleMapper.selectList(
+                Wrappers.lambdaQuery(DgDesensitizeRuleDO.class)
+                    .eq(DgDesensitizeRuleDO::getDataCategoryId, dataCategoryId)
+                    .eq(DgDesensitizeRuleDO::getValidFlag, true)), scene, new java.util.Date());
         if(rule!=null){
             rule.setIntervalList(dgDesensitizeIntervalMapper.selectList(new LambdaQueryWrapper<DgDesensitizeIntervalDO>().eq(DgDesensitizeIntervalDO::getDesensitizeRuleId, rule.getId())
                     .orderByAsc(DgDesensitizeIntervalDO::getIntervalNo)));
@@ -223,68 +256,31 @@ public class DgDesensitizeRuleServiceImpl  extends ServiceImpl<DgDesensitizeRule
                 throw new ServiceException("dg.error.import.empty", "Imported data cannot be empty!");
             }
 
-            int successNum = 0;
-            int failureNum = 0;
-            List<String> successMessages = new ArrayList<>();
-            List<String> failureMessages = new ArrayList<>();
-
-            for (DgDesensitizeRuleRespVO respVO : importExcelList) {
-                try {
-                    DgDesensitizeRuleDO dgDesensitizeRuleDO = BeanUtils.toBean(respVO, DgDesensitizeRuleDO.class);
-                    Long dgDesensitizeRuleId = respVO.getId();
-                    if (isUpdateSupport) {
-                        if (dgDesensitizeRuleId != null) {
-                            DgDesensitizeRuleDO existingDgDesensitizeRule = dgDesensitizeRuleMapper.selectById(dgDesensitizeRuleId);
-                            if (existingDgDesensitizeRule != null) {
-                                dgDesensitizeRuleMapper.updateById(dgDesensitizeRuleDO);
-                                successNum++;
-                                successMessages.add(MessageUtils.messageWithFallback("dg.import.update.success",
-                                        "Data updated successfully, desensitization rule record with ID " + dgDesensitizeRuleId + ".", dgDesensitizeRuleId, "Desensitization Rule"));
-                            } else {
-                                failureNum++;
-                                failureMessages.add(MessageUtils.messageWithFallback("dg.import.update.fail",
-                                        "Data update failed, desensitization rule record with ID " + dgDesensitizeRuleId + " does not exist.", dgDesensitizeRuleId, "Desensitization Rule"));
-                            }
-                        } else {
-                            failureNum++;
-                            failureMessages.add(MessageUtils.messageWithFallback("dg.import.update.id.missing",
-                                    "Data update failed, a record's ID does not exist."));
-                        }
-                    } else {
-                        QueryWrapper<DgDesensitizeRuleDO> queryWrapper = new QueryWrapper<>();
-                        queryWrapper.eq("id", dgDesensitizeRuleId);
-                        DgDesensitizeRuleDO existingDgDesensitizeRule = dgDesensitizeRuleMapper.selectOne(queryWrapper);
-                        if (existingDgDesensitizeRule == null) {
-                            dgDesensitizeRuleMapper.insert(dgDesensitizeRuleDO);
-                            successNum++;
-                            successMessages.add(MessageUtils.messageWithFallback("dg.import.insert.success",
-                                    "Data inserted successfully, desensitization rule record with ID " + dgDesensitizeRuleId + ".", dgDesensitizeRuleId, "Desensitization Rule"));
-                        } else {
-                            failureNum++;
-                            failureMessages.add(MessageUtils.messageWithFallback("dg.import.insert.fail",
-                                    "Data insertion failed, desensitization rule record with ID " + dgDesensitizeRuleId + " already exists.", dgDesensitizeRuleId, "Desensitization Rule"));
-                        }
+            for (DgDesensitizeRuleRespVO item : importExcelList) {
+                DgDesensitizeRuleSaveReqVO request = BeanUtils.toBean(item, DgDesensitizeRuleSaveReqVO.class);
+                if ("CUSTOM".equals(request.getReplaceRule()) && StringUtils.isNotBlank(item.getIntervalRanges())) {
+                    List<DgDesensitizeIntervalDO> ranges = new ArrayList<>();
+                    for (String segment : item.getIntervalRanges().split(",", -1)) {
+                        if (!segment.trim().matches("[0-9]{1,9}-[0-9]{1,9}"))
+                            throw new ServiceException("dg.rule.interval", "区间格式应为 3-6 或 1-2,5-7");
+                        String[] bounds = segment.trim().split("-");
+                        DgDesensitizeIntervalDO range = new DgDesensitizeIntervalDO();
+                        range.setIntervalNo(1L + ranges.size());
+                        range.setStartNum(Long.valueOf(bounds[0]));
+                        range.setEndNum(Long.valueOf(bounds[1]));
+                        ranges.add(range);
                     }
-                } catch (Exception e) {
-                    failureNum++;
-                    String errorMsg = MessageUtils.messageWithFallback("dg.import.error.detail",
-                "Data import failed, error message: " + e.getMessage(), e.getMessage());
-                    failureMessages.add(errorMsg);
-                    log.error(errorMsg, e);
+                    request.setIntervalList(ranges);
+                }
+                request.setUpdateBy(operName);
+                if (isUpdateSupport && item.getId() != null) {
+                    if (updateDgDesensitizeRule(request) != 1) throw new ServiceException("dg.policy.invalid", "导入更新失败");
+                } else {
+                    request.setCreateBy(operName);
+                    createDgDesensitizeRule(request);
                 }
             }
-            StringBuilder resultMsg = new StringBuilder();
-            if (failureNum > 0) {
-                String failureDetails = String.join("<br/>", failureMessages);
-                resultMsg.append(MessageUtils.messageWithFallback("dg.import.result.fail",
-                        "Sorry, import failed! A total of " + failureNum + " records have incorrect format, errors as follows:<br/>" + failureDetails,
-                        failureNum, failureDetails));
-                throw new ServiceException("dg.error.import.fail", resultMsg.toString(), resultMsg.toString());
-            } else {
-                resultMsg.append(MessageUtils.messageWithFallback("dg.import.result.success",
-                        "Congratulations, all data imported successfully! Total: " + successNum + " records.", successNum));
-            }
-            return resultMsg.toString();
+            return "已导入 " + importExcelList.size() + " 条规则";
         }
 
     @Override

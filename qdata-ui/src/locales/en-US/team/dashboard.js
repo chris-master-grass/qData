@@ -1,4 +1,5 @@
 export default {
+  timeout: 'Query timed out',
   loading: 'Loading', denied: 'No access', unavailable: 'Unavailable', offline: 'Offline',
   refresh: 'Refresh', retry: 'Retry', updated: 'Updated', project: 'Current project', global: 'Authorized list',
   change: 'New vs last week', fresh: 'New', steady: 'Flat', period: 'New items in the last 7 days including today vs the preceding 7 days',

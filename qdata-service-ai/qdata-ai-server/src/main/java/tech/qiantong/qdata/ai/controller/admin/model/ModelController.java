@@ -49,13 +49,19 @@ import java.util.List;
 public class ModelController extends BaseController {
     @Resource
     private IAiModelService aiModelService;
+    @org.springframework.beans.factory.annotation.Value("${QDATA_AI_MODEL_ID:0}")
+    private long approvedModel;
+    @org.springframework.beans.factory.annotation.Value("${QDATA_AI_APPROVED_URL:}")
+    private String approvedUrl;
 
     @Operation(summary = "模型列表")
     @GetMapping("/list")
     public CommonResult<List<AiModelRespVO>> list(AiModelPageReqVO aiModel) {
+        if (approvedModel <= 0 || approvedUrl.isBlank()) return CommonResult.success(List.of());
         List<AiModelDO> aiModelList = aiModelService.list(Wrappers.lambdaQuery(AiModelDO.class)
                 .select(AiModelDO::getId, AiModelDO::getName, AiModelDO::getPlatform, AiModelDO::getSortOrder)
-                .eq(AiModelDO::getValidFlag, true)
+                .eq(AiModelDO::getId, approvedModel).eq(AiModelDO::getApiUrl, approvedUrl)
+                .eq(AiModelDO::getPlatform, "OpenAI").eq(AiModelDO::getValidFlag, true)
                 .orderByAsc(AiModelDO::getSortOrder));
         return CommonResult.success(BeanUtils.toBean(aiModelList, AiModelRespVO.class));
     }

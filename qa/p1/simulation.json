@@ -1,0 +1,352 @@
+{
+  "version": "P1-B1-20261224.1",
+  "simulationOnly": true,
+  "target": "main",
+  "base": "af569b1efc4692679479eea993fdb70c9d5ae958",
+  "roles": [
+    {
+      "task": "D0-01",
+      "area": "集成",
+      "owner": "SIM-D0-LEAD",
+      "backup": "SIM-D0-BACKUP",
+      "accept": "SIM-D0-ACCEPT",
+      "plannedBranch": "codex/p1-d0-01"
+    },
+    {
+      "task": "D1-01",
+      "area": "首页",
+      "owner": "SIM-D1-LEAD",
+      "backup": "SIM-D1-BACKUP",
+      "accept": "SIM-D1-ACCEPT",
+      "plannedBranch": "codex/p1-d1-01"
+    },
+    {
+      "task": "D2-01",
+      "area": "元数据",
+      "owner": "SIM-D2-LEAD",
+      "backup": "SIM-D2-BACKUP",
+      "accept": "SIM-D2-ACCEPT",
+      "plannedBranch": "codex/p1-d2-01"
+    },
+    {
+      "task": "D3-01",
+      "area": "质量",
+      "owner": "SIM-D3-LEAD",
+      "backup": "SIM-D3-BACKUP",
+      "accept": "SIM-D3-ACCEPT",
+      "plannedBranch": "codex/p1-d3-01"
+    },
+    {
+      "task": "D4-01",
+      "area": "数据服务",
+      "owner": "SIM-D4-LEAD",
+      "backup": "SIM-D4-BACKUP",
+      "accept": "SIM-D4-ACCEPT",
+      "plannedBranch": "codex/p1-d4-01"
+    },
+    {
+      "task": "D5-01",
+      "area": "问数",
+      "owner": "SIM-D5-LEAD",
+      "backup": "SIM-D5-BACKUP",
+      "accept": "SIM-D5-ACCEPT",
+      "plannedBranch": "codex/p1-d5-01"
+    },
+    {
+      "task": "D6-01",
+      "area": "资产安全",
+      "owner": "SIM-D6-LEAD",
+      "backup": "SIM-D6-BACKUP",
+      "accept": "SIM-D6-ACCEPT",
+      "plannedBranch": "codex/p1-d6-01"
+    }
+  ],
+  "reviewer": "SIM-D6-ACCEPT",
+  "previewUser": "SIM-PREVIEW-01",
+  "whitelist": [],
+  "officialApproval": null,
+  "levels": {
+    "L1": "已获公开许可的目录信息",
+    "L2": "内部运行数据，限项目内使用",
+    "L3": "可关联站点或链路的标识，需脱敏",
+    "L4": "未拆解或含高敏内容的字段，禁止披露"
+  },
+  "originalLevels": {
+    "3": "PENDING3",
+    "4": "PENDING4",
+    "5": "PENDING5",
+    "6": "PENDING6",
+    "7": "UNRATED"
+  },
+  "categories": {
+    "1": [
+      "交易币种",
+      6
+    ],
+    "2": [
+      "交易金额",
+      5
+    ],
+    "3": [
+      "对手类型",
+      4
+    ],
+    "4": [
+      "出险人",
+      3
+    ],
+    "5": [
+      "理赔金额",
+      4
+    ],
+    "6": [
+      "赔案号",
+      4
+    ],
+    "7": [
+      "房屋地址",
+      6
+    ],
+    "8": [
+      "车牌号码",
+      5
+    ],
+    "9": [
+      "车辆种类",
+      5
+    ],
+    "10": [
+      "保单号",
+      6
+    ],
+    "11": [
+      "投保人名称",
+      3
+    ],
+    "16": [
+      "待确认水文字段",
+      7
+    ]
+  },
+  "bindings": [
+    {
+      "id": 1,
+      "asset": 1,
+      "column": 1,
+      "field": "ID",
+      "category": 6,
+      "originalEnabled": true,
+      "proposal": "L3",
+      "review": "分类与水文字段不符",
+      "decision": "受限待复核",
+      "simulationReview": {
+        "reviewer": "SIM-D6-ACCEPT",
+        "outcome": "模拟退回重分类"
+      }
+    },
+    {
+      "id": 2,
+      "asset": 3,
+      "column": 14,
+      "field": "STATION_CODE",
+      "category": 16,
+      "originalEnabled": false,
+      "proposal": "L3",
+      "review": "待定分类",
+      "decision": "受限待复核",
+      "simulationReview": {
+        "reviewer": "SIM-D6-ACCEPT",
+        "outcome": "模拟接受提案"
+      }
+    },
+    {
+      "id": 3,
+      "asset": 1,
+      "column": 4,
+      "field": "WATER_LEVEL",
+      "category": 16,
+      "originalEnabled": false,
+      "proposal": "L2",
+      "review": "待定分类",
+      "decision": "受限待复核",
+      "simulationReview": {
+        "reviewer": "SIM-D6-ACCEPT",
+        "outcome": "模拟接受提案"
+      }
+    },
+    {
+      "id": 4,
+      "asset": 1,
+      "column": 2,
+      "field": "STATION_CODE",
+      "category": 16,
+      "originalEnabled": true,
+      "proposal": "L3",
+      "review": "待定分类",
+      "decision": "受限待复核",
+      "simulationReview": {
+        "reviewer": "SIM-D6-ACCEPT",
+        "outcome": "模拟接受提案"
+      }
+    },
+    {
+      "id": 5,
+      "asset": 1,
+      "column": 5,
+      "field": "QUALITY_FLAG",
+      "category": 16,
+      "originalEnabled": false,
+      "proposal": "L2",
+      "review": "待定分类",
+      "decision": "受限待复核",
+      "simulationReview": {
+        "reviewer": "SIM-D6-ACCEPT",
+        "outcome": "模拟接受提案"
+      }
+    },
+    {
+      "id": 6,
+      "asset": 16,
+      "column": 109,
+      "field": "STATION_CODE",
+      "category": 4,
+      "originalEnabled": true,
+      "proposal": "L3",
+      "review": "分类与水文字段不符",
+      "decision": "受限待复核",
+      "simulationReview": {
+        "reviewer": "SIM-D6-ACCEPT",
+        "outcome": "模拟退回重分类"
+      }
+    },
+    {
+      "id": 7,
+      "asset": 4,
+      "column": 27,
+      "field": "OBS_TIME",
+      "category": 16,
+      "originalEnabled": false,
+      "proposal": "L2",
+      "review": "待定分类",
+      "decision": "受限待复核",
+      "simulationReview": {
+        "reviewer": "SIM-D6-ACCEPT",
+        "outcome": "模拟接受提案"
+      }
+    },
+    {
+      "id": 8,
+      "asset": 3,
+      "column": 20,
+      "field": "SOURCE",
+      "category": 16,
+      "originalEnabled": false,
+      "proposal": "L2",
+      "review": "待定分类",
+      "decision": "受限待复核",
+      "simulationReview": {
+        "reviewer": "SIM-D6-ACCEPT",
+        "outcome": "模拟接受提案"
+      }
+    },
+    {
+      "id": 9,
+      "asset": 3,
+      "column": 22,
+      "field": "EXT_JSON",
+      "category": 3,
+      "originalEnabled": true,
+      "proposal": "L4",
+      "review": "分类与水文字段不符",
+      "decision": "受限待复核",
+      "simulationReview": {
+        "reviewer": "SIM-D6-ACCEPT",
+        "outcome": "模拟退回重分类"
+      }
+    },
+    {
+      "id": 10,
+      "asset": 3,
+      "column": 18,
+      "field": "DISCHARGE_M3S",
+      "category": 6,
+      "originalEnabled": true,
+      "proposal": "L2",
+      "review": "分类与水文字段不符",
+      "decision": "受限待复核",
+      "simulationReview": {
+        "reviewer": "SIM-D6-ACCEPT",
+        "outcome": "模拟退回重分类"
+      }
+    },
+    {
+      "id": 11,
+      "asset": 3,
+      "column": 21,
+      "field": "TRACE_ID",
+      "category": 16,
+      "originalEnabled": false,
+      "proposal": "L3",
+      "review": "待定分类",
+      "decision": "受限待复核",
+      "simulationReview": {
+        "reviewer": "SIM-D6-ACCEPT",
+        "outcome": "模拟接受提案"
+      }
+    },
+    {
+      "id": 12,
+      "asset": 3,
+      "column": 17,
+      "field": "OBS_DATE",
+      "category": 1,
+      "originalEnabled": true,
+      "proposal": "L2",
+      "review": "分类与水文字段不符",
+      "decision": "受限待复核",
+      "simulationReview": {
+        "reviewer": "SIM-D6-ACCEPT",
+        "outcome": "模拟退回重分类"
+      }
+    },
+    {
+      "id": 13,
+      "asset": 16,
+      "column": 111,
+      "field": "WATER_LEVEL",
+      "category": 1,
+      "originalEnabled": true,
+      "proposal": "L2",
+      "review": "分类与水文字段不符",
+      "decision": "受限待复核",
+      "simulationReview": {
+        "reviewer": "SIM-D6-ACCEPT",
+        "outcome": "模拟退回重分类"
+      }
+    }
+  ],
+  "displayNames": {
+    "SIM-D0-LEAD": "模拟·林澄",
+    "SIM-D0-BACKUP": "模拟·周桥",
+    "SIM-D0-ACCEPT": "模拟·沈宁",
+    "SIM-D1-LEAD": "模拟·陈言",
+    "SIM-D1-BACKUP": "模拟·何溪",
+    "SIM-D1-ACCEPT": "模拟·唐予",
+    "SIM-D2-LEAD": "模拟·汪越",
+    "SIM-D2-BACKUP": "模拟·李朔",
+    "SIM-D2-ACCEPT": "模拟·季岚",
+    "SIM-D3-LEAD": "模拟·杨砚",
+    "SIM-D3-BACKUP": "模拟·叶桐",
+    "SIM-D3-ACCEPT": "模拟·夏川",
+    "SIM-D4-LEAD": "模拟·方衡",
+    "SIM-D4-BACKUP": "模拟·宋辰",
+    "SIM-D4-ACCEPT": "模拟·顾青",
+    "SIM-D5-LEAD": "模拟·徐言",
+    "SIM-D5-BACKUP": "模拟·罗舟",
+    "SIM-D5-ACCEPT": "模拟·江晴",
+    "SIM-D6-LEAD": "模拟·严秋",
+    "SIM-D6-BACKUP": "模拟·陆遥",
+    "SIM-D6-ACCEPT": "模拟·苏禾",
+    "SIM-PREVIEW-01": "模拟·访客"
+  }
+}

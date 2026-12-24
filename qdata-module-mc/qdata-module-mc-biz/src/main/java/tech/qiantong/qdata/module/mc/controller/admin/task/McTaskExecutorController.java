@@ -2,6 +2,7 @@ package tech.qiantong.qdata.module.mc.controller.admin.task;
 
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.validation.annotation.Validated;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -37,14 +38,21 @@ public class McTaskExecutorController extends BaseController {
      * @return execution result
      */
     @PutMapping("/runExecuteTask/{id}")
-    public CommonResult<String> runExecuteTask(@PathVariable("id") Long id) {
-        try {
-            mcTaskService.runDaDiscoveryTask(id);
-            return CommonResult.success(MessageUtils.message("mc.task.execute.success", id));
-        } catch (NumberFormatException e) {
-            return CommonResult.error( GlobalErrorCodeConstants.ERROR.getCode(), MessageUtils.message("mc.task.execute.id.format.error", id));
-        } catch (Exception e) {
-            return CommonResult.error( GlobalErrorCodeConstants.ERROR.getCode(), MessageUtils.message("mc.task.execute.fail", e.getMessage()));
+    public ResponseEntity<CommonResult<String>> runExecuteTask(@PathVariable("id") Long id) {
+        if (id == null || id <= 0) {
+            return ResponseEntity.badRequest().body(CommonResult.error(400,
+                    MessageUtils.message("mc.task.execute.id.format.error", id)));
         }
+        try {
+            if (mcTaskService.runDaDiscoveryTask(id)) {
+                return ResponseEntity.ok(CommonResult.success(MessageUtils.message("mc.task.execute.success", id)));
+            }
+        } catch (RuntimeException failure) {
+            org.slf4j.LoggerFactory.getLogger(getClass()).warn("Collection callback failed for task {}, type {}",
+                    id, failure.getClass().getSimpleName());
+        }
+        // DolphinScheduler checks the HTTP status before reading the response body.
+        return ResponseEntity.status(500).body(CommonResult.error(GlobalErrorCodeConstants.ERROR.getCode(),
+                MessageUtils.message("mc.task.execute.fail", "task " + id)));
     }
 }

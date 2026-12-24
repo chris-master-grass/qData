@@ -18,13 +18,9 @@
 
 package tech.qiantong.qdata.ai.core.service.impl;
 
-import cn.hutool.core.util.StrUtil;
-import com.alibaba.fastjson2.JSONArray;
 import com.alibaba.fastjson2.JSONObject;
 import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletResponse;
-import lombok.SneakyThrows;
-import lombok.extern.slf4j.Slf4j;
 import org.apache.poi.ss.usermodel.HorizontalAlignment;
 import org.apache.poi.ss.usermodel.VerticalAlignment;
 import org.apache.poi.xssf.usermodel.*;
@@ -35,26 +31,15 @@ import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Flux;
-import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
 import tech.qiantong.qdata.ai.core.enums.ChatMessageTypeEnum;
 import tech.qiantong.qdata.ai.core.enums.ReplyTypeEnum;
-import tech.qiantong.qdata.ai.core.prompt.params.DimensionTable;
-import tech.qiantong.qdata.ai.core.prompt.params.FactDimensionRelation;
-import tech.qiantong.qdata.ai.core.prompt.params.FactTable;
-import tech.qiantong.qdata.ai.core.prompt.StatisticsDataMsgPromptBuilder;
-import tech.qiantong.qdata.ai.core.prompt.StatisticsPromptBuilder;
 import tech.qiantong.qdata.ai.core.service.IChatMessageService;
 import tech.qiantong.qdata.ai.core.service.IChatModelService;
 import tech.qiantong.qdata.ai.core.utils.AiUtils;
-import tech.qiantong.qdata.ai.core.utils.LlmUtils;
 import tech.qiantong.qdata.ai.core.vo.ChatMessageExportDetailDataReqVO;
 import tech.qiantong.qdata.ai.core.vo.ChatMessageSendReqVO;
 import tech.qiantong.qdata.ai.core.vo.ChatMessageSendRespVO;
-import tech.qiantong.qdata.common.database.DataSourceFactory;
-import tech.qiantong.qdata.common.database.DbQuery;
-import tech.qiantong.qdata.common.database.constants.DbQueryProperty;
-import tech.qiantong.qdata.common.database.core.DbColumn;
 import tech.qiantong.qdata.common.exception.ServiceException;
 import tech.qiantong.qdata.common.utils.MessageUtils;
 import tech.qiantong.qdata.common.utils.DateUtils;
@@ -64,18 +49,13 @@ import tech.qiantong.qdata.module.ai.dal.dataobject.chat.AiChatConversationDO;
 import tech.qiantong.qdata.module.ai.dal.dataobject.chat.AiChatMessageDO;
 import tech.qiantong.qdata.module.ai.service.chat.IAiChatConversationService;
 import tech.qiantong.qdata.module.ai.service.chat.IAiChatMessageService;
-import tech.qiantong.qdata.module.da.api.datasource.dto.DaDatasourceRespDTO;
-import tech.qiantong.qdata.module.da.api.service.asset.IDaDatasourceApiService;
 
 import java.io.ByteArrayOutputStream;
 import java.net.URLEncoder;
 import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
 import java.text.SimpleDateFormat;
 import java.util.*;
-import java.util.stream.Collectors;
 
 /**
  * <P>
@@ -85,11 +65,10 @@ import java.util.stream.Collectors;
  * @author: FXB
  * @create: 2026-04-07 14:18
  **/
-@Slf4j
 @Service
 public class ChatMessageServiceImpl implements IChatMessageService {
 
-    private static final int MAX_CONTEXT_MESSAGES = 10;
+
     private static final int TITLE_MAX_LENGTH = 10;
     private static final String USER_MESSAGE_TYPE = "1";
     private static final String AI_MESSAGE_TYPE = "2";
@@ -102,7 +81,7 @@ public class ChatMessageServiceImpl implements IChatMessageService {
     private static final short HEADER_FONT_SIZE = 24;
     private static final short CONTENT_FONT_SIZE = 11;
     private static final String FONT_NAME = "宋体";
-    private static final int MAX_DATA_ROWS_FOR_ANALYSIS = 100;
+
 
     @Resource
     private IChatModelService chatModelService;
@@ -114,214 +93,131 @@ public class ChatMessageServiceImpl implements IChatMessageService {
     private IAiChatConversationService aiChatConversationService;
 
     @Resource
-    private StatisticsPromptBuilder promptBuilder;
-
+    private ObservationScope scope;
+    @org.springframework.beans.factory.annotation.Value("${QDATA_AI_TIMEOUT_SECONDS:30}")
+    private int timeoutSeconds = 30;
     @Resource
-    private StatisticsDataMsgPromptBuilder statisticsDataMsgPromptBuilder;
+    private org.springframework.transaction.support.TransactionTemplate transaction;
 
-    @Resource
-    private IDaDatasourceApiService daDatasourceApiService;
-
-    @Resource
-    private DataSourceFactory dataSourceFactory;
-
+    private AiChatConversationDO authorize(ChatMessageSendReqVO request, Long userId) {
+        AiChatConversationDO row = aiChatConversationService.getAiChatConversationById(request.getConversationId());
+        if (row == null || userId == null || !userId.equals(row.getUserId()) || Boolean.FALSE.equals(row.getValidFlag()))
+            throw ObservationScope.denied();
+        scope.require(userId, request.getProjectId(), row.getDatasourceId(), row.getFactTableName(), row.getDimensionTable());
+        return row;
+    }
 
     @Override
-    public Flux<ChatMessageSendRespVO> sendChatMessageStream(ChatMessageSendReqVO sendReqVO, Long userId) {
-        //User question content
-        JSONObject contentObj = JSONObject.parseObject(sendReqVO.getContent());
-
-        // Get conversation information
-        AiChatConversationDO conversation = aiChatConversationService.getAiChatConversationById(sendReqVO.getConversationId());
-        if (conversation == null) {
-            return Flux.error(new ServiceException("ai.error.conversation.notfound", "Conversation does not exist"));
-        }
-        if (!conversation.getJoinConditionMatchFlag()) {
-            return Flux.error(new ServiceException("ai.error.relation.required",
-                    "Please configure the relationship manually"));
-        }
-
-        //Get data source information
-        DaDatasourceRespDTO datasource = daDatasourceApiService.getDatasourceById(conversation.getDatasourceId());
-        if (datasource == null) {
-            return Flux.error(new ServiceException("ai.error.datasource.notfound", "Data source does not exist"));
-        }
-        String datasourceType = datasource.getDatasourceType();
-        JSONObject datasourceConfig = JSONObject.parseObject(datasource.getDatasourceConfig());
-
-        // Get a list of conversation history messages for contextual association
-        List<AiChatMessageDO> messageHistory = aiChatMessageService.getChatMessageListByConversationId(sendReqVO.getConversationId());
-
-        // If it's a new conversation, use the first 10 characters of the user's message as the title
-        if (messageHistory.isEmpty()) {
-            conversation.setTitle(StringUtils.substring(contentObj.getString("msg"), 0, TITLE_MAX_LENGTH));
-            aiChatConversationService.updateById(conversation);
-        }
-
-        // Save user messages to the database and return the saved message information
-        AiChatMessageSaveReqVO userMessage = saveUserMessage(sendReqVO, userId);
-
-        // Message object to prepare AI reply to
-        AiChatMessageSaveReqVO aiMessageTemplate = new AiChatMessageSaveReqVO();
-        aiMessageTemplate.setReplyId(userMessage.getId());      // Associated user message ID
-        aiMessageTemplate.setReplyType(sendReqVO.getReplyType());
-        aiMessageTemplate.setContextFlag(sendReqVO.getContextFlag() ? CONTEXT_FLAG_ENABLED : CONTEXT_FLAG_DISABLED);    // Whether to use context
-        aiMessageTemplate.setConversationId(sendReqVO.getConversationId()); // Conversation ID
-
-        // Step 2: Local LLM call (core processing logic)
-        // 1. Obtain the LLM model client - the DeepSeek platform is used here
-        ChatModel chatModel = chatModelService.getChatModel(sendReqVO.getModelId());
-
-        // 2. Build a message list (following OpenAI’s message format)
-        List<Message> contextMessages = new ArrayList<>();
-
-        // 3. Add context history message (if there is context flag)
-        if (Boolean.TRUE.equals(sendReqVO.getContextFlag()) && !messageHistory.isEmpty()) {
-            // Get recent historical messages (such as the last 10 groups of conversations)
-            List<AiChatMessageDO> filteredMessages = filterContextMessages(messageHistory, MAX_CONTEXT_MESSAGES, sendReqVO.getConversationId());
-            for (AiChatMessageDO msg : filteredMessages) {
-                if (USER_MESSAGE_TYPE.equals(msg.getType())) {
-                    // User messages
-                    contextMessages.add(new UserMessage(msg.getContent()));
-                } else {
-                    // AI reply
-                    contextMessages.add(new UserMessage("Assistant response: " + msg.getContent()));
+    public Flux<ChatMessageSendRespVO> sendChatMessageStream(ChatMessageSendReqVO request, Long userId) {
+        return Flux.defer(() -> {
+            boolean district = ObservationScope.withDistrict(authorize(request,userId).getDimensionTable());
+            String question = JSONObject.parseObject(request.getContent()).getString("msg");
+            if (StringUtils.isBlank(question) || question.length()>1000
+                    || !java.util.Set.of("1","2").contains(request.getReplyType())) throw ObservationScope.denied();
+            String key=request.getRequestId();
+            if(key!=null && !key.matches("[0-9a-fA-F-]{32,36}")) throw ObservationScope.denied();
+            JSONObject input=JSONObject.of("msg",question);
+            if(key!=null) input.put("requestId",key);
+            request.setContent(input.toJSONString());
+            List<AiChatMessageDO> history=aiChatMessageService.getChatMessageListByConversationId(request.getConversationId());
+            String context="";
+            for (AiChatMessageDO prior:history) {
+                if(!userId.equals(prior.getUserId()) || !request.getConversationId().equals(prior.getConversationId())) continue;
+                if(!com.alibaba.fastjson2.JSON.isValidObject(prior.getContent())) continue;
+                JSONObject body=JSONObject.parseObject(prior.getContent());
+                if(key!=null && USER_MESSAGE_TYPE.equals(prior.getType()) && key.equals(body.getString("requestId"))) {
+                    if(!question.equals(body.getString("msg")) || !request.getReplyType().equals(prior.getReplyType()))
+                        throw ObservationScope.denied();
+                    for(AiChatMessageDO saved:history) {
+                        if(userId.equals(saved.getUserId()) && request.getConversationId().equals(saved.getConversationId()) &&
+                                AI_MESSAGE_TYPE.equals(saved.getType()) && prior.getId().equals(saved.getReplyId())) {
+                            AiChatMessageSaveReqVO sent=new AiChatMessageSaveReqVO();
+                            sent.setId(prior.getId()); sent.setContent(prior.getContent()); sent.setCreateTime(prior.getCreateTime());
+                            sent.setReplyType(prior.getReplyType());
+                            return Flux.just(messageSent("loading",sent),messageEnd(saved.getId(),saved.getContent(),saved.getReplyType()));
+                        }
+                    }
+                    throw ObservationScope.denied();
+                }
+                if(Boolean.TRUE.equals(request.getContextFlag()) && AI_MESSAGE_TYPE.equals(prior.getType())) {
+                    String day=body.getString("day"), op=body.getString("operation");
+                    if(day!=null && day.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}") && op!=null && op.matches("AVG|MIN|MAX"))
+                        context="上一轮限定日期为 "+day+"，按站聚合方式为 "+op+"。追问未指定日期或聚合方式时沿用对应条件。";
                 }
             }
-        }
-
-        // 4. Construct prompt words
-        //4.1 Get the fact table
-        FactTable factTable = genFactTable(conversation, datasourceConfig);
-
-        //4.2 Get dimension list
-        List<DimensionTable> dimensionTables = genDimensionTableList(conversation, datasourceConfig);
-
-        //4.3 Assembling associated condition data
-        List<FactDimensionRelation> relations = genRelations(conversation);
-
-        //4.4 Build Prompt
-        String promptStr = promptBuilder.buildPrompt(
-                ReplyTypeEnum.getByType(sendReqVO.getReplyType()),
-                factTable,
-                dimensionTables,
-                relations,
-                datasourceType
-        );
-
-        List<Message> promptMessages = new ArrayList<>();
-        //Add prompt word
-        promptMessages.add(new SystemMessage(promptStr));
-        //Add user requirements
-        promptMessages.add(new UserMessage("\n[Statistical Requirements]\n" + contentObj.getString("msg")));
-        //Add context
-        promptMessages.addAll(contextMessages);
-        Prompt prompt = new Prompt(promptMessages);
-
-        // Step 3: Process the data
-        StringBuilder contentBuffer = new StringBuilder();
-        // Streaming LLM call (get AI reply in real time)
-        return LlmUtils.streamLlmResponse(chatModel, prompt)
-                .map(AiUtils::getChatResponseContent) // Extract response content
-                .filter(content -> content != null && !content.isEmpty()) // Filter empty content
-                .map(content -> {
-                    // Collect every piece of AI reply
-                    contentBuffer.append(content);
-
-                    // Send streaming response to the front end (simulate message event)
-                    return messageSent(content, userMessage);
-                })
-                .concatWith(Mono.defer(() -> {
-                    JSONObject content = JSONObject.parseObject(contentBuffer.toString());
-                    if (!content.getBoolean("success")) {
-                        content.put("msg", MessageUtils.messageWithFallback(
-                                "ai.error.conversation.detail", "Conversation error: {0}", content.getString("msg")));
-                        content.put("type", ChatMessageTypeEnum.ERROR.getType());
-                    } else {
-                        //Determine whether it is a smart chart
-                        if (ReplyTypeEnum.CHART.getType().equals(sendReqVO.getReplyType())) {
-                            content.put("type", ChatMessageTypeEnum.CHAT.getType());
-                            String sql = content.getString("sql");
-                            //Dimension data fields
-                            String dimension = content.getString("dimension");
-                            //Measure data fields
-                            List<String> measures = JSONArray.parseArray(content.getString("measure"), String.class);
-
-                            //Create query
-                            DbQueryProperty dbQueryProperty = new DbQueryProperty(
-                                    datasource.getDatasourceType(),
-                                    datasource.getIp(),
-                                    datasource.getPort(),
-                                    datasource.getDatasourceConfig()
-                            );
-                            DbQuery dbQuery = dataSourceFactory.createDbQuery(dbQueryProperty);
-
-                            //Verify whether the sql syntax is correct
-                            verifySql(sql, dbQuery);
-
-                            List<Map<String, Object>> dataList = dbQuery.queryList(sql);
-                            JSONObject detailData = new JSONObject();
-                            detailData.put("label", content.getJSONArray("selectColumnDescription"));
-                            detailData.put("list", dataList);
-                            content.put("detailData", detailData);
-
-                            JSONObject chatData = new JSONObject();
-                            chatData.put("xAxisData", dataList.stream().map(item -> item.get(dimension)).collect(Collectors.toList()));
-                            JSONArray yAxisDataArr = new JSONArray();
-                            measures.forEach(measure -> {
-                                yAxisDataArr.add(dataList.stream().map(item -> item.get(measure)).collect(Collectors.toList()));
-                            });
-                            chatData.put("yAxisDataArr", yAxisDataArr);
-                            content.put("chatData", chatData);
-
-                            //Construct statistical data analysis prompt words
-                            String statisticsDataPrompt = statisticsDataMsgPromptBuilder.buildPrompt(
-                                    content.getList("selectColumn", String.class),
-                                    content.getList("selectColumnDescription", String.class),
-                                    dimension,
-                                    measures,
-                                    content.getString("timeGrain"),
-                                    dataList,
-                                    MAX_DATA_ROWS_FOR_ANALYSIS
-                            );
-                            String statisticsDataRes = chatModel.call(statisticsDataPrompt);
-                            JSONObject statisticsDataObj = JSONObject.parseObject(statisticsDataRes);
-                            content.put("msg", statisticsDataObj.getString("summary"));
+            request.setContextFlag(Boolean.TRUE.equals(request.getContextFlag()));
+            ChatModel model = chatModelService.getChatModel(request.getModelId());
+            context += "只取最高站时添加整数 top=1，按上一轮聚合结果排名。";
+            if (district) context += "仅允许按站码关联登记分区，询问分区时添加 dimension 值 district。";
+            Prompt prompt = new Prompt(java.util.List.of(new SystemMessage(ObservationQuery.INSTRUCTION+context), new UserMessage(question)));
+            return model.stream(prompt).mapNotNull(AiUtils::getChatResponseContent)
+                    .filter(chunk -> !chunk.isEmpty())
+                    .reduce(new StringBuilder(), (buf, text) -> {
+                        if (buf.length()+text.length()>2048) throw ObservationScope.denied();
+                        return buf.append(text);
+                    }).timeout(java.time.Duration.ofSeconds(Math.max(1,Math.min(30,timeoutSeconds))))
+                    .publishOn(Schedulers.boundedElastic())
+                    .flatMapMany(buf -> {
+                        ObservationQuery plan = ObservationQuery.parse(buf.toString(),
+                                java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")), district);
+                        if (district != ObservationScope.withDistrict(authorize(request,userId).getDimensionTable()))
+                            throw ObservationScope.denied();
+                        JSONObject result;
+                        try (Connection db = scope.open()) {
+                            result = plan.execute(db);
+                        } catch (SQLException failure) {
+                            return Flux.error(new IllegalStateException("Read-only query unavailable"));
                         }
-
-                        // After the streaming call is completed, save the complete bot message
-                        aiMessageTemplate.setContent(content.toString()); // AI complete reply
-                    }
-                    // Save AI reply to database
-                    AiChatMessageSaveReqVO savedMessage = saveRobotMessage(aiMessageTemplate, userId);
-
-                    return Mono.just(messageEnd(
-                            savedMessage.getId(),  // Saved AI message ID
-                            content.toString(), // AI complete reply content
-                            sendReqVO.getReplyType()
-                    ));
-                }))
-                .publishOn(Schedulers.boundedElastic())
-                .doOnError(error -> {
-                    error.printStackTrace();
-                    log.error("LLM call failed", error);
-                    // Save error information to database
-                    JSONObject errorContent = new JSONObject();
-                    errorContent.put("msg", MessageUtils.messageWithFallback(
-                            "ai.error.conversation.detail", "Conversation error: {0}", error.getMessage()));
-                    errorContent.put("type", ChatMessageTypeEnum.ERROR.getType());
-                    aiMessageTemplate.setContent(errorContent.toString());
-                    saveRobotMessage(aiMessageTemplate, userId);
-                });
+                        if ("1".equals(request.getReplyType())) {
+                            JSONObject text = JSONObject.of("success",true,"type",ChatMessageTypeEnum.MSG.getType(),
+                                    "msg",result.getString("msg"),"truncated",result.getBoolean("truncated"));
+                            text.put("day",result.getString("day"));
+                            text.put("operation",result.getString("operation"));
+                            result=text;
+                        }
+                        String answer = result.toJSONString();
+                        return Flux.fromIterable(transaction.execute(status -> {
+                            AiChatConversationDO conversation = authorize(request,userId);
+                            if (aiChatMessageService.getChatMessageListByConversationId(request.getConversationId()).isEmpty()) {
+                                conversation.setTitle(StringUtils.substring(question,0,TITLE_MAX_LENGTH));
+                                aiChatConversationService.updateById(conversation);
+                            }
+                            AiChatMessageSaveReqVO user = saveUserMessage(request,userId);
+                            AiChatMessageSaveReqVO robot = new AiChatMessageSaveReqVO();
+                            robot.setReplyId(user.getId());
+                            robot.setReplyType(request.getReplyType());
+                            robot.setConversationId(conversation.getId());
+                            robot.setContextFlag(user.getContextFlag());
+                            robot.setContent(answer);
+                            Long id = saveRobotMessage(robot,userId).getId();
+                            List<ChatMessageSendRespVO> events=new ArrayList<>();
+                            events.add(messageSent("loading",user));
+                            if(request.getRequestId()!=null) {
+                                String summary=JSONObject.parseObject(answer).getString("msg");
+                                for(int start=0;start<summary.length();) {
+                                    int end=summary.offsetByCodePoints(start,Math.min(12,summary.codePointCount(start,summary.length())));
+                                    ChatMessageSendRespVO event=new ChatMessageSendRespVO();
+                                    event.setDelta(summary.substring(start,end));
+                                    events.add(event);
+                                    start=end;
+                                }
+                            }
+                            events.add(messageEnd(id,answer,request.getReplyType()));
+                            return events;
+                        }));
+                    });
+        }).subscribeOn(Schedulers.boundedElastic());
     }
 
     @Override
     public void exportDetailData(HttpServletResponse response, ChatMessageExportDetailDataReqVO exportDetailDataReqVO) {
         //Get message data
         AiChatMessageDO message = aiChatMessageService.getById(exportDetailDataReqVO.getMessageId());
-        if (message == null) {
+        if (message == null || !message.getConversationId().equals(exportDetailDataReqVO.getConversationId()) || !tech.qiantong.qdata.common.utils.SecurityUtils.getUserId().equals(message.getUserId())) {
             throw new ServiceException("ai.error.message.notfound", "Message does not exist");
         }
+        scope.requireCurrent(aiChatConversationService.getAiChatConversationById(message.getConversationId()),message.getUserId());
+        if (!AI_MESSAGE_TYPE.equals(message.getType())) throw ObservationScope.denied();
         if (StringUtils.isBlank(message.getReplyType()) || !ReplyTypeEnum.CHART.getType().equals(message.getReplyType())) {
             throw new ServiceException("ai.error.message.export.unsupported", "This message does not support export");
         }
@@ -346,142 +242,15 @@ public class ChatMessageServiceImpl implements IChatMessageService {
                 MessageUtils.messageWithFallback("ai.export.detail.title", "Detail List"));
     }
 
-    List<FactDimensionRelation> genRelations(AiChatConversationDO conversation) {
-        JSONArray associations = JSONArray.parse(conversation.getAssociations());
-
-        List<FactDimensionRelation> relations = new ArrayList<>();
-        for (Object obj : associations) {
-            JSONObject association = (JSONObject) obj;
-            relations.add(FactDimensionRelation.builder()
-                    .dimensionTable(association.getString("dimensionTable"))
-                    .factColumn(association.getString("factColumnName"))
-                    .dimensionColumn(association.getString("dimensionColumnName"))
-                    .build());
-        }
-        return relations;
-    }
-
-    List<DimensionTable> genDimensionTableList(AiChatConversationDO conversation, JSONObject datasourceConfig) {
-        List<DimensionTable> dimensions = new ArrayList<>();
-        if (StringUtils.isBlank(conversation.getDimensionTable())) {
-            return dimensions;
-        }
-
-        JSONArray dimensionTables = JSONArray.parse(conversation.getDimensionTable());
-        if (dimensionTables == null || dimensionTables.isEmpty()) {
-            return dimensions;
-        }
-
-        for (Object obj : dimensionTables) {
-            JSONObject dimensionTable = (JSONObject) obj;
-            //Dimension table name
-            String tableName = dimensionTable.getString("tableName");
-            //Dimension table annotations
-            String tableComment = dimensionTable.getString("tableComment");
-
-            //Get dimension table fields
-            List<DbColumn> dbColumns = daDatasourceApiService.getDbTableColumns(
-                    conversation.getDatasourceId(), tableName);
-
-            //Generate dimension table entity list
-            List<DimensionTable.Column> columns = new ArrayList<>();
-            //Dimension table primary key
-            List<String> primaryKeys = new ArrayList<>();
-
-            for (DbColumn dbColumn : dbColumns) {
-                if (dbColumn.getColKey()) {
-                    primaryKeys.add(dbColumn.getColName());
-                }
-                columns.add(DimensionTable.Column.builder()
-                        .name(dbColumn.getColName())
-                        .type(dbColumn.getDataType())
-                        .description(dbColumn.getColComment())
-                        .build());
-            }
-
-            dimensions.add(DimensionTable.builder()
-                    .tableName(tableName)
-                    .databaseName(datasourceConfig.getString("dbname"))
-                    .schemaName(datasourceConfig.getString("sid"))
-                    .alias(StrUtil.toCamelCase(tableName))
-                    .description(tableComment)
-                    .columns(columns)
-                    .primaryKeys(primaryKeys)
-                    .build());
-        }
-
-        return dimensions;
-    }
-
-    FactTable genFactTable(AiChatConversationDO conversation, JSONObject datasourceConfig) {
-        //Fact table name
-        String factTableName = conversation.getFactTableName();
-        //Fact table annotation
-        String factTableComment = conversation.getFactTableComment();
-
-        //Get fact table fields
-        List<DbColumn> dbColumns = daDatasourceApiService.getDbTableColumns(
-                conversation.getDatasourceId(), factTableName);
-
-        //Assemble fact table entities
-        List<FactTable.Column> columns = new ArrayList<>();
-        //Fact table primary key
-        List<String> primaryKeys = new ArrayList<>();
-
-        for (DbColumn dbColumn : dbColumns) {
-            if (dbColumn.getColKey()) {
-                primaryKeys.add(dbColumn.getColName());
-            }
-            columns.add(FactTable.Column.builder()
-                    .name(dbColumn.getColName())
-                    .type(dbColumn.getDataType())
-                    .description(dbColumn.getColComment())
-                    .build());
-        }
-
-        return FactTable.builder()
-                .tableName(factTableName)
-                .databaseName(datasourceConfig.getString("dbname"))
-                .schemaName(datasourceConfig.getString("sid"))
-                .alias(StrUtil.toCamelCase(factTableName))
-                .description(factTableComment)
-                .columns(columns)
-                .primaryKeys(primaryKeys)
-                .build();
-    }
-
-    /**
-     * Verify sql syntax
-     *
-     * @param sql
-     * @param dbQuery
-     * @throws ServiceException sql syntax error or non-query sql
-     */
-    void verifySql(String sql, DbQuery dbQuery) {
-        try (Connection connection = dbQuery.getConnection();
-             PreparedStatement ps = connection.prepareStatement(sql)) {
-
-            // Use PreparedStatement to precompile without actual execution
-            // Get metadata. If it is not a query statement, some drivers will return null or report an error here or during execution.
-            ResultSetMetaData metaData = ps.getMetaData();
-            if (metaData == null) {
-                throw new ServiceException("ai.error.sql.not.query", "This SQL is not a query statement or has syntax errors");
-            }
-        } catch (SQLException e) {
-            throw new ServiceException("ai.error.sql.syntax", "SQL syntax error", e.getMessage());
-        }
-    }
-
-    @SneakyThrows
+    @lombok.SneakyThrows
     private static void exportByList(HttpServletResponse response, List<String> labelList, List<JSONObject> dataList, String sheetName) {
         if (dataList == null || dataList.isEmpty()) {
             throw new ServiceException("ai.error.form.notfound", "No form information available");
         }
 
-        // Get all column names of the first row of data as order
-        Map<String, Object> firstRow = dataList.get(0);
-        // Use Set to ensure column name uniqueness
-        List<String> order = new ArrayList<>(firstRow.keySet());
+        List<String> order = dataList.get(0).containsKey("district") ? List.of("station_code","level_m","district") : List.of("station_code","level_m");
+        if (labelList==null || labelList.size()!=order.size() || dataList.size()>500 || dataList.stream().anyMatch(
+                row->!row.keySet().equals(new java.util.HashSet<>(order)))) throw ObservationScope.denied();
 
         //1. Create a workbook
         try (XSSFWorkbook workbook = new XSSFWorkbook()) {
@@ -624,63 +393,6 @@ public class ChatMessageServiceImpl implements IChatMessageService {
         return sendRespVO;
     }
 
-    /**
-     * Filter contextual messages
-     *
-     * @param messages List of all historical messages
-     * @param maxContexts Maximum number of contexts (conversation rounds)
-     * @param requiredConversationId required conversation ID, ensuring that only messages from the current conversation are obtained
-     * @return List<AppChatMessageDO> Filtered context message list, arranged in chronological order
-     */
-    private List<AiChatMessageDO> filterContextMessages(List<AiChatMessageDO> messages, int maxContexts, Long requiredConversationId) {
-
-        if (messages == null || messages.isEmpty()) {
-            return Collections.emptyList();
-        }
-
-        List<AiChatMessageDO> contextMessages = new ArrayList<>();
-        int contextCount = 0;
-
-        // Traverse from back to front to find the most recent conversation pair (user message + AI reply)
-        for (int i = messages.size() - 1; i >= 0 && contextCount < maxContexts; i--) {
-            AiChatMessageDO assistantMsg = messages.get(i);
-
-            // Key: Make sure the message belongs to the specified conversation
-            if (!requiredConversationId.equals(assistantMsg.getConversationId())) {
-                continue;
-            }
-
-            if (assistantMsg.getReplyId() == null) {
-                continue; // Not an AI reply, skip it
-            }
-
-            // Find the corresponding user message
-            if (i > 0) {
-                AiChatMessageDO userMsg = messages.get(i - 1);
-
-                // Ensure that user messages also belong to the same conversation and that the AI replies to the corresponding message
-                if (requiredConversationId.equals(userMsg.getConversationId())
-                        && assistantMsg.getReplyId().equals(userMsg.getId())) {
-
-                    // Add to the beginning of the list, keeping chronological order
-                    contextMessages.add(0, userMsg);      // User messages
-                    contextMessages.add(0, assistantMsg); // AI reply
-                    contextCount++;
-                    i--; // Skip user messages
-                }
-            }
-        }
-
-        return contextMessages;
-    }
-
-    /**
-     * Save user-initiated messages
-     *
-     * @param sendReqVO
-     * @param userId
-     * @return
-     */
     public AiChatMessageSaveReqVO saveUserMessage(ChatMessageSendReqVO sendReqVO, Long userId) {
         AiChatMessageSaveReqVO chatMessageSaveReqVO = new AiChatMessageSaveReqVO();
         chatMessageSaveReqVO.setConversationId(sendReqVO.getConversationId());

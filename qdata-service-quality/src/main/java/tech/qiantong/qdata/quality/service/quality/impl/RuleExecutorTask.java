@@ -134,8 +134,8 @@ public class RuleExecutorTask implements Callable<QualityCheckResult> {
                 for (JSONObject obj : errorList) {
                     CheckErrorData doc = CheckErrorData.builder()
                             .reportId(String.valueOf(dppEvaluateLog))
-                            .dataJsonStr(obj.toJSONString())
-                            .dataJsonStrOLd(obj.toJSONString())
+                            .dataJsonStr(obj.toJSONString(com.alibaba.fastjson2.JSONWriter.Feature.WriteNulls))
+                            .dataJsonStrOLd(obj.toJSONString(com.alibaba.fastjson2.JSONWriter.Feature.WriteNulls))
                             .jsonData(obj)
                             .jsonDataOld(obj)
                             .count(totalCount)

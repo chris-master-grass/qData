@@ -108,7 +108,8 @@ export const ChatMessageApi = {
 // Query model management details
 export function getModelLists() {
   return request({
-    url: '/model/list' ,
+    url: '/model/list',
+    handleModelErrors: true,
     method: 'get'
   })
 }

@@ -1,0 +1,24 @@
+<meta charset="utf-8"><style>body{font-family:sans-serif;margin:0;padding:24px}.ai-layout{height:850px!important}.ai-report-chart{height:350px!important;width:780px!important}#app{max-width:1130px;margin:auto}</style>
+<div id="app"></div>
+<script type="module">
+import {createApp,h} from 'vue'
+import {createRouter,createMemoryHistory} from 'vue-router'
+import EP from 'element-plus'
+import 'element-plus/dist/index.css'
+import Chat from './src/views/ai/chat/index/index.vue'
+import Versions from './src/views/meta/unreleased/structured/table/detail/VersionManagement.vue'
+import * as echarts from 'echarts'
+const router=createRouter({history:createMemoryHistory(),routes:[{path:'/',component:Chat}]})
+await router.push('/?conversationId=31')
+const app=location.search?createApp(Versions,{detail:{id:9101,dbId:34,datasourceId:12,releasedLogId:71001}}):createApp(Chat)
+app.use(router).use(EP)
+app.directive('hasPermi',{})
+Object.assign(app.config.globalProperties,{parseTime:()=>'', $modal:{msgWarning:console.info,msgError:console.info,msgSuccess:console.info,confirm:async()=>{}}})
+window.result={"success":true,"day":"2026-12-01","operation":"AVG","type":"1","selectColumn":["station_code","level_m"],"selectColumnDescription":["站码","平均水位（米）"],"dimension":"station_code","measure":["level_m"],"sql":"SELECT station_code, AVG(water_level_m) AS level_m FROM water_observation WHERE obs_date = '2026-12-01' AND water_level_m IS NOT NULL GROUP BY station_code ORDER BY station_code LIMIT 501","truncated":false,"detailData":{"label":["站码","平均水位（米）"],"list":[{"station_code":"A","level_m":3.0000000},{"station_code":"B","level_m":8.0000000}]},"chatData":{"xAxisData":["A","B"],"yAxisDataArr":[[3.0000000,8.0000000]]},"msg":"2026-12-01 平均水位，A 站 3 米，B 站 8 米"}
+window.changes=[
+ {field:'old_code',kind:'DELETE',before:{type:'VARCHAR',length:16,nullable:'YES'},after:{}},
+ {field:'station_name',kind:'MODIFY',before:{length:50,nullable:'YES'},after:{length:100,nullable:'NO'}},
+ {field:'water_level',kind:'ADD',before:{},after:{type:'DECIMAL',precision:10,scale:2,default:'0',nullable:'YES'}}]
+window.app=app.mount('#app')
+window.chartData=()=>echarts.getInstanceByDom(document.querySelector('.ai-report-chart'))?.getOption().series[0].data
+</script>

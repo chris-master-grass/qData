@@ -46,5 +46,7 @@ public class ChatMessageSendReqVO {
 
     @Schema(description = "模型id", example = "true")
     private Long modelId;
+    private Long projectId;
+    private String requestId;
 
 }

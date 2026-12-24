@@ -314,6 +314,11 @@ public class DsApiServiceImpl extends ServiceImpl<DsApiMapper, DsApiDO> implemen
             throw new ServiceException("ds.error.test.page", "Invalid pagination (pageSize 1–100)");
         }
         validateTestParams(dataApi.getReqParamsList(), params);
+        Long userId=tech.qiantong.qdata.common.utils.SecurityUtils.getUserId();
+        return QueryAudit.execute(dataApi,null,userId,()->testQuery(dataApi,params,pageNum,pageSize));
+    }
+
+    private Object testQuery(DsApiDO dataApi,Map<String,Object> params,int pageNum,int pageSize) {
         QueryOutput output = QueryOutput.prepare(dataApi, null, resultPolicy);
         DsApiDO dataApiEntity = shareCode(dataApi);
         List<ResParam> resParamsList = dataApiEntity.getResParamsList();
@@ -334,7 +339,7 @@ public class DsApiServiceImpl extends ServiceImpl<DsApiMapper, DsApiDO> implemen
             sqlFilterResult = SqlBuilderUtil.getInstance().applyFilters(dataApiEntity.getExecuteConfig().getSqlText(),
                     params);
         } catch (Exception e) {
-            System.out.println(e.getMessage());
+
             throw new ServiceException("ds.error.api.sql.build", "API call: failed to build dynamic SQL");
         }
         Map<String, Object> acceptedFilters = sqlFilterResult.getAcceptedFilters();

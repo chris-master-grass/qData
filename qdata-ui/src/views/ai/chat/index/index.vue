@@ -73,6 +73,16 @@
         </template>
       </DataScopeConfig>
 
+      <el-alert v-if="modelState !== 'ready'" :closable="false"
+        :type="modelState === 'loading' ? 'info' : 'warning'" show-icon>
+        <template #title>
+          {{ labels[modelState] }}
+          <el-button v-if="modelState === 'empty' && checkPermi(['ai:model:list'])"
+            link type="primary" @click="$router.push('/sys/model')">{{ labels.manage }}</el-button>
+          <el-button v-if="modelState !== 'loading'" link type="primary"
+            @click="getModelList">{{ labels.retry }}</el-button>
+        </template>
+      </el-alert>
       <!-- main: message list -->
       <el-main class="main-container">
         <div>
@@ -89,9 +99,9 @@
               :fact-table-name="factTableName"
               :dimension-table-names="dimensionTableNames"
               :modelList="modelList"
+              :can-send="canSend"
               @on-prompt="doSendMessage"
               @enter="handleSendByKeydown"
-              @shift-enter="addNewLine"
             />
             <!-- Case 5: The message list is not empty -->
             <MessageList
@@ -124,8 +134,7 @@
             class="prompt-input"
             :autosize="{ minRows: 3 }"
             v-model="prompt"
-            @keydown.enter.prevent="handleSendByKeydown"
-            @keydown.shift.enter="addNewLine"
+            @keydown.enter="handleSendByKeydown"
             :placeholder="td('ai.chat.inputPlaceholder')"
           />
           <div class="prompt-btns">
@@ -198,6 +207,7 @@
               <el-button
                 type="primary"
                 class="btn-send"
+                :disabled="!canSend"
                 @click="handleSendByButton"
                 v-if="conversationInProgress == false"
               >
@@ -237,12 +247,13 @@ import deepseekIcon from "@/assets/images/ai/icon-brand-deepseek.svg";
 import tongyiIcon from "@/assets/images/ai/icon-brand-tongyi.svg";
 import {
   ref,
-  onMounted,
+  onMounted, onBeforeUnmount,
   getCurrentInstance,
   computed,
   nextTick,
   watch,
 } from "vue";
+import useUserStore from '@/store/system/user'
 import DatasourceList from "@/components/Datasource/List.vue";
 import { getTablesByDataSourceId } from "@/api/dpp/task/index.js";
 import { Plus } from "@element-plus/icons-vue";
@@ -254,7 +265,12 @@ defineOptions({ name: "AiChat" });
 const route = useRoute(); // routing
 const { proxy } = getCurrentInstance();
 const message = proxy.$modal; // Message pop-up window
-const { td } = useDefaultLang();
+import { checkPermi } from "@/utils/permission";
+import zh from "@/locales/zh-CN/team/ai";
+import en from "@/locales/en-US/team/ai";
+import ja from "@/locales/ja-JP/team/ai";
+const { td, locale } = useDefaultLang();
+const labels = computed(() => ({ "zh-CN": zh, "en-US": en, "ja-JP": ja }[locale.value] || zh));
 
 // chat conversation
 const conversationListRef = ref();
@@ -267,7 +283,6 @@ const conversationInProgress = ref(false); // Is the conversation ongoing? Curre
 const messageRef = ref();
 const activeMessageList = ref([]); // Message list of selected conversation
 const activeMessageListLoading = ref(false); // Is activeMessageList loading?
-const activeMessageListLoadingTimer = ref(); // activeMessageListLoading Timer timer. If the loading speed is very fast, it will not enter the loading process.
 const suggestedList = ref([]); // Suggestion list
 
 // Model selection and question and answer type
@@ -307,20 +322,28 @@ const selectedModelIcon = computed(() =>
   getModelIconByPlatform(selectedModel.value?.platform)
 );
 
-/** Get model list */
-const getModelList = async () => {
-  const res = await getModelLists();
-  if (res.code === 200) {
-    modelList.value = res.data || [];
-    if (modelList.value.length > 0) {
-      selectedModelId.value = modelList.value[0].id;
-    }
-  }
-};
+const modelState = ref("loading");
+const canSend = computed(() => modelState.value === "ready" && !!selectedModel.value &&
+  !!datasourceId.value && !!factTableName.value &&
+  !activeMessageListLoading.value && !conversationInProgress.value);
 
-onMounted(() => {
-  getModelList();
-});
+async function getModelList() {
+  modelState.value = "loading";
+  modelList.value = [];
+  selectedModelId.value = null;
+  try {
+    const res = await getModelLists();
+    if (res?.code !== 200 || !Array.isArray(res.data)) throw res;
+    modelList.value = res.data.filter(m => m?.id != null && m.validFlag !== false);
+    selectedModelId.value = modelList.value[0]?.id ?? null;
+    modelState.value = selectedModelId.value == null ? "empty" : "ready";
+  } catch (error) {
+    const code = Number(error?.response?.status ?? error?.code);
+    modelState.value = [401, 403].includes(code) ? "denied" : "unavailable";
+  }
+}
+
+onMounted(getModelList);
 
 // Send message input box
 const conversationInAbortController = ref(); // Conversation in progress abort controller (control stream conversation)
@@ -403,19 +426,8 @@ function toNumber(v) {
 }
 
 // =========== [Chat Dialogue] Related ===========
-/** Get conversation information */
-const getConversation = async (id) => {
-  if (!id) {
-    return;
-  }
-  const info = await ChatConversationApi.getChatConversationMy(id);
-  const conversation = info.data;
-  if (!conversation) {
-    return;
-  }
-  activeConversation.value = conversation;
-  activeConversationId.value = conversation.id;
-};
+let selection = 0;
+let messageRequest = 0;
 
 /**
  * Click on a conversation
@@ -434,7 +446,11 @@ const handleConversationClick = async (conversation) => {
     return false;
   }
 
-  console.log("handleConversationClick", conversation);
+  pending=null
+  const selected = ++selection;
+  activeMessageList.value = [];
+  suggestedList.value = [];
+  tableCommentMap.value = {};
   // Update selected conversation id
   activeConversationId.value = conversation.id;
   activeConversation.value = conversation;
@@ -465,6 +481,7 @@ const handleConversationClick = async (conversation) => {
 
   // Refresh message list
   await getMessageList();
+  if (selected !== selection) return false;
   // scroll bottom
   scrollToBottom(true);
   // Clear input box
@@ -486,6 +503,10 @@ const handleConversationClear = async () => {
     message.alert(td('ai.chat.cannotSwitchDuringConversation'));
     return false;
   }
+  pending=null
+  ++selection;
+  ++messageRequest;
+  activeMessageListLoading.value = false;
   activeConversationId.value = null;
   activeConversation.value = null;
   activeMessageList.value = [];
@@ -541,33 +562,20 @@ const handleConversationCreateSuccess = async (data) => {
 
 /** Get message list */
 const getMessageList = async () => {
+  const id = activeConversationId.value;
+  if (id == null) return;
+  const request = ++messageRequest;
+  activeMessageListLoading.value = true;
   try {
-    console.log("🚀 Message:", activeConversationId);
-    if (activeConversationId.value === null) {
-      return;
-    }
-
-    activeMessageListLoading.value = true;
-    const messageList = await ChatMessageApi.getChatMessageListByConversationId(
-      activeConversationId.value
-    );
-    // Get message list
-    activeMessageList.value = messageList.data;
-    activeMessageListLoading.value = false;
-
-    // Scroll to the bottom
+    const result = await ChatMessageApi.getChatMessageListByConversationId(id);
+    if (request !== messageRequest || activeConversationId.value !== id) return;
+    activeMessageList.value = Array.isArray(result?.data) ? result.data : [];
     await nextTick();
     await scrollToBottom();
-
-    // Get advice
-    // await getSuggested();
+  } catch {
+    if (request === messageRequest) { activeMessageList.value=[]; message.msgError(labels.value.history); }
   } finally {
-    // time timer, if the loading speed is very fast, it will not enter the loading process
-    if (activeMessageListLoadingTimer.value) {
-      clearTimeout(activeMessageListLoadingTimer.value);
-    }
-    // Loading ends
-    activeMessageListLoading.value = false;
+    if (request === messageRequest) activeMessageListLoading.value = false;
   }
 };
 
@@ -657,9 +665,10 @@ const handleGoTopMessage = () => {
 
 /** Handle send messages from keydown */
 const handleSendByKeydown = async (event, mId, cType) => {
-  if (event.shiftKey) {
+  if (event?.isComposing || event?.keyCode === 229 || event?.shiftKey) {
     return; // If the Shift key is pressed, the sending logic is not executed
   }
+  event?.preventDefault?.();
   // Not allowed to send while in progress
   if (conversationInProgress.value) {
     return;
@@ -670,226 +679,118 @@ const handleSendByKeydown = async (event, mId, cType) => {
   // event.preventDefault(); //Prevent default line wrapping behavior
 };
 
-const addNewLine = (event) => {
-  // Insert newline
-  prompt.value += "\r\n";
-  event.preventDefault(); //Prevent default newline behavior
-};
-
 /** Process the send message from the [Send] button */
 const handleSendByButton = () => {
   doSendMessage(prompt.value?.trim());
 };
 
-/** Actually execute the [Send] message operation */
-const doSendMessage = async (content, mId, cType) => {
-  // Add a layer of protection: make sure content is unpacked plain text, and also unpack it if it is recursively nested
-  const rawContent = getDisplayContent({ content: content });
-
-  // Verification
-  if (rawContent.length < 1) {
-    message.msgError(td('ai.chat.sendFailedEmpty'));
-    return;
+const creating = ref(false)
+async function doSendMessage(content, model, mode) {
+  if (!canSend.value || creating.value) return
+  const text = String(content ?? '').trim()
+  if (!text || text.length > 1000) {
+    message.msgWarning(td('ai.chat.sendFailedEmpty'))
+    return
   }
-
-  // Check data range
-  if (
-    !datasourceId.value ||
-    !factTableName.value ||
-    !dimensionTableNames.value?.length
-  ) {
-    message.msgError(td('ai.chat.configureDataScopeFirst'));
-    return;
-  }
-
-  // Verification answer method
-  const currentChatType = cType || chatType.value;
-  if (!currentChatType) {
-    message.msgError(td('ai.chat.selectAnswerType'));
-    return;
-  }
-
-  // Verify association
-  if (
-    joinConditionMatchFlag.value === false ||
-    joinConditionMatchFlag.value === null
-  ) {
-    dataScopeConfigRef.value.handleOpenAssociationConfirm(
-      activeConversationId.value
-    );
-    return;
-  }
-
-  suggestedList.value = [];
-  if (activeConversationId.value == null) {
-    // First send: display loading status, used for MessageListEmpty to display skeleton screen
-    activeMessageListLoading.value = true;
+  const modelId = model || selectedModelId.value
+  const type = mode || chatType.value
+  if (!activeConversationId.value) {
+    const project = currentUser.projectId
+    creating.value = true
     try {
-      const createRes = await handleConversationCreate(mId);
-      if (createRes && createRes.code === 10001) {
-        conversationInProgress.value = false;
-        activeMessageListLoading.value = false; // 10001 status needs to restore the display of the input box
-        return;
-      }
-      await getMessageList();
-    } catch (e) {
-      activeMessageListLoading.value = false;
-      throw e;
+      const created = await handleConversationCreate(modelId)
+      if (project !== currentUser.projectId || !created?.id || created.code === 10001 ||
+          String(activeConversationId.value) !== String(created.id)) return
+      ++messageRequest
+      activeMessageListLoading.value = false
+    } catch {
+      prompt.value = text
+      message.msgError(labels.value.scope)
+      return
+    } finally {
+      creating.value = false
     }
-    // message.msgError('The conversation has not been created yet and cannot be sent!')
-    // return
   }
-  if (activeMessageList.value.length <= 0 && activeConversation.value) {
-    // name truncation
-    activeConversation.value.title = rawContent.substring(0, 10);
+  if (dimensionTableNames.value.some(name => name !== "station_registry") || joinConditionMatchFlag.value === false) {
+    prompt.value = text
+    message.msgWarning(labels.value.scope)
+    return
   }
-  // Clear input box
-  prompt.value = "";
-  // Execute send
-  await doSendMessageStream({
-    conversationId: activeConversationId.value,
-    content: rawContent,
-    modelId: mId || selectedModelId.value,
-    chatType: cType || chatType.value,
-  });
-};
-
-/** Actually execute the [Send] message operation */
-const doSendMessageStream = async (userMessage) => {
-  // Create an AbortController instance to abort requests
-  conversationInAbortController.value = new AbortController();
-  // Mark conversation in progress
-  conversationInProgress.value = true;
-
+  suggestedList.value = []
+  prompt.value = ''
+  await doSendMessageStream({conversationId:activeConversationId.value, content:text, modelId, chatType:type})
+}
+let pending = null
+let streamNumber = 0
+const doSendMessageStream = async (question) => {
+  const session = ++streamNumber
+  const controller = new AbortController()
+  const active = () => streamNumber === session && activeConversationId.value === question.conversationId
+  const key = JSON.stringify([question.conversationId, question.content, question.chatType, question.modelId])
+  if (pending?.key !== key) {
+    const bytes=crypto.getRandomValues(new Uint8Array(16))
+    pending = { key, id:Array.from(bytes,x=>x.toString(16).padStart(2,'0')).join(''), question }
+  }
+  conversationInAbortController.value = controller
+  conversationInProgress.value = true
+  const replyType = question.chatType === 'chart' ? '2' : '1'
+  const pos = activeMessageList.value.length
+  activeMessageList.value.push({type:1,content:question.content,createTime:Date.now()},
+    {type:2,replyType,content:'loading',createTime:Date.now()})
+  scrollToBottom()
+  let text = '', done = false
   try {
-    // Scenario 1: Display a message locally first
-    const newUserMessage = {
-      id: null, // The id has not been returned yet
-      type: 1,
-      content: userMessage.content,
-      createTime: Date.now(),
-    };
-    activeMessageList.value.push(newUserMessage);
-    const newAssistantMessage = {
-      id: null, // The id has not been returned yet
-      type: 2,
-      content: "loading",
-      replyType: userMessage.chatType === "chart" ? 2 : 1,
-      createTime: Date.now(),
-    };
-    activeMessageList.value.push(newAssistantMessage);
-    // scroll bottom
-    scrollToBottom();
-
-    // Case 2: Execute Stream sending
-    let isFirstChunk = true; // Whether it is the first chunk message segment
-    await ChatMessageApi.sendChatMessageStream(
-      userMessage.conversationId,
-      JSON.stringify({ msg: userMessage.content }),
-      conversationInAbortController.value,
-      enableContext.value,
-      userMessage.chatType === "smart"
-        ? "1"
-        : userMessage.chatType === "chart"
-        ? "2"
-        : "1", // replyType: 1-knowledge question and answer, 2-knowledge graph
-      userMessage.modelId,
-      async (res) => {
-        const { code, data, msg } = JSON.parse(res.data);
-        if (code !== 200) {
-          // No more error pop-up windows, instead display error prompts in the message list
-          const lastMessage =
-            activeMessageList.value[activeMessageList.value.length - 1];
-          lastMessage.content = msg || td('ai.chat.dialogError');
-          lastMessage.isError = true;
-          message.msgError(msg);
-          // await getMessageList();
-          stopStream();
-          return;
+    await ChatMessageApi.sendChatMessageStream(question.conversationId, JSON.stringify({msg:question.content}),
+      controller, enableContext.value, replyType, question.modelId, event => {
+        if (!active() || done) return
+        const {code,data,msg} = JSON.parse(event.data)
+        if (code!==200) throw new Error(msg || labels.value.unavailable)
+        if (data.delta) {
+          text += data.delta
+          activeMessageList.value[pos+1]={type:2,replyType:1,content:JSON.stringify({msg:text})}
+        } else if (data.send) {
+          activeMessageList.value[pos]=data.send
+        } else if (data.receive?.id != null) {
+          activeMessageList.value[pos+1]=data.receive
+          done=true
+          pending=null
+          conversationListRef.value?.getChatConversationList()
         }
-
-        const rt = toNumber(data.receive?.replyType);
-        // If it is reportCard type (replyType === 2)
-        if (rt === 2) {
-          // If data.send is not empty, it means it is still streaming and loading is displayed.
-          if (data.send !== null) {
-            if (isFirstChunk) {
-              isFirstChunk = false;
-              // Two fake data pop up
-              activeMessageList.value.pop();
-              activeMessageList.value.pop();
-              // Add formal user message and assistant loading message
-              activeMessageList.value.push(data.send);
-              activeMessageList.value.push({
-                ...data.receive,
-                content: "loading", // Special tag used to display loading on the front end
-              });
-            }
-            return;
-          }
-          // If data.send is empty, the transfer is completed and the final data is updated.
-          if (data.send === null && data.receive.id !== null) {
-            activeMessageList.value[activeMessageList.value.length - 1] =
-              data.receive;
-            // await getSuggested();
-            await scrollToBottom();
-            return;
-          }
-        }
-
-        // Normal text type (replyType !== 2)
-        if (data.receive.id !== null) {
-          activeMessageList.value[activeMessageList.value.length - 1] =
-            data.receive;
-          // await getSuggested();
-          return;
-        }
-
-        // If the content is empty, it will not be processed.
-        const chunkContent = data.receive.content || data.receive.msg || "";
-        if (chunkContent === "") {
-          return;
-        }
-        // When you return for the first time, you need to add a message to the page, and the rest will be updated.
-        if (isFirstChunk) {
-          isFirstChunk = false;
-          // Two fake data pop up
-          activeMessageList.value.pop();
-          activeMessageList.value.pop();
-          // Update the returned data
-          const receive = { ...data.receive, content: chunkContent };
-          activeMessageList.value.push(data.send);
-          activeMessageList.value.push(receive);
-        } else {
-          const lastMessage =
-            activeMessageList.value[activeMessageList.value.length - 1];
-          lastMessage.content += chunkContent;
-        }
-        await scrollToBottom();
-      },
-      (error) => {
-        getMessageList();
-        stopStream();
-        throw error;
-      },
-      () => {
-        stopStream();
-      }
-    );
-  } catch (e) {
-    console.error(e);
+        scrollToBottom()
+      }, error=>{ throw error }, ()=>{}, pending.id)
+    if (!done && active()) throw new Error(labels.value.unavailable)
+  } catch {
+    if(active()) {
+      prompt.value=question.content
+      message.msgError(labels.value.unavailable)
+      await getMessageList()
+    }
+  } finally {
+    if(active()) {
+      conversationInProgress.value=false
+      conversationInAbortController.value=null
+    }
   }
-};
+}
 
-/** Stop stream streaming call */
-const stopStream = async () => {
-  // Tip: If the stream is in progress, you need to call the controller to end it.
-  if (conversationInAbortController.value) {
-    conversationInAbortController.value.abort();
+function stopStream(restore=true) {
+  ++streamNumber
+  conversationInAbortController.value?.abort()
+  conversationInAbortController.value=null
+  conversationInProgress.value=false
+  if (restore && pending && activeConversationId.value===pending.question.conversationId) {
+    prompt.value=pending.question.content
+    getMessageList()
   }
-  // set to false
-  conversationInProgress.value = false;
-};
+}
+onBeforeUnmount(()=>stopStream(false))
+const currentUser=useUserStore()
+watch(()=>[currentUser.id,currentUser.projectId],()=>{
+  stopStream(false)
+  pending=null
+  handleConversationClear()
+  conversationListRef.value?.getChatConversationList()
+})
 
 function safeJsonParse(str, defVal = {}) {
   try {
@@ -934,41 +835,22 @@ const scrollToBottom = async (isIgnore) => {
   }
 };
 
-// initialization
+// A new conversation starts with the empty refs above. Never overwrite a restored scope.
 onMounted(async () => {
-  // If there is a conversationId parameter, it is selected by default
-  if (route.query.conversationId) {
-    const id = route.query.conversationId;
-    activeConversationId.value = id;
-    await getConversation(id);
-  }
-
-  // If there is no activeConversationId, set the default data range
-  if (!activeConversationId.value) {
-    datasourceId.value = defaultDataScope.datasourceId;
-    factTableName.value = defaultDataScope.factTableName;
-    factTableComment.value = defaultDataScope.factTableComment;
-    dimensionTable.value = defaultDataScope.dimensionTable;
-
-    // Parse dimension tables and synchronize to tableCommentMap
-    try {
-      const arr = JSON.parse(dimensionTable.value);
-      if (Array.isArray(arr)) {
-        arr.forEach((item) => {
-          if (item.tableName) {
-            tableCommentMap.value[item.tableName] = item.tableComment || "";
-          }
-        });
-      }
-    } catch (e) {
-      console.error("Failed to parse dimensionTable:", e);
-    }
-    dimensionTableNames.value = parseDimensionTableNames(dimensionTable.value);
-  }
-
-  // Get list data
+  const id = route.query.conversationId;
+  if (!id) return;
+  const request = ++selection;
   activeMessageListLoading.value = true;
-  await getMessageList();
+  try {
+    const result = await ChatConversationApi.getChatConversationMy(id);
+    if (request !== selection) return;
+    if (!result?.data || String(result.data.id) !== String(id)) throw new Error();
+    await handleConversationClick(result.data);
+  } catch {
+    if (request === selection) message.msgError(labels.value.history);
+  } finally {
+    if (request === selection) activeMessageListLoading.value = false;
+  }
 });
 </script>
 

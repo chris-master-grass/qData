@@ -28,3 +28,15 @@ test('the three dashboard locales have identical keys', () => {
     assert.deepEqual(Object.keys(locale).sort(), Object.keys(zh).sort())
   }
 })
+
+import { dashboardFailure } from '../../qdata-ui/src/views/sys/dashboard/metrics.js'
+
+test('network and access failures remain distinct in each locale', () => {
+  for (const [error, online, state] of [
+    [{code: 'ECONNABORTED'}, true, 'timeout'], [{response:{status:403}}, true, 'denied'],
+    [{code: 'ERR_NETWORK'}, false, 'offline'], [{code:500}, true, 'unavailable']
+  ]) {
+    assert.equal(dashboardFailure(error, online), state)
+    for (const labels of [zh, en, ja]) assert.ok(labels[state])
+  }
+})

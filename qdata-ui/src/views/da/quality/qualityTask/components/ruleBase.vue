@@ -291,6 +291,9 @@
         </el-row>
         <component
           :is="currentRuleComponent"
+          :key="form.ruleType"
+          :rule-type="form.ruleType"
+          :selected-fields="form.evaColumn"
           ref="ruleComponentRef"
           :form="form.rule"
           :dppQualityTaskObjSaveReqVO="dppQualityTaskObjSaveReqVO"
@@ -428,7 +431,7 @@ let form = reactive({
 const isMultipleRuleType = computed(
   () =>
     form.ruleType == "COMPOSITE_UNIQUENESS_VALIDATION" ||
-    form.ruleType == "GROUP_FIELD_COMPLETENESS"
+    ["GROUP_FIELD_COMPLETENESS", "MUTUALLY_EXCLUSIVE", "EMPTY_RECORD", "CONDITIONAL_REQUIRED", "ORDERED_NUMBERS", "DAILY_RECONCILE"].includes(form.ruleType)
 );
 const selectedRef = computed(() => {
   return (
@@ -484,7 +487,7 @@ async function handleSpotCheck() {
   let res = { valid: true, data: {} };
   if (form.ruleType !== "COMPOSITE_UNIQUENESS_VALIDATION") {
     res = await ruleComponentRef.value?.validate();
-    if (!res.valid) return;
+    if (!res?.valid) return;
     // If sub-component returns evaColumn field (e.g. timeOrderRule), assign directly to form.evaColumn
     if (res.data?.evaColumn) {
       form.evaColumn = res.data.evaColumn;
@@ -524,7 +527,7 @@ function handleTargetObjectChange(key) {
     form.datasourceId = selected.datasourceId;
     if (
       form.ruleType == "COMPOSITE_UNIQUENESS_VALIDATION" ||
-      form.ruleType == "GROUP_FIELD_COMPLETENESS"
+      ["GROUP_FIELD_COMPLETENESS", "MUTUALLY_EXCLUSIVE", "EMPTY_RECORD", "CONDITIONAL_REQUIRED", "ORDERED_NUMBERS", "DAILY_RECONCILE"].includes(form.ruleType)
     ) {
       console.log("2222");
 
@@ -541,7 +544,7 @@ function handleTargetObjectChange(key) {
     form.tableName = "";
     if (
       form.ruleType == "COMPOSITE_UNIQUENESS_VALIDATION" ||
-      form.ruleType == "GROUP_FIELD_COMPLETENESS"
+      ["GROUP_FIELD_COMPLETENESS", "MUTUALLY_EXCLUSIVE", "EMPTY_RECORD", "CONDITIONAL_REQUIRED", "ORDERED_NUMBERS", "DAILY_RECONCILE"].includes(form.ruleType)
     ) {
       form.evaColumn = [];
     } else {
@@ -604,7 +607,7 @@ async function handleSave() {
   let res = { valid: true, data: {} };
   if (form.ruleType !== "COMPOSITE_UNIQUENESS_VALIDATION") {
     res = await ruleComponentRef.value?.validate();
-    if (!res.valid) return;
+    if (!res?.valid) return;
 
     // If sub-component returns evaColumn field (e.g. timeOrderRule), assign directly to form.evaColumn
     if (res.data?.evaColumn) {
@@ -644,7 +647,7 @@ async function handleSampleCheck() {
   let res = { valid: true, data: {} };
   if (form.ruleType !== "COMPOSITE_UNIQUENESS_VALIDATION") {
     res = await ruleComponentRef.value?.validate();
-    if (!res.valid) return;
+    if (!res?.valid) return;
   }
   const ruleData = res.data;
   const formCopy = JSON.parse(
@@ -713,7 +716,7 @@ async function openDialog(record, index, fg) {
     }
     if (
       form.ruleType == "COMPOSITE_UNIQUENESS_VALIDATION" ||
-      form.ruleType == "GROUP_FIELD_COMPLETENESS"
+      ["GROUP_FIELD_COMPLETENESS", "MUTUALLY_EXCLUSIVE", "EMPTY_RECORD", "CONDITIONAL_REQUIRED", "ORDERED_NUMBERS", "DAILY_RECONCILE"].includes(form.ruleType)
     ) {
       form.evaColumn = evaColumn ? evaColumn.split(",") : [];
     } else {

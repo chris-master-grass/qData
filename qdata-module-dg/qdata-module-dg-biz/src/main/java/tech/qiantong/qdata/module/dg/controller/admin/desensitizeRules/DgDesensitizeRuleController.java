@@ -77,7 +77,12 @@ public class DgDesensitizeRuleController extends BaseController {
         exportReqVO.setPageSize(PageParam.PAGE_SIZE_NONE);
         List<DgDesensitizeRuleDO> list = (List<DgDesensitizeRuleDO>) dgDesensitizeRuleService.getDgDesensitizeRulePage(exportReqVO).getRows();
         ExcelUtil<DgDesensitizeRuleRespVO> util = new ExcelUtil<>(DgDesensitizeRuleRespVO.class);
-        util.exportExcel(response, DgDesensitizeRuleConvert.INSTANCE.convertToRespVOList(list), "Application Management Data");
+        List<DgDesensitizeRuleRespVO> records = DgDesensitizeRuleConvert.INSTANCE.convertToRespVOList(list);
+        for (DgDesensitizeRuleRespVO record : records) {
+            if (record.getIntervalList() != null) record.setIntervalRanges(record.getIntervalList().stream()
+                    .map(i -> i.getStartNum()+"-"+i.getEndNum()).collect(java.util.stream.Collectors.joining(",")));
+        }
+        util.exportExcel(response, records, "Desensitization rules");
     }
 
     @Operation(summary = "Import desensitize rule list")

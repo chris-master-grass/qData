@@ -293,7 +293,7 @@ const searchConversation = async () => {
   } else {
     // filter
     const filterValues = conversationList.value.filter((item) => {
-      return item.title.includes(searchName.value.trim());
+      return (item.title || '').toLocaleLowerCase().includes(searchName.value.trim().toLocaleLowerCase());
     });
     conversationMap.value = await getConversationGroupByCreateTime(
       filterValues

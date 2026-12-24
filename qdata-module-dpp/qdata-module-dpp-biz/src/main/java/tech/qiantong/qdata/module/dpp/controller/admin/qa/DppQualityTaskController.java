@@ -18,6 +18,7 @@
 
 package tech.qiantong.qdata.module.dpp.controller.admin.qa;
 
+import org.springframework.security.access.prepost.PreAuthorize;
 import javax.annotation.Resource;
 import javax.servlet.http.HttpServletResponse;
 import javax.validation.Valid;
@@ -63,6 +64,7 @@ public class DppQualityTaskController extends BaseController {
     private IDppQualityTaskService dppQualityTaskService;
 
     @Operation(summary = "查询数据质量任务列表")
+    @PreAuthorize("@ss.hasAnyPermi('da:qualityTask:index')")
     @GetMapping("/list")
     public CommonResult<PageResult<DppQualityTaskRespVO>> list(DppQualityTaskPageReqVO dppQualityTask) {
         PageResult<DppQualityTaskDO> page = dppQualityTaskService.getDppQualityTaskPage(dppQualityTask);
@@ -71,6 +73,7 @@ public class DppQualityTaskController extends BaseController {
 
     @Operation(summary = "导出数据质量任务列表")
     @Log(title = "log.op.title.dpp.quality", businessType = BusinessType.EXPORT)
+    @PreAuthorize("@ss.hasAnyPermi('da:qualityTask:index,da:qualityTask:info')")
     @PostMapping("/export")
     public void export(HttpServletResponse response, DppQualityTaskPageReqVO exportReqVO) {
         exportReqVO.setPageSize(PageParam.PAGE_SIZE_NONE);
@@ -81,6 +84,7 @@ public class DppQualityTaskController extends BaseController {
 
     @Operation(summary = "导入数据质量任务列表")
     @Log(title = "log.op.title.dpp.quality", businessType = BusinessType.IMPORT)
+    @PreAuthorize("@ss.hasAnyPermi('da:qualityTask:add')")
     @PostMapping("/importData")
     public AjaxResult importData(MultipartFile file, boolean updateSupport) throws Exception {
         ExcelUtil<DppQualityTaskRespVO> util = new ExcelUtil<>(DppQualityTaskRespVO.class);
@@ -91,6 +95,7 @@ public class DppQualityTaskController extends BaseController {
     }
 
     @Operation(summary = "获取数据质量任务详细信息")
+    @PreAuthorize("@ss.hasAnyPermi('da:qualityTask:index,da:qualityTask:info')")
     @GetMapping(value = "/{id}")
     public CommonResult<DppQualityTaskRespVO> getInfo(@PathVariable("id") Long id) {
         DppQualityTaskRespVO dppQualityTaskDO = dppQualityTaskService.getDppQualityTaskById(id);
@@ -98,6 +103,7 @@ public class DppQualityTaskController extends BaseController {
     }
 
     @Operation(summary = "获取数据质量任务详细信息")
+    @PreAuthorize("@ss.hasAnyPermi('da:asset:list,da:asset:query,da:qualityTask:index')")
     @GetMapping( "/getQualityTaskAsset")
     public CommonResult<DppQualityTaskRespVO> getQualityTaskAsset(DppQualityTaskAssetReqVO dppQualityTaskAssetReqVO) {
         DppQualityTaskRespVO dppQualityTaskDO = dppQualityTaskService.getQualityTaskAsset(dppQualityTaskAssetReqVO);
@@ -106,6 +112,7 @@ public class DppQualityTaskController extends BaseController {
 
     @Operation(summary = "新增数据质量任务")
     @Log(title = "log.op.title.dpp.quality", businessType = BusinessType.INSERT)
+    @PreAuthorize("@ss.hasAnyPermi('da:qualityTask:add')")
     @PostMapping
     public CommonResult<Long> add(@Valid @RequestBody DppQualityTaskSaveReqVO dppQualityTask) {
         dppQualityTask.setCreatorId(getUserId());
@@ -116,6 +123,7 @@ public class DppQualityTaskController extends BaseController {
 
     @Operation(summary = "修改数据质量任务")
     @Log(title = "log.op.title.dpp.quality", businessType = BusinessType.UPDATE)
+    @PreAuthorize("@ss.hasAnyPermi('da:qualityTask:edit')")
     @PutMapping
     public CommonResult<Integer> edit(@Valid @RequestBody DppQualityTaskSaveReqVO dppQualityTask) {
         dppQualityTask.setUpdatorId(getUserId());
@@ -126,6 +134,7 @@ public class DppQualityTaskController extends BaseController {
 
     @Operation(summary = "删除数据质量任务")
     @Log(title = "log.op.title.dpp.quality", businessType = BusinessType.DELETE)
+    @PreAuthorize("@ss.hasAnyPermi('da:qualityTask:remove')")
     @DeleteMapping("/{ids}")
     public CommonResult<Integer> remove(@PathVariable Long[] ids) {
         return CommonResult.toAjax(dppQualityTaskService.removeDppQualityTask(Arrays.asList(ids)));
@@ -133,6 +142,7 @@ public class DppQualityTaskController extends BaseController {
 
 
     @Operation(summary = "修改数据质量任务")
+    @PreAuthorize("@ss.hasAnyPermi('da:qualityTask:schedule')")
     @PostMapping("/updateDppQualityTaskStatus")
     public AjaxResult updateDaDiscoveryTaskStatus(@RequestBody DppQualityTaskSaveReqVO daDiscoveryTask)
     {
@@ -142,6 +152,7 @@ public class DppQualityTaskController extends BaseController {
     }
 
     @Log(title = "log.op.title.dpp.task.trigger", businessType = BusinessType.UPDATE)
+    @PreAuthorize("@ss.hasAnyPermi('da:qualityTask:once')")
     @PutMapping("/startDppQualityTask/{id}")
     public AjaxResult startDaDiscoveryTask(@PathVariable("id") Long id)
     {
@@ -150,6 +161,7 @@ public class DppQualityTaskController extends BaseController {
 
 
     @Log(title = "log.op.title.dpp.quality.status", businessType = BusinessType.UPDATE)
+    @PreAuthorize("@ss.hasAnyPermi('da:qualityTask:schedule')")
     @PostMapping("/updateDaDiscoveryTaskCronExpression")
     public AjaxResult updateDaDiscoveryTaskCronExpression(@RequestBody DppQualityTaskSaveReqVO daDiscoveryTask)
     {

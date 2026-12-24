@@ -42,6 +42,11 @@ import tech.qiantong.qdata.mybatis.core.query.MPJLambdaWrapperX;
  */
 public interface DgDataCategoryMapper extends BaseMapperX<DgDataCategoryDO> {
 
+    // The classification dialog shows one representative configuration, not an output decision.
+    String CONFIGURED_RULE = "DG_DESENSITIZE_RULE r ON r.id=(SELECT candidate.id FROM DG_DESENSITIZE_RULE candidate " +
+            "WHERE candidate.data_category_id=t.id AND candidate.del_flag='0' " +
+            "ORDER BY candidate.valid_flag DESC, COALESCE(candidate.sort_order,0) DESC, candidate.id LIMIT 1)";
+
     default PageResult<DgDataCategoryDO> selectPage(DgDataCategoryPageReqVO reqVO) {
         // Define sortable fields (prevent SQL injection, must match database column names)
         Set<String> allowedColumns = new HashSet<>(Arrays.asList("id", "create_time", "update_time"));
@@ -53,7 +58,7 @@ public interface DgDataCategoryMapper extends BaseMapperX<DgDataCategoryDO> {
                 .select("t2.NAME AS catName", "t3.SHORT_NAME AS dataLevelShortName","r.id AS desensitizationRulesId", subQuery)
                 .leftJoin("DG_DATA_CATEGORY_CAT t2 on t.CAT_CODE = t2.CODE AND t2.DEL_FLAG = '0'")
                 .leftJoin("DG_DATA_LEVEL t3 on t.DATA_LEVEL_ID = t3.ID AND t3.DEL_FLAG = '0'")
-                .leftJoin("DG_DESENSITIZE_RULE r on t.id = r.DATA_CATEGORY_ID AND r.DEL_FLAG = '0'")
+                .leftJoin(DgDataCategoryMapper.CONFIGURED_RULE)
                 .likeRight(StringUtils.isNotBlank(reqVO.getCatCode()), DgDataCategoryDO::getCatCode, reqVO.getCatCode());
 
         lambdaWrapper

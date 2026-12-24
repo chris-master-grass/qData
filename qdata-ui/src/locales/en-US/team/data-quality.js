@@ -17,6 +17,14 @@
  */
 
 export default {
+  reference: {"MEDIAN_DISTANCE": "Select a numeric field and the maximum distance from the median", "ACTIVE_REFERENCE": "Station code must exist and be active", "DAILY_RECONCILE": "Select station, day and mean level in order. Set absolute tolerance", "PARENT_EXISTS": "Station code must exist in the registry", "optional": "Allow null keys", "invalid": "Check the field order and nonnegative tolerance"},
+  record: {"MUTUALLY_EXCLUSIVE": "Select 2–64 fields. At most one can be filled.", "EMPTY_RECORD": "Select business fields only. An empty row fails.", "CONDITIONAL_REQUIRED": "Select status, then the required field.", "ORDERED_NUMBERS": "Select minimum, average, maximum in order. Missing or invalid numbers fail.", "when": "Trigger value", "invalid": "Check the fields and trigger value"},
+  format: "Date format",
+  skipNull: "Ignore NULL",
+  placeholders: "Invalid values, one per line",
+  badList: "Enter 1–100 distinct values, up to 100 characters each, without backslashes.",
+  requiredHint: "NULL, empty and whitespace-only values fail. Zero is valid.",
+  uniqueHint: "Every occurrence of a duplicate fails.",
   coverage: "Assign at least one rule to each target",
   inUse: "Remove or reassign the linked rules first",
   duplicate: "This table is already selected for this data source",

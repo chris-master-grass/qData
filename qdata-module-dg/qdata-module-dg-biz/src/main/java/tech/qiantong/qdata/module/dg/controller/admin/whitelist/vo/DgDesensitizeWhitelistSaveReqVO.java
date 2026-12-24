@@ -57,6 +57,7 @@ public class DgDesensitizeWhitelistSaveReqVO extends BaseEntity {
     @Schema(description = "Effective category; 1: User 2: Role 3: Department", example = "")
     @Size(max = 256, message = "{dg.whitelist.effective.category.length}")
     private String effectiveCategory;
+    private Boolean previewApproved;
 
     @Schema(description = "用户集合", example = "")
     private List<DgDesensitizeUserRelDO> userList;

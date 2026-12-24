@@ -30,6 +30,7 @@ public class ChatMessageSendRespVO {
 
     @Schema(description = "发送消息", requiredMode = Schema.RequiredMode.REQUIRED)
     private Message send;
+    private String delta;
 
     @Schema(description = "接收消息", requiredMode = Schema.RequiredMode.REQUIRED)
     private Message receive;

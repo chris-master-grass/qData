@@ -55,6 +55,7 @@ service.interceptors.request.use(config => {
   }
 
   // Set the request language parameters uniformly to ensure that the backend can recognize the current language
+  if (config.url?.startsWith('/chat/')) config.headers['X-QData-Project'] = useUserStore().projectId
   config.headers['accept-language'] = getStoredLang()
 
   // The government affairs intranet in the production environment cannot use put and delete requests.
@@ -125,6 +126,7 @@ service.interceptors.response.use(res => {
   if (res.request.responseType === 'blob' || res.request.responseType === 'arraybuffer') {
     return res.data
   }
+  if (res.config?.handleModelErrors && code === 403) return Promise.reject(res.data)
   if (code === 401) {
     if (!isRelogin.show) {
       isRelogin.show = true;

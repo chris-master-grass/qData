@@ -65,7 +65,7 @@ public class DppEvaluateLogController extends BaseController {
     private IDppEvaluateLogService dppEvaluateLogService;
 
     @Operation(summary = "查询评测规则结果列表")
-//    @PreAuthorize("@ss.hasPermi('dpp:evaluateLog:list')")
+    @PreAuthorize("@ss.hasAnyPermi('da:qualityLog:index')")
     @GetMapping("/list")
     public CommonResult<PageResult<DppEvaluateLogRespVO>> list(DppEvaluateLogPageReqVO dppEvaluateLog) {
         PageResult<DppEvaluateLogDO> page = dppEvaluateLogService.getDppEvaluateLogPage(dppEvaluateLog);
@@ -73,8 +73,8 @@ public class DppEvaluateLogController extends BaseController {
     }
 
     @Operation(summary = "导出评测规则结果列表")
-//    @PreAuthorize("@ss.hasPermi('dpp:evaluateLog:export')")
     @Log(title = "log.op.title.dpp.evaluate.result", businessType = BusinessType.EXPORT)
+    @PreAuthorize("@ss.hasAnyPermi('da:qualityLog:index')")
     @PostMapping("/export")
     public void export(HttpServletResponse response, DppEvaluateLogPageReqVO exportReqVO) {
         exportReqVO.setPageSize(PageParam.PAGE_SIZE_NONE);
@@ -84,8 +84,8 @@ public class DppEvaluateLogController extends BaseController {
     }
 
     @Operation(summary = "导入评测规则结果列表")
-//    @PreAuthorize("@ss.hasPermi('dpp:evaluateLog:import')")
     @Log(title = "log.op.title.dpp.evaluate.result", businessType = BusinessType.IMPORT)
+    @PreAuthorize("@ss.hasAnyPermi('dp:qualityLog:edit')")
     @PostMapping("/importData")
     public AjaxResult importData(MultipartFile file, boolean updateSupport) throws Exception {
         ExcelUtil<DppEvaluateLogRespVO> util = new ExcelUtil<>(DppEvaluateLogRespVO.class);
@@ -96,7 +96,7 @@ public class DppEvaluateLogController extends BaseController {
     }
 
     @Operation(summary = "获取评测规则结果详细信息")
-//    @PreAuthorize("@ss.hasPermi('dpp:evaluateLog:query')")
+    @PreAuthorize("@ss.hasAnyPermi('da:qualityLog:index')")
     @GetMapping(value = "/{id}")
     public CommonResult<DppEvaluateLogRespVO> getInfo(@PathVariable("id") Long id) {
         DppEvaluateLogDO dppEvaluateLogDO = dppEvaluateLogService.getDppEvaluateLogById(id);
@@ -104,8 +104,8 @@ public class DppEvaluateLogController extends BaseController {
     }
 
     @Operation(summary = "新增评测规则结果")
-//    @PreAuthorize("@ss.hasPermi('dpp:evaluateLog:add')")
     @Log(title = "log.op.title.dpp.evaluate.result", businessType = BusinessType.INSERT)
+    @PreAuthorize("@ss.hasAnyPermi('dp:qualityLog:edit')")
     @PostMapping
     public CommonResult<Long> add(@Valid @RequestBody DppEvaluateLogSaveReqVO dppEvaluateLog) {
         dppEvaluateLog.setCreatorId(getUserId());
@@ -115,8 +115,8 @@ public class DppEvaluateLogController extends BaseController {
     }
 
     @Operation(summary = "修改评测规则结果")
-//    @PreAuthorize("@ss.hasPermi('dpp:evaluateLog:edit')")
     @Log(title = "log.op.title.dpp.evaluate.result", businessType = BusinessType.UPDATE)
+    @PreAuthorize("@ss.hasAnyPermi('dp:qualityLog:edit')")
     @PutMapping
     public CommonResult<Integer> edit(@Valid @RequestBody DppEvaluateLogSaveReqVO dppEvaluateLog) {
         dppEvaluateLog.setUpdatorId(getUserId());
@@ -126,14 +126,15 @@ public class DppEvaluateLogController extends BaseController {
     }
 
     @Operation(summary = "删除评测规则结果")
-//    @PreAuthorize("@ss.hasPermi('dpp:evaluateLog:remove')")
     @Log(title = "log.op.title.dpp.evaluate.result", businessType = BusinessType.DELETE)
+    @PreAuthorize("@ss.hasAnyPermi('dp:qualityLog:edit')")
     @DeleteMapping("/{ids}")
     public CommonResult<Integer> remove(@PathVariable Long[] ids) {
         return CommonResult.toAjax(dppEvaluateLogService.removeDppEvaluateLog(Arrays.asList(ids)));
     }
 
     @Operation(summary = "统计评测规则结果")
+    @PreAuthorize("@ss.hasAnyPermi('da:qualityLog:index')")
     @GetMapping("/statisticsEvaluateOne/{id}")
     public CommonResult<List<DppEvaluateLogStatisticsVO>> statisticsEvaluateOne(@PathVariable Long id) {
         return CommonResult.success(dppEvaluateLogService.statisticsEvaluateOne(id));
@@ -141,23 +142,27 @@ public class DppEvaluateLogController extends BaseController {
 
 
     @Operation(summary = "统计评测规则结果")
+    @PreAuthorize("@ss.hasAnyPermi('da:qualityLog:index')")
     @GetMapping("/statisticsEvaluateTow")
     public CommonResult<JSONObject> statisticsEvaluateTow( Long id , Date deDate , Date oldDate , int type) {
         return CommonResult.success(dppEvaluateLogService.statisticsEvaluateTow(id , deDate , oldDate , type));
     }
 
     @Operation(summary = "统计评测规则结果")
+    @PreAuthorize("@ss.hasAnyPermi('da:qualityLog:index')")
     @GetMapping("/statisticsEvaluateTable/{id}")
     public CommonResult<List<DppEvaluateLogRespVO>> statisticsEvaluateTable(@PathVariable Long id) {
         return CommonResult.success(dppEvaluateLogService.statisticsEvaluateTable(id));
     }
 
     @Operation(summary = "统计评测规则结果")
+    @PreAuthorize("@ss.hasAnyPermi('da:qualityLog:index')")
     @GetMapping("/pageErrorData")
     public CommonResult<JSONObject> pageErrorData(CheckErrorDataReqDTO checkErrorDataReqDTO) {
         return CommonResult.success(dppEvaluateLogService.pageErrorData(checkErrorDataReqDTO));
     }
     @Operation(summary = "修改错误数据")
+    @PreAuthorize("@ss.hasAnyPermi('da:qualityTask:edit')")
     @PostMapping("/updateErrorData")
     public CommonResult<Boolean> updateErrorData(@RequestBody CheckErrorDataReqDTO checkErrorDataReqDTO) {
         boolean success = dppEvaluateLogService.updateErrorData(checkErrorDataReqDTO);

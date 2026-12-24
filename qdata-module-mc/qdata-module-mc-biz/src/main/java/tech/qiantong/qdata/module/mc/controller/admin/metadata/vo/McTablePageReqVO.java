@@ -32,6 +32,9 @@ public class McTablePageReqVO extends PageParam {
     @Schema(description = "版本", example = "")
     private Integer version;
 
+    @Schema(description = "已发布版本")
+    private Integer releasedVersion;
+
     @Schema(description = "表名称", example = "")
     private String tableName;
 

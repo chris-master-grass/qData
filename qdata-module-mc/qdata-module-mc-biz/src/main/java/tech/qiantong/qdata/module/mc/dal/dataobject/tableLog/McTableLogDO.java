@@ -25,6 +25,10 @@ public class McTableLogDO extends BaseEntity {
     /** ID */
     @TableId(type = IdType.AUTO)
     private Long id;
+    private Long instanceId;
+    private Integer snapshotSize;
+    @TableField(exist = false)
+    private boolean complete;
 
     /** Data type; Data type 1: Pre-release 2: Collection, reserved fields, not used temporarily */
     private String dataType;

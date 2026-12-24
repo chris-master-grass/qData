@@ -68,6 +68,7 @@ public class DgDesensitizeWhitelistDO extends BaseEntity {
 
     /** Effective Category; 1: User 2: Role 3: Department */
     private String effectiveCategory;
+    private Boolean previewApproved;
 
     /** Start Time */
     @JsonFormat(pattern = "yyyy-MM-dd", timezone = "GMT+8")

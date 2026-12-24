@@ -76,5 +76,7 @@ public interface IMcTableLogService extends IService<McTableLogDO> {
      * @param table metadata table information
      * @return metadata version change log id
      */
-    Long createMcTableLog(McTableSaveReqVO table);
+    boolean hasSnapshot(Long instanceId, McTableSaveReqVO table);
+    Long createSnapshot(McTableSaveReqVO table, Long instanceId, int size);
+    void verifySnapshot(Long logId);
 }

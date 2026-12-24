@@ -1,6 +1,8 @@
 package tech.qiantong.qdata.module.mc.dal.mapper.metadata;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
 import com.google.common.collect.Sets;
 import org.apache.commons.collections4.CollectionUtils;
 import tech.qiantong.qdata.common.core.page.PageResult;
@@ -24,6 +26,17 @@ import java.util.Set;
  * @date 2026-02-11
  */
 public interface McTableMapper extends BaseMapperX<McTableDO> {
+
+    // Resolve ownership from the current table and an active project membership, never request IDs.
+    @Select("SELECT t.id, t.datasource_id AS datasourceId, t.db_id AS dbId, t.status, t.released_log_id AS releasedLogId " +
+            "FROM mc_table t JOIN mc_db d ON d.id=t.db_id AND d.datasource_id=t.datasource_id " +
+            "JOIN da_datasource s ON s.id=t.datasource_id " +
+            "WHERE t.id=#{id} AND t.del_flag='0' AND d.del_flag='0' AND s.del_flag='0' " +
+            "AND (#{admin}=1 OR EXISTS (SELECT 1 FROM da_datasource_project_rel r " +
+            "JOIN att_project p ON p.id=r.project_id AND p.code=r.project_code AND p.del_flag='0' AND p.valid_flag='1' " +
+            "JOIN att_project_user_rel u ON u.project_id=p.id AND u.del_flag='0' AND u.valid_flag='1' " +
+            "WHERE r.datasource_id=t.datasource_id AND r.valid_flag='1' AND u.user_id=#{userId}))")
+    McTableDO visibleTable(@Param("id") Long id, @Param("userId") Long userId, @Param("admin") boolean admin);
 
     default PageResult<McTableDO> selectPage(McTablePageReqVO reqVO) {
         // Define the sorting field (prevent SQL injection, consistent with the database field name)
@@ -51,6 +64,7 @@ public interface McTableMapper extends BaseMapperX<McTableDO> {
                 .eqIfPresent(McTableDO::getDbId, reqVO.getDbId())
                 .eqIfPresent(McTableDO::getDatasourceId, reqVO.getDatasourceId())
                 .eqIfPresent(McTableDO::getVersion, reqVO.getVersion())
+                .eqIfPresent(McTableDO::getReleasedVersion, reqVO.getReleasedVersion())
                 .likeIfPresent(McTableDO::getTableName, reqVO.getTableName())
                 .likeIfPresent(McTableDO::getTableComment, reqVO.getTableComment())
                 .eqIfPresent(McTableDO::getSafetyLevelId, reqVO.getSafetyLevelId())
@@ -79,8 +93,13 @@ public interface McTableMapper extends BaseMapperX<McTableDO> {
         lambdaWrapperX.eq(!selfScopeWithUnassigned && reqVO.getBusinessLeader() != null, McTableDO::getBusinessLeader, reqVO.getBusinessLeader());
         lambdaWrapperX.apply(deptScopeWithUnassigned, "(t.RESPONSIBLE_DEPT = {0} OR (t.BUSINESS_LEADER IS NULL AND t.RESPONSIBLE_DEPT IS NULL))", reqVO.getResponsibleDept());
         lambdaWrapperX.eq(!deptScopeWithUnassigned && reqVO.getResponsibleDept() != null, McTableDO::getResponsibleDept, reqVO.getResponsibleDept());
-        if (!"0".equals(reqVO.getSourceSystemId())) {
-            lambdaWrapperX.likeRightIfExists("d", McDbDO::getSourceSystemId, reqVO.getSourceSystemId());
+        String source = reqVO.getSourceSystemId();
+        if (StringUtils.isNotBlank(source) && !"0".equals(source)) {
+            if (source.matches("[1-9][0-9]{0,17}")) {
+                lambdaWrapperX.apply("d.SOURCE_SYSTEM_ID = {0}", Long.valueOf(source));
+            } else {
+                lambdaWrapperX.apply("1 = 0");
+            }
         }
         // Construct dynamic query conditions
         return selectPage(reqVO, lambdaWrapperX);

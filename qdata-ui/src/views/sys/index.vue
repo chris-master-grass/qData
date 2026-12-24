@@ -199,7 +199,7 @@ const { greeting, message } = useTimeGreeting()
 const { td, locale } = useDefaultLang();
 
 import { getDashboard } from '@/api/system/home'
-import { dailyValues, weeklyChange } from './dashboard/metrics'
+import { dailyValues, weeklyChange, dashboardFailure } from './dashboard/metrics'
 import zh from '@/locales/zh-CN/team/dashboard'
 import en from '@/locales/en-US/team/dashboard'
 import ja from '@/locales/ja-JP/team/dashboard'
@@ -215,6 +215,7 @@ function stateText(metric) {
 }
 
 async function refreshDashboard() {
+  if (!navigator.onLine) return offline()
   const requestId = ++revision
   snapshot.value = null
   phase.value = 'loading'
@@ -226,8 +227,8 @@ async function refreshDashboard() {
     }
     snapshot.value = data
     phase.value = 'ready'
-  } catch {
-    if (requestId === revision) phase.value = navigator.onLine ? 'unavailable' : 'offline'
+  } catch (error) {
+    if (requestId === revision) phase.value = dashboardFailure(error, navigator.onLine)
   }
 }
 
@@ -369,7 +370,7 @@ const entranceList = computed(() => [
   },
 ].filter(item => {
   const metric = item.key === 'database' ? snapshot.value?.monitors.database : snapshot.value?.totals[item.key]
-  return metric?.state !== 'denied' && router.getRoutes().some(route => route.path === item.path)
+  return metric && metric.state !== 'denied' && router.getRoutes().some(route => route.path === item.path)
     && (!['integration', 'development'].includes(item.key) || Boolean(metric))
 }))
 
@@ -657,83 +658,23 @@ function logout() {
 const module5ChartRef = ref(null);
 function initModule5() {
   const intance = echarts.init(module5ChartRef.value, "macarons");
+  const { dates, calls } = snapshot.value
+  const text = labels.value
   intance.setOption({
     tooltip: { trigger: 'axis' },
-    grid: {
-      top: "20%",
-      bottom: 40,
-      right: "4%",
-    },
-    legend: {
-      show: false,
-      itemGap: 50,
-      icon: "circle",
-      itemWidth: 8,
-      itemHeight: 8,
-      right: "5%",
-      top: "0%",
-      textStyle: {
-        color: "rgba(0,0,0,0.65)",
-        fontSize: 14,
-        lineHeight: 30,
-        fontFamily: "PingFangSC, PingFang SC",
-      },
-    },
-    xAxis: {
-      type: "category",
-      data: snapshot.value.dates.map(date => date.slice(5)),
-      axisTick: {
-        show: false,
-      },
-      axisLine: {
-        show: true,
-        lineStyle: {
-          color: "rgba(0,0,0,0.15)",
-          width: 1,
-          type: "solid",
-        },
-      },
-      axisLabel: {
-        margin: 14,
-        fontSize: 12,
-        color: "rgba(0,0,0,0.65)",
-        fontFamily: "PingFangSC, PingFang SC",
-      },
-    },
-    yAxis: {
-      type: "value",
-      minInterval: 1,
-      name: `${td('home.echart.unit')}: ${td('home.echart.times')}`,
-      nameLocation: "end",
-      nameTextStyle: {
-        color: "rgba(0,0,0,0.85)",
-        fontSize: 14,
-        padding: [0, 0, 10, -20],
-        fontFamily: "PingFangSC, PingFang SC",
-      },
-    },
+    legend: { type: 'scroll', top: 8, icon: 'circle' },
+    grid: { top: 66, bottom: 24, left: 15, right: 15, containLabel: true },
+    xAxis: { type: 'category', data: dates.map(date => date.slice(5)), axisTick: { show: false } },
+    yAxis: { type: 'value', minInterval: 1, name: text.runs },
     series: [
-      {
-        type: "bar",
-        name: td('sys.dashboard.chart.callCount'),
-        barWidth: 20,
-        itemStyle: {
-          borderRadius: [2, 2, 0, 0],
-          color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-            {
-              offset: 0,
-              color: "#5D8EFE",
-            },
-            {
-              offset: 1,
-              color: "#1E60FB",
-            },
-          ]),
-        },
-        data: dailyValues(snapshot.value.dates, snapshot.value.calls, 'calls'),
-      },
+      { name: text.success, type: 'bar', stack: 'status', color: '#427afd', barMaxWidth: 24,
+        data: dailyValues(dates, calls, 'successes') },
+      { name: text.failure, type: 'bar', stack: 'status', color: '#df653f', barMaxWidth: 24,
+        data: dailyValues(dates, calls, 'failures') },
+      { name: text.calls, type: 'line', color: '#128568', symbolSize: 7,
+        data: dailyValues(dates, calls, 'calls') },
     ],
-  });
+  })
   chartIntances.push(intance);
 }
 
@@ -746,7 +687,7 @@ function initModule6() {
     orderByColumn: "createTime",
     isAsc: "descending",
   };
-  listNotice(query).then((response) => {
+  listNotice(query).catch(() => ({ rows: [] })).then((response) => {
     module6.value = [...(response.rows || [])].sort(
       (a, b) => new Date(b.createTime).getTime() - new Date(a.createTime).getTime()
     );
@@ -796,7 +737,7 @@ watch([snapshot, locale], () => {
   if (module8ChartRef.value && hasGovernance.value) initModule8()
 }, { flush: 'post' })
 
-watch(() => [userStore.id, userStore.projectId, userStore.projectCode], refreshDashboard, { immediate: true })
+watch(() => [userStore.id, userStore.projectId, userStore.projectCode, userStore.permissions?.join(',')], refreshDashboard, { immediate: true })
 
 onBeforeUnmount(() => {
   revision++

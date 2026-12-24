@@ -16,10 +16,12 @@
  * See the LICENSE file in the project root for full license information.
  */
 
+import useUserStore from '@/store/system/user'
 import request from "@/utils/requestAi.js";
 
 // AI Chat Conversation API
 export const ChatConversationApi = {
+  tables: datasourceId => request({url: '/chat/conversation/tables', method: 'get', params: {datasourceId}}),
   // Get [my] chat conversation
   getChatConversationMy: (id) => {
     return request({
@@ -33,6 +35,7 @@ export const ChatConversationApi = {
     return request({
       url: `/chat/conversation`,
       method: 'post',
+      headers: { 'X-QData-Project': useUserStore().projectId },
       data: data
     });
   },

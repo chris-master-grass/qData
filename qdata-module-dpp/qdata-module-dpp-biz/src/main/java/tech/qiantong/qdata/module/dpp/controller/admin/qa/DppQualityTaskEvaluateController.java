@@ -71,6 +71,7 @@ public class DppQualityTaskEvaluateController extends BaseController {
     private IDppQualityTaskService dppQualityTaskService;
 
     @Operation(summary = "查询数据质量任务-评测规则列表")
+    @PreAuthorize("@ss.hasAnyPermi('da:qualityTask:index')")
     @GetMapping("/list")
     public CommonResult<PageResult<DppQualityTaskEvaluateRespVO>> list(DppQualityTaskEvaluatePageReqVO dppQualityTaskEvaluate) {
         PageResult<DppQualityTaskEvaluateDO> page = dppQualityTaskEvaluateService.getDppQualityTaskEvaluatePage(dppQualityTaskEvaluate);
@@ -79,6 +80,7 @@ public class DppQualityTaskEvaluateController extends BaseController {
 
     @Operation(summary = "导出数据质量任务-评测规则列表")
     @Log(title = "log.op.title.dpp.quality.evaluate", businessType = BusinessType.EXPORT)
+    @PreAuthorize("@ss.hasAnyPermi('da:qualityTask:index,da:qualityTask:info')")
     @PostMapping("/export")
     public void export(HttpServletResponse response, DppQualityTaskEvaluatePageReqVO exportReqVO) {
         exportReqVO.setPageSize(PageParam.PAGE_SIZE_NONE);
@@ -89,6 +91,7 @@ public class DppQualityTaskEvaluateController extends BaseController {
 
     @Operation(summary = "导入数据质量任务-评测规则列表")
     @Log(title = "log.op.title.dpp.quality.evaluate", businessType = BusinessType.IMPORT)
+    @PreAuthorize("@ss.hasAnyPermi('da:qualityTask:add')")
     @PostMapping("/importData")
     public AjaxResult importData(MultipartFile file, boolean updateSupport) throws Exception {
         ExcelUtil<DppQualityTaskEvaluateRespVO> util = new ExcelUtil<>(DppQualityTaskEvaluateRespVO.class);
@@ -99,6 +102,7 @@ public class DppQualityTaskEvaluateController extends BaseController {
     }
 
     @Operation(summary = "获取数据质量任务-评测规则详细信息")
+    @PreAuthorize("@ss.hasAnyPermi('da:qualityTask:index,da:qualityTask:info')")
     @GetMapping(value = "/{id}")
     public CommonResult<DppQualityTaskEvaluateRespVO> getInfo(@PathVariable("id") Long id) {
         DppQualityTaskEvaluateDO dppQualityTaskEvaluateDO = dppQualityTaskEvaluateService.getDppQualityTaskEvaluateById(id);
@@ -107,6 +111,7 @@ public class DppQualityTaskEvaluateController extends BaseController {
 
     @Operation(summary = "新增数据质量任务-评测规则")
     @Log(title = "log.op.title.dpp.quality.evaluate", businessType = BusinessType.INSERT)
+    @PreAuthorize("@ss.hasAnyPermi('da:qualityTask:add')")
     @PostMapping
     public CommonResult<Long> add(@Valid @RequestBody DppQualityTaskEvaluateSaveReqVO dppQualityTaskEvaluate) {
         dppQualityTaskEvaluate.setCreatorId(getUserId());
@@ -117,6 +122,7 @@ public class DppQualityTaskEvaluateController extends BaseController {
 
     @Operation(summary = "修改数据质量任务-评测规则")
     @Log(title = "log.op.title.dpp.quality.evaluate", businessType = BusinessType.UPDATE)
+    @PreAuthorize("@ss.hasAnyPermi('da:qualityTask:edit')")
     @PutMapping
     public CommonResult<Integer> edit(@Valid @RequestBody DppQualityTaskEvaluateSaveReqVO dppQualityTaskEvaluate) {
         dppQualityTaskEvaluate.setUpdatorId(getUserId());
@@ -127,6 +133,7 @@ public class DppQualityTaskEvaluateController extends BaseController {
 
     @Operation(summary = "删除数据质量任务-评测规则")
     @Log(title = "log.op.title.dpp.quality.evaluate", businessType = BusinessType.DELETE)
+    @PreAuthorize("@ss.hasAnyPermi('da:qualityTask:remove')")
     @DeleteMapping("/{ids}")
     public CommonResult<Integer> remove(@PathVariable Long[] ids) {
         return CommonResult.toAjax(dppQualityTaskEvaluateService.removeDppQualityTaskEvaluate(Arrays.asList(ids)));
@@ -134,6 +141,7 @@ public class DppQualityTaskEvaluateController extends BaseController {
 
     @Operation(summary = "删除数据质量任务-检验功能")
     @Log(title = "log.op.title.dpp.quality.check", businessType = BusinessType.DELETE)
+    @PreAuthorize("@ss.hasAnyPermi('da:qualityTask:edit')")
     @GetMapping("/verifyInterfaceValue")
     public CommonResult<String> verifyInterfaceValue(DppQualityTaskEvaluateSaveReqVO dppQualityTaskEvaluate) {
 
@@ -142,12 +150,14 @@ public class DppQualityTaskEvaluateController extends BaseController {
     }
 
     @Operation(summary = "删除数据质量任务-错误抽查功能")
+    @PreAuthorize("@ss.hasAnyPermi('da:qualityTask:edit')")
     @PostMapping("/validationErrorDataSql")
     public AjaxResult validationErrorDataSql(@Valid @RequestBody DppQualityTaskEvaluateSaveReqVO dppQualityTaskEvaluate) {
         return AjaxResult.success(dppQualityTaskService.validationErrorDataSql(dppQualityTaskEvaluate));
     }
 
     @Operation(summary = "删除数据质量任务-成功抽查功能")
+    @PreAuthorize("@ss.hasAnyPermi('da:qualityTask:edit')")
     @PostMapping("/validationValidDataSql")
     public AjaxResult validationValidDataSql(@Valid @RequestBody DppQualityTaskEvaluateSaveReqVO dppQualityTaskEvaluate) {
         return AjaxResult.success(dppQualityTaskService.validationValidDataSql(dppQualityTaskEvaluate));

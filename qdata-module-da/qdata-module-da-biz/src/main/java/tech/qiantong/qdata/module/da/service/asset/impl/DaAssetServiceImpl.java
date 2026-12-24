@@ -251,7 +251,7 @@ public class DaAssetServiceImpl extends ServiceImpl<DaAssetMapper, DaAssetDO> im
 
     // Import whitelist
     @Resource
-    private IDgDesensitizeWhitelistService whitelistService;
+    private tech.qiantong.qdata.module.dg.service.desensitizeRules.OutputPolicyService outputPolicy;
 
     private static final List<String> SUPPORTED_EXTENSIONS = Arrays.asList(".xlsx", ".xls", ".csv");
 
@@ -936,19 +936,18 @@ public class DaAssetServiceImpl extends ServiceImpl<DaAssetMapper, DaAssetDO> im
                     || !names.equals(physical) || names.stream().anyMatch(StringUtils::isBlank)) {
                 throw previewMappingError();
             }
-            if (DbType.getDbType(dbQueryProperty.getDbType()) == DbType.DM8) {
-                // DM interprets an unquoted 2025_01 as a constant with alias _01.
-                // Keep the shared Redis metadata and the response field names unchanged.
+            DbType dialect = DbType.getDbType(dbQueryProperty.getDbType());
+            if (dialect == DbType.DM8 || dialect == DbType.MYSQL) {
                 columns = columns.stream().map(c -> DbColumn.builder()
-                        .colName(dmIdentifier(c.getColName(), names)).build()).collect(Collectors.toList());
-                filter = dmPreviewFilter(filter, names);
+                        .colName(previewIdentifier(c.getColName(), names, dialect)).build()).collect(Collectors.toList());
+                filter = previewFilter(filter, names, dialect);
                 if (orderByList != null) {
                     for (Map order : orderByList) {
                         String direction = String.valueOf(order.get("isAsc"));
                         if (!"asc".equalsIgnoreCase(direction) && !"desc".equalsIgnoreCase(direction)) {
                             throw new IllegalArgumentException("Invalid preview sort direction");
                         }
-                        order.put("orderByColumn", dmIdentifier((String) order.get("orderByColumn"), names));
+                        order.put("orderByColumn", previewIdentifier((String) order.get("orderByColumn"), names, dialect));
                     }
                 }
             }
@@ -970,10 +969,11 @@ public class DaAssetServiceImpl extends ServiceImpl<DaAssetMapper, DaAssetDO> im
         return new ServiceException("da.asset.preview.mapping", "预览受限，资产登记字段与数据表不一致，请核对字段映射。");
     }
 
-    private static String dmIdentifier(String name, Set<String> names) {
+    private static String previewIdentifier(String name, Set<String> names, DbType dialect) {
         if (!names.contains(name)) {
             throw previewMappingError();
         }
+        if (dialect == DbType.MYSQL) return "`" + name.replace("`", "``") + "`";
         return "\"" + name.replace("\"", "\"\"") + "\"";
     }
 
@@ -981,14 +981,17 @@ public class DaAssetServiceImpl extends ServiceImpl<DaAssetMapper, DaAssetDO> im
     private static final Pattern PREVIEW_CONDITION = Pattern.compile(
             "([^\\s=><']+)\\s*(=|>)\\s*('(?:[^']++|'')*+')(?:\\s+(AND|OR)\\s+|$)");
 
-    private static String dmPreviewFilter(String filter, Set<String> names) {
+    private static String previewFilter(String filter, Set<String> names, DbType dialect) {
         if (StringUtils.isBlank(filter)) {
             return "";
         }
         Matcher matcher = PREVIEW_CONDITION.matcher(filter.trim());
         StringBuilder sql = new StringBuilder();
         while (matcher.lookingAt()) {
-            sql.append(dmIdentifier(matcher.group(1), names)).append(' ')
+            if (dialect == DbType.MYSQL && matcher.group(3).contains("\\")) {
+                throw previewMappingError();
+            }
+            sql.append(previewIdentifier(matcher.group(1), names, dialect)).append(' ')
                     .append(matcher.group(2)).append(' ').append(matcher.group(3));
             if (matcher.group(4) == null) {
                 return sql.toString();
@@ -1905,8 +1908,7 @@ public class DaAssetServiceImpl extends ServiceImpl<DaAssetMapper, DaAssetDO> im
                 Wrappers.lambdaQuery(DgDesensitizeAssetcolumnDO.class)
                         .and(q -> q.eq(DgDesensitizeAssetcolumnDO::getAssetId, assetId)
                                 .or().in(DgDesensitizeAssetcolumnDO::getAssetcolumnId, fields.keySet())));
-        Map<String, DgDesensitizeRuleDO> rules = new HashMap<>();
-        LocalDate today = LocalDate.now(DesensitizationPolicy.ZONE);
+        Map<String,Long> sensitive = new LinkedHashMap<>();
         for (DgDesensitizeAssetcolumnDO binding : bindings) {
             String field = fields.remove(binding.getAssetcolumnId());
             Long categoryId = binding.getDataCategoryId();
@@ -1914,30 +1916,17 @@ public class DaAssetServiceImpl extends ServiceImpl<DaAssetMapper, DaAssetDO> im
                     || !Boolean.TRUE.equals(binding.getValidFlag())) {
                 return null;
             }
-            DgDesensitizeRuleDO rule = dgDesensitizeRuleService.getDgDesensitizeRuleByDataCategoryId(categoryId);
-            if (!DesensitizationPolicy.applies(rule, scene) || !categoryId.equals(rule.getDataCategoryId())) {
-                return null;
-            }
-            DgDesensitizeWhitelistDO entry = whitelistService.getDgDesensitizeWhitelistByCategoryId(categoryId);
-            if (!DesensitizationPolicy.allowsPlaintext(entry, categoryId, userId, today)) {
-                rules.put(field, rule);
-            }
+            sensitive.put(field,categoryId);
         }
-
-        List<Map<String, Object>> out = new ArrayList<>(data.size());
-        for (Map<String, Object> row : data) {
-            if (!names.equals(row.keySet())) {
-                throw previewMappingError();
-            }
-            Map<String, Object> masked = new LinkedHashMap<>(row);
-            for (Map.Entry<String, DgDesensitizeRuleDO> entry : rules.entrySet()) {
-                String key = entry.getKey();
-                DgDesensitizeRuleDO rule = entry.getValue();
-                Object value = row.get(key);
-                if (value != null) {
-                    masked.put(key, DesensitizationPolicy.mask(value.toString(), rule));
-                }
-            }
+        for (DaAssetColumnDO column : cols) {
+            if (column.getSensitiveLevelId()!=null && column.getSensitiveLevelId()>0 && fields.containsKey(column.getId())) return null;
+        }
+        java.util.function.UnaryOperator<Map<String,Object>> filter=outputPolicy.resolve(null,userId,scene,names,sensitive);
+        if (filter==null) return null;
+        List<Map<String,Object>> out=new ArrayList<>(data.size());
+        for (Map<String,Object> row:data) {
+            Map<String,Object> masked=filter.apply(row);
+            if (masked==null) throw previewMappingError();
             out.add(masked);
         }
         return out;

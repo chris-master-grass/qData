@@ -49,6 +49,8 @@ public class McTableServiceImpl extends ServiceImpl<McTableMapper,McTableDO> imp
     @Resource
     private McTableMapper mcTableMapper;
     @Resource
+    private tech.qiantong.qdata.module.mc.dal.mapper.tableLog.McTableLogMapper snapshotMapper;
+    @Resource
     private McColumnMapper columnMapper;
     @Resource
     private IMcDbService dbService;
@@ -247,11 +249,22 @@ public class McTableServiceImpl extends ServiceImpl<McTableMapper,McTableDO> imp
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public Integer toggle(Long id, String status) {
-        McTableDO update = new McTableDO();
-        update.setId(id);
-        update.setStatus(status);
-        return mcTableMapper.updateById(update);
+        if (id == null || !("1".equals(status) || "0".equals(status))) throw new IllegalArgumentException("Invalid status");
+        McTableDO table = mcTableMapper.selectOne(com.baomidou.mybatisplus.core.toolkit.Wrappers.lambdaQuery(McTableDO.class)
+                .eq(McTableDO::getId,id).last("FOR UPDATE"));
+        if (table == null) throw new org.springframework.security.access.AccessDeniedException("Table unavailable");
+        Long logId = null;
+        if ("1".equals(status)) {
+            logId = snapshotMapper.latest(id,table.getDbId(),table.getDatasourceId(),table.getTaskId());
+            if (logId == null || snapshotMapper.complete(logId) != 1)
+                throw new tech.qiantong.qdata.common.exception.ServiceException("mc.snapshot.missing", "最新快照不完整，暂时无法定版");
+        }
+        return mcTableMapper.update(null, com.baomidou.mybatisplus.core.toolkit.Wrappers.lambdaUpdate(McTableDO.class)
+            .eq(McTableDO::getId,id).set(McTableDO::getStatus,status)
+            .set(McTableDO::getReleasedLogId,logId)
+            .set(McTableDO::getReleasedVersion,logId == null ? null : table.getVersion()));
     }
 
     @Override

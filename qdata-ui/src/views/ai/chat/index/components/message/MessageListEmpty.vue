@@ -33,8 +33,8 @@
             :autosize="{ minRows: 3 }"
             class="prompt-input"
             v-model="value"
-            @keydown.enter.native="handleSendByKeydown"
-            @keydown.shift.enter.native="addNewLine"
+            @keydown.enter="handleSendByKeydown"
+
             :placeholder="td('ai.chat.inputPlaceholder')"
           />
           <div class="prompt-btns">
@@ -104,11 +104,10 @@
               </el-select>
             </div>
             <div class="footer-right">
-              <img
-                src="@/assets/images/ai/action-send.png"
-                class="btn-send"
-                @click="handlerPromptClick"
-              />
+              <el-button text circle :disabled="!canSend" :aria-label="td('ai.chat.send')"
+                @click="handlerPromptClick">
+                <img src="@/assets/images/ai/action-send.png" class="btn-send" alt="" />
+              </el-button>
             </div>
           </div>
         </form>
@@ -133,12 +132,12 @@ const { td } = useDefaultLang();
 const emits = defineEmits([
   "onPrompt",
   "enter",
-  "shift-enter",
   "update:modelValue",
   "update:selectedModelId",
   "update:chatType",
 ]);
 const props = defineProps({
+  canSend: Boolean,
   modelValue: String,
   datasourceId: [String, Number],
   factTableName: String,
@@ -211,20 +210,21 @@ const handlerPromptClick = async () => {
     message.msgWarning(td('ai.chat.configureDataScopeFirst'));
     return;
   }
+  if (!props.canSend) return;
   emits("onPrompt", value.value, selectedModelId.value, chatType.value);
 };
 
 const handleSendByKeydown = async (event) => {
+  if(event.isComposing || event.shiftKey) return
   if (!props.datasourceId || !props.factTableName) {
     message.msgWarning(td('ai.chat.configureDataScopeFirst'));
     return;
   }
+  if (!props.canSend) return;
   emits("enter", event, selectedModelId.value, chatType.value);
 };
 
-const addNewLine = async (event) => {
-  emits("shift-enter", event);
-};
+
 </script>
 <style scoped lang="scss">
 .chat-empty {

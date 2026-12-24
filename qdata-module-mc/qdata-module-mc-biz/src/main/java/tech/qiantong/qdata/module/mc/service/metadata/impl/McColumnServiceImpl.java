@@ -63,13 +63,7 @@ public class McColumnServiceImpl extends ServiceImpl<McColumnMapper, McColumnDO>
     @Override
     public List<McColumnDO> createMcColumnList(List<McColumnSaveReqVO> createReqVO) {
         List<McColumnDO> columnDO = BeanUtils.toBean(createReqVO, McColumnDO.class);
-        if (null != columnDO && columnDO.size() > 0) {
-            for (McColumnDO mcColumnDO : columnDO) {
-                // Get database metadata information, including database type
-                mcColumnDO = reMcColumnDO(mcColumnDO);
-            }
-        }
-        mcColumnMapper.insertBatch(columnDO);
+        if (!mcColumnMapper.insertBatch(columnDO)) throw new IllegalStateException("Column write failed");
         return columnDO;
     }
 
@@ -130,7 +124,7 @@ public class McColumnServiceImpl extends ServiceImpl<McColumnMapper, McColumnDO>
     @Override
     public int removeMcColumn(McColumnRespVO mcColumnRespVO) {
 
-        MPJLambdaWrapper<McColumnDO> wrapper = new MPJLambdaWrapper<>();
+        com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<McColumnDO> wrapper = Wrappers.lambdaQuery();
         wrapper.eq(McColumnDO::getTaskId, mcColumnRespVO.getTaskId())
                 .eq(McColumnDO::getTableId, mcColumnRespVO.getTableId())
                 .eq(McColumnDO::getDelFlag, "0");
@@ -175,7 +169,7 @@ public class McColumnServiceImpl extends ServiceImpl<McColumnMapper, McColumnDO>
     @Override
     public List<McColumnRespVO> getMcColumnList(McColumnRespVO mcColumnRespVO) {
 
-        MPJLambdaWrapper<McColumnDO> wrapper = new MPJLambdaWrapper<>();
+        com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<McColumnDO> wrapper = Wrappers.lambdaQuery();
         wrapper.eq(McColumnDO::getTaskId, mcColumnRespVO.getTaskId())
                 .eq(McColumnDO::getTableId, mcColumnRespVO.getTableId())
                 .eq(McColumnDO::getDelFlag, "0");

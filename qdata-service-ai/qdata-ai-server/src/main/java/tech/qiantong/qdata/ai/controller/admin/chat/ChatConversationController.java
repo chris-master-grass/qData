@@ -62,10 +62,27 @@ public class ChatConversationController extends BaseController {
     @Resource
     private IChatConversationService chatConversationService;
 
+    @Resource
+    private tech.qiantong.qdata.ai.core.service.impl.ObservationScope scope;
+
+    @GetMapping("/tables")
+    public CommonResult<List<java.util.Map<String,String>>> tables(@RequestParam("datasourceId") Long datasourceId) {
+        scope.requireSource(getUserId(), datasourceId);
+        var tables = new java.util.ArrayList<java.util.Map<String,String>>();
+        tables.add(java.util.Map.of("tableName","water_observation","tableComment","水位观测"));
+        if (scope.canJoin(getUserId())) tables.add(java.util.Map.of("tableName","station_registry","tableComment","站点分区"));
+        return CommonResult.success(tables);
+    }
+
     @Operation(summary = "查询ai聊天对话列表")
     @GetMapping("/myList")
     public CommonResult<List<AiChatConversationRespVO>> myList() {
         List<AiChatConversationDO> list = aiChatConversationService.getChatConversationListByUserId(getUserId());
+        Long actor = getUserId();
+        list = list.stream().filter(row -> {
+            try { scope.requireCurrent(row,actor); return true; }
+            catch (ServiceException denied) { return false; }
+        }).toList();
         return CommonResult.success(BeanUtils.toBean(list, AiChatConversationRespVO.class));
     }
 
@@ -73,13 +90,22 @@ public class ChatConversationController extends BaseController {
     @PreAuthorize("@ss.hasPermi('app:chat:conversation:query')")
     @GetMapping(value = "/{id}")
     public CommonResult<AiChatConversationRespVO> getInfo(@PathVariable("id") Long id) {
-        AiChatConversationDO aiChatConversationDO = aiChatConversationService.getAiChatConversationById(id);
+        AiChatConversationDO aiChatConversationDO = owned(id);
         return CommonResult.success(BeanUtils.toBean(aiChatConversationDO, AiChatConversationRespVO.class));
+    }
+
+    private AiChatConversationDO owned(Long id) {
+        AiChatConversationDO row = aiChatConversationService.getAiChatConversationById(id);
+        if (row == null || !getUserId().equals(row.getUserId())) throw new ServiceException("ai.scope.denied","会话不可用");
+        scope.requireCurrent(row,getUserId());
+        return row;
     }
 
     @Operation(summary = "新增ai聊天对话")
     @PostMapping
     public CommonResult<AiChatConversationSaveRespVO> add(@Valid @RequestBody AiChatConversationSaveReqVO appChatConversation) {
+        appChatConversation.setId(null);
+        appChatConversation.setUserId(getUserId());
         appChatConversation.setCreatorId(getUserId());
         appChatConversation.setCreateBy(getNickName());
         appChatConversation.setCreateTime(DateUtil.date());
@@ -91,6 +117,11 @@ public class ChatConversationController extends BaseController {
     @Operation(summary = "修改ai聊天对话")
     @PutMapping
     public CommonResult<Integer> edit(@Valid @RequestBody AiChatConversationSaveReqVO appChatConversation) {
+        AiChatConversationDO original = owned(appChatConversation.getId());
+        appChatConversation.setUserId(getUserId());
+        appChatConversation.setDatasourceId(original.getDatasourceId());
+        appChatConversation.setFactTableName(original.getFactTableName());
+        appChatConversation.setDimensionTable(original.getDimensionTable());
         appChatConversation.setUpdatorId(getUserId());
         appChatConversation.setUpdateBy(getNickName());
         appChatConversation.setUpdateTime(DateUtil.date());
@@ -100,6 +131,7 @@ public class ChatConversationController extends BaseController {
     @Operation(summary = "删除ai聊天对话")
     @DeleteMapping("/{ids}")
     public CommonResult<Integer> remove(@PathVariable("ids") Long[] ids) {
+        for (Long id : ids) owned(id);
         return CommonResult.toAjax(aiChatConversationService.removeAiChatConversation(Arrays.asList(ids)));
     }
 
@@ -109,6 +141,11 @@ public class ChatConversationController extends BaseController {
         if (StringUtils.isBlank(appChatConversation.getAssociations())) {
             throw new ServiceException("ai.error.relation.required", "Please configure the relationship.");
         }
+        AiChatConversationDO original = owned(appChatConversation.getId());
+        appChatConversation.setUserId(getUserId());
+        appChatConversation.setDatasourceId(original.getDatasourceId());
+        appChatConversation.setFactTableName(original.getFactTableName());
+        appChatConversation.setDimensionTable(original.getDimensionTable());
         appChatConversation.setUpdatorId(getUserId());
         appChatConversation.setUpdateBy(getNickName());
         appChatConversation.setUpdateTime(DateUtil.date());

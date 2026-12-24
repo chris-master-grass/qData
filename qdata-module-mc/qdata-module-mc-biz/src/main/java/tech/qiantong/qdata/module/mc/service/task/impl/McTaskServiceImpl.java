@@ -635,6 +635,9 @@ public class McTaskServiceImpl extends ServiceImpl<McTaskMapper, McTaskDO> imple
                     }
                 }
             }
+            if (instance.getFailCount() != null && instance.getFailCount() > 0) {
+                throw new IllegalStateException("Incomplete metadata collection");
+            }
             markSuccess(instance);
             safeLog(instanceId, taskId, MessageUtils.messageEn("mc.log.task.success"));
             return true;
@@ -922,7 +925,7 @@ public class McTaskServiceImpl extends ServiceImpl<McTaskMapper, McTaskDO> imple
                 });
             }
 
-            List<Long> collect = mcDbByTaskId.stream().map(a -> a.getId()).collect(Collectors.toList());
+            List<Long> collect = dbsOnlyInResp.stream().map(a -> a.getId()).collect(Collectors.toList());
 
             List<McTableRespVO> mcTableByDbId = mcTableService.getMcTableByDbId(collect);
             if (CollectionUtils.isNotEmpty(mcTableByDbId)) {
@@ -1080,7 +1083,7 @@ public class McTaskServiceImpl extends ServiceImpl<McTaskMapper, McTaskDO> imple
         Map<String, List<DbColumn>> tableColumnMap = columns.stream()
                 .collect(Collectors.groupingBy(DbColumn::getTableName));
 
-        List<McColumnSaveReqVO> mcColumnReqDTOList = new ArrayList<>();
+
         List<Long> updateTableIds = new ArrayList<>();
         // 3. Table loop
         for (McTableSaveReqVO table : mcTables) {
@@ -1092,6 +1095,7 @@ public class McTaskServiceImpl extends ServiceImpl<McTaskMapper, McTaskDO> imple
                     safeLog(instanceId, taskId,
                             MessageUtils.messageEn("mc.log.db.table.skip", fullTableName,
                                     StringUtils.defaultIfBlank(blacklist, MessageUtils.messageEn("mc.log.blacklist.empty"))));
+                    totalCount--;
                     continue;
                 }
 
@@ -1116,14 +1120,12 @@ public class McTaskServiceImpl extends ServiceImpl<McTaskMapper, McTaskDO> imple
 
             try {
 
-                TableProcessResult result = mcTableTxService.runInNewTx(() -> doProcessSingleTable(task, instance, dbScope, table, tableRespDTOList, finalDbColumns));
-//                TableProcessResult result = doProcessSingleTable(task, instance, dbScope, table, tableRespDTOList, dbColumns);
-                //
+                TableProcessResult result = mcTableTxService.runInNewTx(() -> doProcessSingleTable(task, instance, dbScope, table, finalDbColumns));
                 if (result != null) {
                     addCount = addCount + result.getAddCount();
                     updateCount = updateCount + result.getUpdateCount();
                     successCount = successCount + result.getSuccessCount();
-                    mcColumnReqDTOList.addAll(result.getMcColumnReqList());
+
                     if (result.getUpdateCount() != 0 || result.getAddCount() != 0) {
                         updateTableIds.add(table.getId());
                     }
@@ -1139,12 +1141,6 @@ public class McTaskServiceImpl extends ServiceImpl<McTaskMapper, McTaskDO> imple
         //Update the number of data rows in the database based on the sum of the number of rows in the table
         mcTableTxService.runInNewTx(() -> mcDbMapper.updateDataRowCountById(dbScope.getId()));
 
-        if (CollectionUtils.isNotEmpty(mcColumnReqDTOList)) {
-            List<McColumnDO> columnDOList = mcTableTxService.runInNewTx(() -> mcColumnService.createMcColumnList(mcColumnReqDTOList));
-
-            //Add field change version logging
-            mcTableTxService.runInNewTx(() -> mcColumnLogService.createMcColumnLog(columnDOList));
-        }
         //Update the number of fields in the metadata table
         mcTableTxService.runInNewTx(() -> mcDbMapper.updateColumnCountByDbId(dbScope.getId()));
 
@@ -1185,7 +1181,7 @@ public class McTaskServiceImpl extends ServiceImpl<McTaskMapper, McTaskDO> imple
         return new TableProcessResult(addCount, delCount, updateCount, totalCount, successCount, updateTableIds);
     }
 
-    private TableProcessResult doProcessSingleTable(McTaskRespVO task, McTaskInstanceDO instance, McDbSaveReqVO dbScope, McTableSaveReqVO table, List<McTableRespVO> tableRespDTOList, List<DbColumn> columns) {
+    private TableProcessResult doProcessSingleTable(McTaskRespVO task, McTaskInstanceDO instance, McDbSaveReqVO dbScope, McTableSaveReqVO table, List<DbColumn> columns) {
         Long taskId = task.getId();
         Long instanceId = instance.getId();
         Long addCount = 0L;
@@ -1204,27 +1200,42 @@ public class McTaskServiceImpl extends ServiceImpl<McTaskMapper, McTaskDO> imple
 
         safeLog(instanceId, taskId, MessageUtils.messageEn("mc.log.table.columns.detail", table.getTableName(), columns.size()));
 
-        McTableRespVO matched = findMatchedTable(table, tableRespDTOList);
-
+        // Lock and re-read inside this table's transaction. A retry may have an old database-wide list.
+        McTableDO current = mcTableMapper.selectOne(com.baomidou.mybatisplus.core.toolkit.Wrappers
+                .lambdaQuery(McTableDO.class).eq(McTableDO::getDbId, table.getDbId())
+                .eq(McTableDO::getTaskId, taskId).eq(McTableDO::getTableName, table.getTableName())
+                .last("FOR UPDATE"));
+        McTableRespVO matched = current == null ? null : BeanUtils.toBean(current, McTableRespVO.class);
+        if (mcTableLogService.hasSnapshot(instanceId, table)) {
+            safeLog(instanceId, taskId, "Snapshot already committed: " + table.getTableName());
+            return new TableProcessResult(0L, 0L, 1L, new ArrayList<>());
+        }
+        table.setColumnCount((long) columnReqDTOS.size());
         if (matched != null) {
 
             safeLog(instanceId, taskId, MessageUtils.messageEn("mc.log.table.exist", table.getTableName()));
 
             table.setId(matched.getId());
+            table.setStatus(matched.getStatus());
 
             List<McColumnRespVO> mcColumnRespDTOList = getMcColumnByTaskId(table, instance, dbScope);
 
             boolean updated = isTableUpdated(table, matched, columnReqDTOS, mcColumnRespDTOList);
-            boolean updated2 = isTableUpdated2(table, matched);
-            if (updated || updated2) {
+            String indexes = readIndexes(current);
+            boolean indexChanged = indexes != null && !StringUtils.defaultString(current.getTbIndex()).equals(indexes);
+            if (indexChanged) {
+                table.setTbIndex(indexes);
+                table.setUpdateMsg(StringUtils.defaultString(table.getUpdateMsg()) + " Index changed");
+                if (StringUtils.isBlank(table.getUpdateType())) table.setUpdateType("3");
+            }
+            if (updated || indexChanged) {
 
                 safeLog(instanceId, taskId, MessageUtils.messageEn("mc.log.table.changed", table.getTableName()));
 
                 updateCount++;//11
 
-                mcTableTxService.runInNewTx(() -> mcTableService.updateMcTable(table));
-//                mcTableService.updateMcTable(table);
-
+                table.setVersion(matched.getVersion() == null ? 1 : matched.getVersion() + 1);
+                if (mcTableService.updateMcTable(table) != 1) throw new IllegalStateException("Table changed");
                 safeLog(instanceId, taskId, MessageUtils.messageEn("mc.log.table.updated", table.getTableName()));
 
                 removeMcColumn(table, instance, dbScope);
@@ -1238,8 +1249,8 @@ public class McTaskServiceImpl extends ServiceImpl<McTaskMapper, McTaskDO> imple
 
             safeLog(instanceId, taskId, MessageUtils.messageEn("mc.log.table.new", table.getTableName()));
 
-            Long mcTableId = mcTableTxService.runInNewTx(() -> mcTableService.createMcTable(table));
-//            Long mcTableId = mcTableService.createMcTable(table);
+            table.setTbIndex(readIndexes(BeanUtils.toBean(table, McTableDO.class)));
+            Long mcTableId = mcTableService.createMcTable(table);
 
             safeLog(instanceId, taskId, MessageUtils.messageEn("mc.log.table.created", mcTableId, table.getTableName()));
 
@@ -1249,7 +1260,7 @@ public class McTaskServiceImpl extends ServiceImpl<McTaskMapper, McTaskDO> imple
             columnReqDTOS.forEach(columnReqDTO -> columnReqDTO.setVersion(1));
         }
         //Add table version change record
-        Long mcTableLogId = mcTableTxService.runInNewTx(() -> mcTableLogService.createMcTableLog(table));
+        Long mcTableLogId = mcTableLogService.createSnapshot(table, instanceId, columnReqDTOS.size());
 
         for (McColumnSaveReqVO columnReqDTO : columnReqDTOS) {
             columnReqDTO.setTableId(table.getId());
@@ -1257,12 +1268,18 @@ public class McTaskServiceImpl extends ServiceImpl<McTaskMapper, McTaskDO> imple
             columnReqDTO.setTbPartitionKey(table.getPartitionKey());
         }
 
+        List<McColumnDO> saved = mcColumnService.createMcColumnList(columnReqDTOS);
+        if (saved.size() != columns.size() || saved.stream().anyMatch(c -> c.getId() == null
+                || !mcTableLogId.equals(c.getMcTableLogId()))) throw new IllegalStateException("Incomplete field set");
+        mcColumnLogService.createMcColumnLog(saved);
+        mcTableLogService.verifySnapshot(mcTableLogId);
+        safeLog(instanceId, taskId, "Snapshot " + mcTableLogId + ", fields " + saved.size());
         safeLog(instanceId, taskId, MessageUtils.messageEn("mc.log.table.columns.processed", table.getTableName(), columnReqDTOS.size()));
 
         successCount++;
 
 
-        return new TableProcessResult(addCount, updateCount, successCount, columnReqDTOS);
+        return new TableProcessResult(addCount, updateCount, successCount, new ArrayList<>());
     }
 
 
@@ -1379,52 +1396,13 @@ public class McTaskServiceImpl extends ServiceImpl<McTaskMapper, McTaskDO> imple
         return result;
     }
 
-    private boolean isTableUpdated2(McTableSaveReqVO reqTable, McTableRespVO respTable) {
-        boolean result = false;
-        StringBuilder updateMsg = new StringBuilder();
-        Set<String> type = new HashSet<>();//Change type collection
-
-        // Check whether the index field has changed and whether the storage size has changed. respTables is the data in the matched table.
-        McTableDO mcTableDO = BeanUtils.toBean(respTable, McTableDO.class);
-        // Get the index fields and storage size originally stored in the table
-        String tbIndex = mcTableDO.getTbIndex();
-        Integer storageSize = mcTableDO.getStorageSize();
-        if (storageSize == null) {
-            storageSize = 0;
-        }
-        // Get database metadata information, including database type
-        McDbDO mcDbDO = mcDbMapper.findById(mcTableDO.getDbId());
-        if (mcDbDO != null) {
-            // Use the database dialect to obtain the number of rows, indexes, partition fields and other information of the table
-            DatabaseDialect dialect = DatabaseDialectFactory.getDialect(mcDbDO);
-            if (dialect != null) {
-                // Obtain table metadata information in batches
-                DatabaseDialect.TableMetadata metadata = dialect.getTableMetadata(mcDbDO, mcTableDO.getTableName());
-                // Compare index fields and storage size
-                if (StringUtils.isNotBlank(tbIndex) && !tbIndex.equals(metadata.getIndexes())) {
-                    result = true;
-                    updateMsg.append("Table index fields changed; previous indexes: ")
-                            .append(tbIndex)
-                            .append(", new index fields: ")
-                            .append(metadata.getIndexes())
-                            .append(";\n");
-                    type.add("3");
-                }
-
-                if (metadata.getTableSize() != null && storageSize != metadata.getTableSize().intValue()) {
-                    result = true;
-                    updateMsg.append("Table storage size changed; previous size: ")
-                            .append(storageSize)
-                            .append(", new size: ")
-                            .append(metadata.getTableSize())
-                            .append(";\n");
-                    type.add("4");
-                }
-            }
-        }
-        reqTable.setUpdateMsg(updateMsg.toString());
-        reqTable.setUpdateType(String.join(",", type));
-        return result;
+    private String readIndexes(McTableDO table) {
+        McDbDO db = mcDbMapper.findById(table.getDbId());
+        if (db == null) return null;
+        DatabaseDialect dialect = DatabaseDialectFactory.getDialect(db);
+        if (dialect == null) return null;
+        DatabaseDialect.TableMetadata metadata = dialect.getTableMetadata(db, table.getTableName());
+        return metadata == null ? null : metadata.getIndexes();
     }
 
     private boolean isColumnUpdated(McColumnSaveReqVO req, McColumnRespVO resp) {
@@ -1582,20 +1560,6 @@ public class McTaskServiceImpl extends ServiceImpl<McTaskMapper, McTaskDO> imple
             }
         }
         return result;
-    }
-
-
-    private McTableRespVO findMatchedTable(McTableSaveReqVO req, List<McTableRespVO> tableRespDTOList) {
-        if (req == null || CollectionUtils.isEmpty(tableRespDTOList)) {
-            return null;
-        }
-
-        for (McTableRespVO resp : tableRespDTOList) {
-            if (Objects.equals(req.getDbId(), resp.getDbId()) && Objects.equals(req.getTableName(), resp.getTableName())) {
-                return resp;
-            }
-        }
-        return null;
     }
 
 

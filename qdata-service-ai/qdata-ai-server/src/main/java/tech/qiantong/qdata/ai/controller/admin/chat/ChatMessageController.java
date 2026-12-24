@@ -59,6 +59,8 @@ public class ChatMessageController extends BaseController {
 
     @Resource
     private IChatMessageService chatMessageService;
+    @Resource
+    private tech.qiantong.qdata.ai.core.service.impl.ObservationScope scope;
 
     @Resource
     private IAiChatMessageService aiChatMessageService;
@@ -69,10 +71,10 @@ public class ChatMessageController extends BaseController {
     @Operation(summary = "发送消息（流式）", description = "流式返回，响应较快")
     @PostMapping(value = "/send-stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public Flux<CommonResult<ChatMessageSendRespVO>> sendChatMessageStream(@RequestBody ChatMessageSendReqVO sendReqVO) {
-        return chatMessageService.sendChatMessageStream(sendReqVO, 1l)
+        return chatMessageService.sendChatMessageStream(sendReqVO, getUserId())
                 .map(CommonResult::success)
                 // Error conversion
-                .onErrorResume(e -> Flux.just(CommonResult.error(GlobalErrorCodeConstants.ERROR.getCode(), e.getMessage())));
+                .onErrorResume(e -> Flux.just(CommonResult.error(GlobalErrorCodeConstants.ERROR.getCode(), "查询未完成，请检查授权范围、日期和模型服务")));
     }
 
     @Operation(summary = "获得指定对话的消息列表")
@@ -83,20 +85,38 @@ public class ChatMessageController extends BaseController {
         if (conversation == null || ObjUtil.notEqual(conversation.getUserId(), getUserId())) {
             return CommonResult.success(Collections.emptyList());
         }
+        scope.requireCurrent(conversation,getUserId());
         List<AiChatMessageDO> messageDOList = aiChatMessageService.list(Wrappers.lambdaQuery(AiChatMessageDO.class)
-                .eq(AiChatMessageDO::getConversationId, conversationId));
+                .eq(AiChatMessageDO::getConversationId, conversationId)
+                .eq(AiChatMessageDO::getUserId,getUserId()).orderByAsc(AiChatMessageDO::getId));
         return CommonResult.success(BeanUtils.toBean(messageDOList, AiChatMessageRespVO.class));
     }
 
     @Operation(summary = "删除ai聊天消息")
     @DeleteMapping("/{ids}")
     public CommonResult<Integer> remove(@PathVariable("ids") Long[] ids) {
-        return CommonResult.toAjax(aiChatMessageService.removeAiChatMessage(Arrays.asList(ids)));
+        java.util.Set<Long> remove=new java.util.HashSet<>();
+        for(Long id:ids) {
+            AiChatMessageDO row=aiChatMessageService.getById(id);
+            if(row==null || !getUserId().equals(row.getUserId()))
+                throw new org.springframework.security.access.AccessDeniedException("Message unavailable");
+            scope.requireCurrent(aiChatConversationService.getAiChatConversationById(row.getConversationId()),getUserId());
+            Long parent=row.getReplyId()==null || row.getReplyId()<=0 ? row.getId() : row.getReplyId();
+            for(AiChatMessageDO item:aiChatMessageService.getChatMessageListByConversationId(row.getConversationId())) {
+                if(getUserId().equals(item.getUserId()) && (id.equals(item.getId()) || parent.equals(item.getId()) ||
+                        parent.equals(item.getReplyId()))) remove.add(item.getId());
+            }
+        }
+        return CommonResult.toAjax(aiChatMessageService.removeAiChatMessage(remove));
     }
 
     @Operation(summary = "清空会话聊天消息")
     @DeleteMapping("/deleteByConversationId")
     public CommonResult<Integer> deleteByConversationId(@RequestParam("conversationId") Long conversationId) {
+        AiChatConversationDO conversation = aiChatConversationService.getAiChatConversationById(conversationId);
+        if (conversation == null || !getUserId().equals(conversation.getUserId()))
+            throw new org.springframework.security.access.AccessDeniedException("Conversation unavailable");
+        scope.requireCurrent(conversation,getUserId());
         aiChatMessageService.remove(Wrappers.lambdaQuery(AiChatMessageDO.class)
                 .eq(AiChatMessageDO::getConversationId, conversationId));
         return CommonResult.success(null);

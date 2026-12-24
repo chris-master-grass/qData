@@ -115,6 +115,7 @@ public class DgDesensitizeWhitelistServiceImpl  extends ServiceImpl<DgDesensitiz
     }
 
     private void validate(DgDesensitizeWhitelistDO record) {
+        record.setPreviewApproved(Boolean.TRUE.equals(record.getPreviewApproved()));
         DgDataCategoryDO category = record.getDataCategoryId() == null ? null
                 : dgDataCategoryMapper.selectById(record.getDataCategoryId());
         if (category == null || !Boolean.TRUE.equals(category.getValidFlag())

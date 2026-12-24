@@ -1,0 +1,8 @@
+{
+  "id": 13, "version": "v1", "category": "HYD", "name": "断面日内有效水位",
+  "path": "/water/daily", "method": "GET",
+  "config": {"sourceId":"12","apiServiceType":"2","tableName":"water_observation","sqlText":"SELECT water_level_m FROM water_observation WHERE water_level_m IS NOT NULL ${ AND obs_date = :obs_date } ORDER BY observed_at,station_code"},
+  "request": [{"paramName":"obs_date","paramType":"1","nullable":"0","paramComment":"观测日期 YYYY-MM-DD","exampleValue":"2026-12-01"}],
+  "response": [{"fieldName":"water_level_m","fieldComment":"实测水位（米）"}],
+  "review": [{"schema":"basin","table":"water_observation","column":"water_level_m","alias":"water_level_m","decision":"PUBLIC"}]
+}

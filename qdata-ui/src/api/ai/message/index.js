@@ -16,6 +16,7 @@
  * See the LICENSE file in the project root for full license information.
  */
 
+import useUserStore from '@/store/system/user'
 import request from '@/utils/requestAi.js';
 import { fetchEventSource } from '@microsoft/fetch-event-source';
 import { getToken } from '@/utils/auth';
@@ -56,7 +57,8 @@ export const ChatMessageApi = {
         modelId,
         onMessage,
         onError,
-        onClose
+        onClose,
+        requestId
     ) => {
         const token = getToken();
         return fetchEventSource(`${import.meta.env.VITE_APP_BASE_AI}/chat/message/send-stream`, {
@@ -67,6 +69,8 @@ export const ChatMessageApi = {
             },
             openWhenHidden: true,
             body: JSON.stringify({
+                requestId,
+                projectId: useUserStore().projectId,
                 conversationId,
                 modelId,
                 contextFlag,

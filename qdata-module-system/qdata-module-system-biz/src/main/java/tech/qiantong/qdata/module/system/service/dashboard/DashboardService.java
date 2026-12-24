@@ -94,6 +94,8 @@ public class DashboardService {
             if (data != null) {
                 return new Metric<>("ok", data);
             }
+        } catch (org.springframework.dao.QueryTimeoutException ex) {
+            return new Metric<>("timeout", null);
         } catch (DataAccessException ex) {
             log.warn("Dashboard metric unavailable", ex);
         }

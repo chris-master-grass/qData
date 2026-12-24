@@ -424,7 +424,7 @@ function toReportCard(item) {
       : [];
     let columns = [];
     if (rows.length > 0) {
-      const keys = Object.keys(rows[0] || {});
+      const keys = raw.selectColumn?.length ? raw.selectColumn : Object.keys(rows[0] || {});
       const labels = Array.isArray(raw?.detailData?.label)
         ? raw.detailData.label
         : [];
@@ -468,7 +468,7 @@ function toReportCard(item) {
         (yAxisDataArr.length > 0 && yAxisDataArr.some(isChatDataValid)));
 
     // If it is a smart chart (rt === 2) or a smart question and answer with structured data, build Tabs
-    if (rt === 2 || hasChartData) {
+    if (hasChartData) {
       let chartType = "bar";
       if (dataType === 2) chartType = "line";
       if (dataType === 3) chartType = "pie";
@@ -477,7 +477,7 @@ function toReportCard(item) {
       if (yAxisDataArr.length > 0) {
         yAxisDataArr.forEach((data, index) => {
           series.push({
-            name: td('ai.chat.dataLabel', { n: index + 1 }),
+            name: raw?.detailData?.label?.[index+1] || td('ai.chat.dataLabel', { n: index + 1 }),
             data: data,
           });
         });

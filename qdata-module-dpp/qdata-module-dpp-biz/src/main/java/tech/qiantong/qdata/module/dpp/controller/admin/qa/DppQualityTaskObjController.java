@@ -62,6 +62,7 @@ public class DppQualityTaskObjController extends BaseController {
     private IDppQualityTaskObjService dppQualityTaskObjService;
 
     @Operation(summary = "查询数据质量任务-稽查对象列表")
+    @PreAuthorize("@ss.hasAnyPermi('da:qualityTask:index')")
     @GetMapping("/list")
     public CommonResult<PageResult<DppQualityTaskObjRespVO>> list(DppQualityTaskObjPageReqVO dppQualityTaskObj) {
         PageResult<DppQualityTaskObjDO> page = dppQualityTaskObjService.getDppQualityTaskObjPage(dppQualityTaskObj);
@@ -70,6 +71,7 @@ public class DppQualityTaskObjController extends BaseController {
 
     @Operation(summary = "导出数据质量任务-稽查对象列表")
     @Log(title = "log.op.title.dpp.quality.obj", businessType = BusinessType.EXPORT)
+    @PreAuthorize("@ss.hasAnyPermi('da:qualityTask:index,da:qualityTask:info')")
     @PostMapping("/export")
     public void export(HttpServletResponse response, DppQualityTaskObjPageReqVO exportReqVO) {
         exportReqVO.setPageSize(PageParam.PAGE_SIZE_NONE);
@@ -80,6 +82,7 @@ public class DppQualityTaskObjController extends BaseController {
 
     @Operation(summary = "导入数据质量任务-稽查对象列表")
     @Log(title = "log.op.title.dpp.quality.obj", businessType = BusinessType.IMPORT)
+    @PreAuthorize("@ss.hasAnyPermi('da:qualityTask:add')")
     @PostMapping("/importData")
     public AjaxResult importData(MultipartFile file, boolean updateSupport) throws Exception {
         ExcelUtil<DppQualityTaskObjRespVO> util = new ExcelUtil<>(DppQualityTaskObjRespVO.class);
@@ -90,6 +93,7 @@ public class DppQualityTaskObjController extends BaseController {
     }
 
     @Operation(summary = "获取数据质量任务-稽查对象详细信息")
+    @PreAuthorize("@ss.hasAnyPermi('da:qualityTask:index,da:qualityTask:info')")
     @GetMapping(value = "/{id}")
     public CommonResult<DppQualityTaskObjRespVO> getInfo(@PathVariable("id") Long id) {
         DppQualityTaskObjDO dppQualityTaskObjDO = dppQualityTaskObjService.getDppQualityTaskObjById(id);
@@ -98,6 +102,7 @@ public class DppQualityTaskObjController extends BaseController {
 
     @Operation(summary = "新增数据质量任务-稽查对象")
     @Log(title = "log.op.title.dpp.quality.obj", businessType = BusinessType.INSERT)
+    @PreAuthorize("@ss.hasAnyPermi('da:qualityTask:add')")
     @PostMapping
     public CommonResult<Long> add(@Valid @RequestBody DppQualityTaskObjSaveReqVO dppQualityTaskObj) {
         dppQualityTaskObj.setCreatorId(getUserId());
@@ -108,6 +113,7 @@ public class DppQualityTaskObjController extends BaseController {
 
     @Operation(summary = "修改数据质量任务-稽查对象")
     @Log(title = "log.op.title.dpp.quality.obj", businessType = BusinessType.UPDATE)
+    @PreAuthorize("@ss.hasAnyPermi('da:qualityTask:edit')")
     @PutMapping
     public CommonResult<Integer> edit(@Valid @RequestBody DppQualityTaskObjSaveReqVO dppQualityTaskObj) {
         dppQualityTaskObj.setUpdatorId(getUserId());
@@ -118,6 +124,7 @@ public class DppQualityTaskObjController extends BaseController {
 
     @Operation(summary = "删除数据质量任务-稽查对象")
     @Log(title = "log.op.title.dpp.quality.obj", businessType = BusinessType.DELETE)
+    @PreAuthorize("@ss.hasAnyPermi('da:qualityTask:remove')")
     @DeleteMapping("/{ids}")
     public CommonResult<Integer> remove(@PathVariable Long[] ids) {
         return CommonResult.toAjax(dppQualityTaskObjService.removeDppQualityTaskObj(Arrays.asList(ids)));

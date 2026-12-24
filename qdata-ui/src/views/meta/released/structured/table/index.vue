@@ -61,6 +61,7 @@ import { listTable } from "@/api/mc/unreleased/table";
 
 import { useRouter } from "vue-router";
 import { listDb } from "@/api/mc/unreleased/db";
+import { versionFilter } from "@/views/meta/versionFilter.mjs";
 import SourceSystemTree from "@/views/mc/task/structured/components/SourceSystemTree.vue";
 
 const { td } = useDefaultLang();
@@ -200,13 +201,14 @@ const tableStroe = reactive({
   ],
   func: listTable,
   params: {
-    // status: "1",
+    status: "1",
     dataType: 1,
   },
   events: {
+    formatParams: params => versionFilter(params, "releasedVersion"),
     formatData: function (data) {
       data.forEach((item) => {
-        item.version = proxy.formatVersion(item.version);
+        item.version = item.releasedVersion ? proxy.formatVersion(item.releasedVersion) : "—";
       });
       return data;
     },
@@ -215,6 +217,11 @@ const tableStroe = reactive({
 
 const searchStore = reactive({
   items: [
+    {
+      label: td("meta.released.structured.table.version"),
+      prop: "releasedVersion",
+      component: { is: "input", placeholder: "v0.0.1" },
+    },
     {
       label: td("meta.released.structured.table.tableName"),
       prop: "tableName",
@@ -261,8 +268,8 @@ function handleTreeDataLoaded({ treeData, flatData }) {
 // Node click event
 function handleNodeClick(data) {
   // Clear previous filters
-  tableStroe.params.sourceSystemId = undefined;
-  tableStroe.params.datasourceId = undefined;
+  tableStroe.params.sourceSystemId = data.sourceSystemId;
+  tableStroe.params.datasourceId = data.datasourceId;
   tableStroe.params.taskId = undefined;
   tableStroe.params.dbId = undefined;
 

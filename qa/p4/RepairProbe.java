@@ -1,0 +1,84 @@
+import java.util.*;
+import tech.qiantong.qdata.common.database.utils.AesEncryptUtil;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.query.*;
+import com.mongodb.client.result.UpdateResult;
+import tech.qiantong.qdata.common.database.*;
+import tech.qiantong.qdata.common.database.constants.DbType;
+import tech.qiantong.qdata.quality.controller.quality.vo.CheckErrorDataReqDTO;
+import tech.qiantong.qdata.quality.dal.dataobject.quality.CheckErrorData;
+import tech.qiantong.qdata.quality.dal.dataobject.datasource.DaDatasourceDO;
+import tech.qiantong.qdata.quality.dal.dataobject.qa.*;
+import tech.qiantong.qdata.quality.service.datasource.IDaDatasourceQualityService;
+import tech.qiantong.qdata.quality.service.qa.*;
+import tech.qiantong.qdata.quality.service.quality.impl.QualityTaskExecutorServiceImpl;
+import static org.mockito.Mockito.*;
+import static org.springframework.test.util.ReflectionTestUtils.setField;
+
+class RepairProbe {
+    public static void main(String[] args) throws Exception {
+        var ds=new DriverManagerDataSource(System.getenv("P2_URL"),"coordinator",System.getenv("P2_PASS"));
+        var jdbc=new JdbcTemplate(ds);
+        jdbc.execute("CREATE TABLE gauge_review(site INT, depth_m INT CHECK(depth_m>=0))");
+        jdbc.update("INSERT INTO gauge_review VALUES (1,13),(2,12),(2,12)");
+        var executor=new QualityTaskExecutorServiceImpl();
+        var objects=mock(IDppQualityTaskObjService.class);
+        var rules=mock(IDppQualityTaskEvaluateService.class);
+        var sources=mock(IDaDatasourceQualityService.class);
+        var evaluations=mock(IDppEvaluateLogService.class);
+        var db=mock(DataSourceFactory.class);
+        var query=mock(DbQuery.class);
+        var mongo=mock(MongoTemplate.class);
+        setField(executor,"iDppQualityTaskObjService",objects);
+        setField(executor,"iDppQualityTaskEvaluateService",rules);
+        setField(executor,"iDaDatasourceQualityService",sources);
+        setField(executor,"dataSourceFactory",db);
+        setField(executor,"iDppEvaluateLogService",evaluations);
+        setField(executor,"mongoTemplate",mongo);
+        var obj=new DppQualityTaskObjDO();
+        obj.setId(2L);obj.setDatasourceId(3L);obj.setTableName("gauge_review");
+        when(objects.getDppQualityTaskObjById(2L)).thenReturn(obj);
+        var report=new DppEvaluateLogDO();
+        report.setId(9L);report.setEvaluateId("8");report.setTableName("gauge_review");report.setColumnName("depth_m");
+        when(evaluations.getDppEvaluateLogById(9L)).thenReturn(report);
+        var rule=new DppQualityTaskEvaluateDO();rule.setObjId(2L);
+        when(rules.getDppQualityTaskEvaluateById(8L)).thenReturn(rule);
+        var source=new DaDatasourceDO();
+        source.setDatasourceType(DbType.MYSQL.getDb());
+        source.setDatasourceConfig("{\"dbname\":\"basin\",\"username\":\"report\",\"password\":\""+AesEncryptUtil.encrypt(UUID.randomUUID().toString())+"\"}");
+        when(sources.getDaDatasourceById(3L)).thenReturn(source);
+        when(db.createDbQuery(any())).thenReturn(query);
+        when(query.getConnection()).thenAnswer(a->ds.getConnection());
+        var error=new CheckErrorData();
+        when(mongo.findOne(any(Query.class),eq(CheckErrorData.class))).thenReturn(error);
+        when(mongo.updateFirst(any(Query.class),any(Update.class),eq(CheckErrorData.class))).thenReturn(UpdateResult.acknowledged(1,1L,null));
+        when(mongo.updateMulti(any(Query.class),any(Update.class),eq(CheckErrorData.class))).thenReturn(UpdateResult.acknowledged(2,2L,null));
+        var req=new CheckErrorDataReqDTO();
+        req.setReportId("9");req.setId("a");req.setDatasourceId(3L);req.setTableName("gauge_review");
+        req.setUpdateType("2");req.setRemark("现场复核探头标定");
+        assert executor.updateErrorData(req);
+        req.setUpdateType("3");req.setErrorDataId(List.of("a","a"));
+        assert !executor.updateErrorData(req);
+        req.setErrorDataId(List.of("a","b"));
+        when(mongo.count(any(Query.class),eq(CheckErrorData.class))).thenReturn(1L,2L);
+        assert !executor.updateErrorData(req);
+        verify(mongo,never()).updateMulti(any(Query.class),any(Update.class),eq(CheckErrorData.class));
+        assert executor.updateErrorData(req);
+        req.setUpdateType("1");
+        for(int i:new int[]{2,1}) {
+            error.setDataJsonStr("{\"site\":"+i+",\"depth_m\":"+(14-i)+"}");
+            req.setOldData(Map.of("id","c","dataJsonStr",error.getDataJsonStr()));
+            req.setKeyWordData(Map.of("depth_m",-1));
+            assert !executor.updateErrorData(req);
+            req.setKeyWordData(Map.of("depth_m",4));
+            assert executor.updateErrorData(req)==(i==1);
+            assert !executor.updateErrorData(req);
+        }
+        assert jdbc.queryForObject("SELECT COUNT(*) FROM gauge_review WHERE site=2 AND depth_m=12",Integer.class)==2;
+        assert jdbc.queryForObject("SELECT depth_m FROM gauge_review WHERE site=1",Integer.class)==4;
+        verify(mongo,times(2)).updateFirst(any(Query.class),any(Update.class),eq(CheckErrorData.class));
+        System.out.println("P4 OK remark, ignore two, repair one, duplicate rollback, constraint rollback, stale rejection");
+    }
+}

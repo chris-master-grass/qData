@@ -1,0 +1,341 @@
+{
+  "levels": [
+    {
+      "id": 3,
+      "shortName": "PENDING3",
+      "validFlag": 1.0
+    },
+    {
+      "id": 4,
+      "shortName": "PENDING4",
+      "validFlag": 1.0
+    },
+    {
+      "id": 5,
+      "shortName": "PENDING5",
+      "validFlag": 1.0
+    },
+    {
+      "id": 6,
+      "shortName": "PENDING6",
+      "validFlag": 1.0
+    },
+    {
+      "id": 7,
+      "shortName": "UNRATED",
+      "validFlag": 0.0
+    }
+  ],
+  "dirs": [
+    {
+      "id": 300,
+      "code": "A05",
+      "name": "保险信息",
+      "parentId": 0,
+      "validFlag": 1.0
+    },
+    {
+      "id": 301,
+      "code": "A05A01",
+      "name": "保单基本信息",
+      "parentId": 300,
+      "validFlag": 1.0
+    },
+    {
+      "id": 302,
+      "code": "A05A02",
+      "name": "理赔案件信息",
+      "parentId": 300,
+      "validFlag": 1.0
+    },
+    {
+      "id": 303,
+      "code": "A05A03",
+      "name": "财产险标的信息",
+      "parentId": 300,
+      "validFlag": 1.0
+    },
+    {
+      "id": 399,
+      "code": "A07",
+      "name": "交易信息",
+      "parentId": 0,
+      "validFlag": 1.0
+    },
+    {
+      "id": 400,
+      "code": "A07A04",
+      "name": "交易金额信息",
+      "parentId": 399,
+      "validFlag": 1.0
+    },
+    {
+      "id": 401,
+      "code": "A07A03",
+      "name": "交易对手信息",
+      "parentId": 399,
+      "validFlag": 1.0
+    },
+    {
+      "id": 402,
+      "code": "A08",
+      "name": "水文信息",
+      "parentId": 0,
+      "validFlag": 1.0
+    }
+  ],
+  "categories": [
+    {
+      "id": 1,
+      "name": "交易币种",
+      "catId": 400,
+      "catCode": "A07A04",
+      "catName": "交易金额信息",
+      "validFlag": 1.0,
+      "dataLevelId": 6,
+      "dataLevelShortName": "PENDING6"
+    },
+    {
+      "id": 2,
+      "name": "交易金额",
+      "catId": 400,
+      "catCode": "A07A04",
+      "catName": "交易金额信息",
+      "validFlag": 1.0,
+      "dataLevelId": 5,
+      "dataLevelShortName": "PENDING5"
+    },
+    {
+      "id": 3,
+      "name": "对手类型",
+      "catId": 401,
+      "catCode": "A07A03",
+      "catName": "交易对手信息",
+      "validFlag": 1.0,
+      "dataLevelId": 4,
+      "dataLevelShortName": "PENDING4"
+    },
+    {
+      "id": 4,
+      "name": "出险人",
+      "catId": 302,
+      "catCode": "A05A02",
+      "catName": "理赔案件信息",
+      "validFlag": 1.0,
+      "dataLevelId": 3,
+      "dataLevelShortName": "PENDING3"
+    },
+    {
+      "id": 5,
+      "name": "理赔金额",
+      "catId": 302,
+      "catCode": "A05A02",
+      "catName": "理赔案件信息",
+      "validFlag": 1.0,
+      "dataLevelId": 4,
+      "dataLevelShortName": "PENDING4"
+    },
+    {
+      "id": 6,
+      "name": "赔案号",
+      "catId": 302,
+      "catCode": "A05A02",
+      "catName": "理赔案件信息",
+      "validFlag": 1.0,
+      "dataLevelId": 4,
+      "dataLevelShortName": "PENDING4"
+    },
+    {
+      "id": 7,
+      "name": "房屋地址",
+      "catId": 303,
+      "catCode": "A05A03",
+      "catName": "财产险标的信息",
+      "validFlag": 1.0,
+      "dataLevelId": 6,
+      "dataLevelShortName": "PENDING6"
+    },
+    {
+      "id": 8,
+      "name": "车牌号码",
+      "catId": 303,
+      "catCode": "A05A03",
+      "catName": "财产险标的信息",
+      "validFlag": 1.0,
+      "dataLevelId": 5,
+      "dataLevelShortName": "PENDING5"
+    },
+    {
+      "id": 9,
+      "name": "车辆种类",
+      "catId": 303,
+      "catCode": "A05A03",
+      "catName": "财产险标的信息",
+      "validFlag": 1.0,
+      "dataLevelId": 5,
+      "dataLevelShortName": "PENDING5"
+    },
+    {
+      "id": 10,
+      "name": "保单号",
+      "catId": 301,
+      "catCode": "A05A01",
+      "catName": "保单基本信息",
+      "validFlag": 1.0,
+      "dataLevelId": 6,
+      "dataLevelShortName": "PENDING6"
+    },
+    {
+      "id": 11,
+      "name": "投保人名称",
+      "catId": 301,
+      "catCode": "A05A01",
+      "catName": "保单基本信息",
+      "validFlag": 1.0,
+      "dataLevelId": 3,
+      "dataLevelShortName": "PENDING3"
+    },
+    {
+      "id": 16,
+      "name": "待确认水文字段",
+      "catId": 402,
+      "catCode": "A08",
+      "catName": "水文信息",
+      "validFlag": 0.0,
+      "dataLevelId": 7,
+      "dataLevelShortName": "UNRATED"
+    }
+  ],
+  "bindings": [
+    {
+      "id": 1,
+      "assetId": 1,
+      "validFlag": 1.0,
+      "assetcolumnId": 1,
+      "dataLevelName": "PENDING4",
+      "dataCategoryId": 6,
+      "assetcolumnName": "ID",
+      "dataCategoryName": "赔案号"
+    },
+    {
+      "id": 2,
+      "assetId": 3,
+      "validFlag": 0.0,
+      "assetcolumnId": 14,
+      "dataLevelName": "UNRATED",
+      "dataCategoryId": 16,
+      "assetcolumnName": "STATION_CODE",
+      "dataCategoryName": "待确认水文字段"
+    },
+    {
+      "id": 3,
+      "assetId": 1,
+      "validFlag": 0.0,
+      "assetcolumnId": 4,
+      "dataLevelName": "UNRATED",
+      "dataCategoryId": 16,
+      "assetcolumnName": "WATER_LEVEL",
+      "dataCategoryName": "待确认水文字段"
+    },
+    {
+      "id": 4,
+      "assetId": 1,
+      "validFlag": 1.0,
+      "assetcolumnId": 2,
+      "dataLevelName": "UNRATED",
+      "dataCategoryId": 16,
+      "assetcolumnName": "STATION_CODE",
+      "dataCategoryName": "待确认水文字段"
+    },
+    {
+      "id": 5,
+      "assetId": 1,
+      "validFlag": 0.0,
+      "assetcolumnId": 5,
+      "dataLevelName": "UNRATED",
+      "dataCategoryId": 16,
+      "assetcolumnName": "QUALITY_FLAG",
+      "dataCategoryName": "待确认水文字段"
+    },
+    {
+      "id": 6,
+      "assetId": 16,
+      "validFlag": 1.0,
+      "assetcolumnId": 109,
+      "dataLevelName": "PENDING3",
+      "dataCategoryId": 4,
+      "assetcolumnName": "STATION_CODE",
+      "dataCategoryName": "出险人"
+    },
+    {
+      "id": 7,
+      "assetId": 4,
+      "validFlag": 0.0,
+      "assetcolumnId": 27,
+      "dataLevelName": "UNRATED",
+      "dataCategoryId": 16,
+      "assetcolumnName": "OBS_TIME",
+      "dataCategoryName": "待确认水文字段"
+    },
+    {
+      "id": 8,
+      "assetId": 3,
+      "validFlag": 0.0,
+      "assetcolumnId": 20,
+      "dataLevelName": "UNRATED",
+      "dataCategoryId": 16,
+      "assetcolumnName": "SOURCE",
+      "dataCategoryName": "待确认水文字段"
+    },
+    {
+      "id": 9,
+      "assetId": 3,
+      "validFlag": 1.0,
+      "assetcolumnId": 22,
+      "dataLevelName": "PENDING4",
+      "dataCategoryId": 3,
+      "assetcolumnName": "EXT_JSON",
+      "dataCategoryName": "对手类型"
+    },
+    {
+      "id": 10,
+      "assetId": 3,
+      "validFlag": 1.0,
+      "assetcolumnId": 18,
+      "dataLevelName": "PENDING4",
+      "dataCategoryId": 6,
+      "assetcolumnName": "DISCHARGE_M3S",
+      "dataCategoryName": "赔案号"
+    },
+    {
+      "id": 11,
+      "assetId": 3,
+      "validFlag": 0.0,
+      "assetcolumnId": 21,
+      "dataLevelName": "UNRATED",
+      "dataCategoryId": 16,
+      "assetcolumnName": "TRACE_ID",
+      "dataCategoryName": "待确认水文字段"
+    },
+    {
+      "id": 12,
+      "assetId": 3,
+      "validFlag": 1.0,
+      "assetcolumnId": 17,
+      "dataLevelName": "PENDING6",
+      "dataCategoryId": 1,
+      "assetcolumnName": "OBS_DATE",
+      "dataCategoryName": "交易币种"
+    },
+    {
+      "id": 13,
+      "assetId": 16,
+      "validFlag": 1.0,
+      "assetcolumnId": 111,
+      "dataLevelName": "PENDING6",
+      "dataCategoryId": 1,
+      "assetcolumnName": "WATER_LEVEL",
+      "dataCategoryName": "交易币种"
+    }
+  ]
+}

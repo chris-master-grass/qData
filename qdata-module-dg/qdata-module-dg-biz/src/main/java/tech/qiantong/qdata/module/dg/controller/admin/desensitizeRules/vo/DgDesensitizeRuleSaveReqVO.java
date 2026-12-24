@@ -73,6 +73,10 @@ public class DgDesensitizeRuleSaveReqVO extends BaseEntity {
 
     @Schema(description = "Sort order", example = "")
     private Long sortOrder;
+    @com.fasterxml.jackson.annotation.JsonFormat(pattern="yyyy-MM-dd HH:mm:ss", timezone="Asia/Shanghai")
+    private java.util.Date effectiveFrom;
+    @com.fasterxml.jackson.annotation.JsonFormat(pattern="yyyy-MM-dd HH:mm:ss", timezone="Asia/Shanghai")
+    private java.util.Date effectiveUntil;
 
     @Schema(description = "Description", example = "")
     @Size(max = 256, message = "{valid.max.size}")

@@ -199,15 +199,17 @@ const getTreeData = () => {
         flatData.value = [];
         return;
       }
-      const formatData = (list) => {
+      const formatData = (list, parent) => {
         if (!Array.isArray(list)) return [];
         return list.map((item) => {
           const node = {
             ...item,
-            nodeKey: `${item.type}_${item.id}`,
+            sourceSystemId: item.type === "SOURCE" ? item.id : parent?.sourceSystemId,
+            datasourceId: item.type === "DATASOURCE" ? item.id : parent?.datasourceId,
+            nodeKey: `${parent?.nodeKey || "root"}_${item.type}_${item.id}`,
           };
           if (item.children && item.children.length > 0) {
-            node.children = formatData(item.children);
+            node.children = formatData(item.children, node);
           }
           return node;
         });

@@ -23,6 +23,9 @@ public class McTableLogRespVO implements Serializable {
     @Excel(name = "ID")
     @Schema(description = "ID")
     private Long id;
+    private Long instanceId;
+    private Integer snapshotSize;
+    private boolean complete;
 
     @Excel(name = "数据类型")
     @Schema(description = "数据类型;数据类型 1：预发布 2：采集，预留字段，暂时不用", example = "")

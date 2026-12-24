@@ -67,6 +67,7 @@ public class DppQualityLogController extends BaseController {
     private IDppQualityLogService dppQualityLogService;
 
     @Operation(summary = "查询数据质量日志列表")
+    @PreAuthorize("@ss.hasAnyPermi('da:qualityLog:index')")
     @GetMapping("/list")
     public CommonResult<PageResult<DppQualityLogRespVO>> list(DppQualityLogPageReqVO dppQualityLog) {
         PageResult<DppQualityLogDO> page = dppQualityLogService.getDppQualityLogPage(dppQualityLog);
@@ -75,6 +76,7 @@ public class DppQualityLogController extends BaseController {
 
     @Operation(summary = "导出数据质量日志列表")
     @Log(title = "log.op.title.dpp.quality.log", businessType = BusinessType.EXPORT)
+    @PreAuthorize("@ss.hasAnyPermi('da:qualityLog:index')")
     @PostMapping("/export")
     public void export(HttpServletResponse response, DppQualityLogPageReqVO exportReqVO) {
         exportReqVO.setPageSize(PageParam.PAGE_SIZE_NONE);
@@ -85,6 +87,7 @@ public class DppQualityLogController extends BaseController {
 
     @Operation(summary = "导入数据质量日志列表")
     @Log(title = "log.op.title.dpp.quality.log", businessType = BusinessType.IMPORT)
+    @PreAuthorize("@ss.hasAnyPermi('dp:qualityLog:edit')")
     @PostMapping("/importData")
     public AjaxResult importData(MultipartFile file, boolean updateSupport) throws Exception {
         ExcelUtil<DppQualityLogRespVO> util = new ExcelUtil<>(DppQualityLogRespVO.class);
@@ -95,6 +98,7 @@ public class DppQualityLogController extends BaseController {
     }
 
     @Operation(summary = "获取数据质量日志详细信息")
+    @PreAuthorize("@ss.hasAnyPermi('da:qualityLog:index')")
     @GetMapping(value = "/{id}")
     public CommonResult<DppQualityLogRespVO> getInfo(@PathVariable("id") Long id) {
         DppQualityLogDO dppQualityLogDO = dppQualityLogService.getDppQualityLogById(id);
@@ -103,6 +107,7 @@ public class DppQualityLogController extends BaseController {
 
     @Operation(summary = "新增数据质量日志")
     @Log(title = "log.op.title.dpp.quality.log", businessType = BusinessType.INSERT)
+    @PreAuthorize("@ss.hasAnyPermi('dp:qualityLog:edit')")
     @PostMapping
     public CommonResult<Long> add(@Valid @RequestBody DppQualityLogSaveReqVO dppQualityLog) {
         dppQualityLog.setCreatorId(getUserId());
@@ -113,6 +118,7 @@ public class DppQualityLogController extends BaseController {
 
     @Operation(summary = "修改数据质量日志")
     @Log(title = "log.op.title.dpp.quality.log", businessType = BusinessType.UPDATE)
+    @PreAuthorize("@ss.hasAnyPermi('dp:qualityLog:edit')")
     @PutMapping
     public CommonResult<Integer> edit(@Valid @RequestBody DppQualityLogSaveReqVO dppQualityLog) {
         dppQualityLog.setUpdatorId(getUserId());
@@ -123,12 +129,14 @@ public class DppQualityLogController extends BaseController {
 
     @Operation(summary = "删除数据质量日志")
     @Log(title = "log.op.title.dpp.quality.log", businessType = BusinessType.DELETE)
+    @PreAuthorize("@ss.hasAnyPermi('dp:qualityLog:edit')")
     @DeleteMapping("/{ids}")
     public CommonResult<Integer> remove(@PathVariable Long[] ids) {
         return CommonResult.toAjax(dppQualityLogService.removeDppQualityLog(Arrays.asList(ids)));
     }
 
 
+    @PreAuthorize("@ss.hasAnyPermi('da:qualityLog:index')")
     @RequestMapping(value = "/logDetailCat", method = RequestMethod.GET)
     @Operation(summary = "运行日志详情")
     public ReturnT<LogResult> logDetailCat(String handleMsg) {
