@@ -12,6 +12,7 @@ import threading
 import time
 from contextlib import ExitStack
 from http.server import HTTPServer
+import final_checks
 import fixtures
 import integration
 import quality
@@ -26,7 +27,7 @@ APPS={
     'ai':('QA_AI_CP','tech.qiantong.qdata.ai.server.QDataAiApplication',8087)
 }
 
-def run(work,cleanup):
+def run(work,cleanup,approved=None):
     for key,_,_ in APPS.values():
         require(os.environ.get(key) and all(Path(p).is_absolute() for p in os.environ[key].split(os.pathsep)),
                 'Provide absolute classpath '+key)
@@ -119,6 +120,9 @@ def run(work,cleanup):
     subprocess.run(compose+['up','-d','--wait',*services],cwd=work,env=env,check=True)
     main=start('main')
     admin,guest=stack.roles()
+    # Execute both login suites before adding the extra scenario-specific asset.
+    subprocess.run(['node','--test','qa/asset-security/phase1.test.mjs','qa/asset-security/phase2.test.mjs'],
+                   env=dict(env,QDATA_TOKEN=admin,QDATA_URL=f'http://127.0.0.1:{stack.main}'),check=True)
     integration.calls(sql,stack,admin)
     quota_reset=time.monotonic()+61
     table,first,second=integration.collect(sql,stack,admin)
@@ -133,30 +137,41 @@ def run(work,cleanup):
     time.sleep(max(0,quota_reset-time.monotonic()))
     stack.legacy(client)
     stack.contact(admin,client)
-    server=cleanup.enter_context(HTTPServer(('127.0.0.1',0),Endpoint))
-    threading.Thread(target=server.serve_forever,daemon=True).start()
-    cleanup.callback(server.shutdown)
-    url=f'http://127.0.0.1:{server.server_port}'
+    final_checks.check_grades(stack,sql,admin,guest,client)
+    if approved:
+        url,model_name,key=approved
+    else:
+        model_name,key='basin-analytics',secrets.token_hex(20)
+        server=cleanup.enter_context(HTTPServer(('127.0.0.1',0),Endpoint))
+        threading.Thread(target=server.serve_forever,daemon=True).start()
+        cleanup.callback(server.shutdown)
+        url=f'http://127.0.0.1:{server.server_port}'
     password=secrets.token_hex(20)
     sql(f"""INSERT INTO att_project_user_rel(project_id,user_id,valid_flag,del_flag) VALUES (1,1,1,0);
         CREATE USER 'basin_scope'@'%' IDENTIFIED BY '{password}';
         GRANT SELECT(station_code,obs_date,water_level_m) ON basin.water_observation TO 'basin_scope'@'%';
         GRANT SELECT(station_code,district,active_flag) ON basin.station_registry TO 'basin_scope'@'%';
         INSERT INTO ai_model(id,name,platform,api_url,api_key,sort_order,valid_flag,del_flag)
-        VALUES (76,'basin-analytics','OpenAI','{url}','{encrypt(secrets.token_hex(20))}',1,1,0);
+        VALUES (76,'{model_name}','OpenAI','{url}','{encrypt(key)}',1,1,0);
         INSERT INTO ai_chat_conversation(id,user_id,title,datasource_id,fact_table_name,dimension_table,datasource_type)
         VALUES (76,1,'青溪断面水位查询',7,'water_observation','[{{"tableName":"station_registry"}}]','MySql')""")
     start('ai',QDATA_AI_APPROVED_URL=url,QDATA_AI_MODEL_ID='76',QDATA_AI_USERS='1',
           QDATA_AI_DISTRICT_USERS='1',QDATA_AI_PROJECT_ID='1',QDATA_AI_SOURCE_ID='7',
           QDATA_AI_READER='basin_scope',QDATA_AI_READ_PASSWORD=password,
           QDATA_AI_READ_URL=f'jdbc:mysql://127.0.0.1:{port}/basin?useSSL=false&allowPublicKeyRetrieval=true')
-    stack.question(admin,guest)
+    final_checks.check_model(stack,sql,admin,guest,url)
     for path in work.glob('*.log'):
-        require(b'55580126' not in path.read_bytes(),'Contact disclosure in '+path.name)
+        require(b'55580126' not in path.read_bytes() and key.encode() not in path.read_bytes(),'Restricted data in '+path.name)
+    print('Model route:', 'external HTTPS' if approved else 'local SSE')
     print('All six service checks passed')
 
 if __name__=='__main__':
+    import argparse
+    parser=argparse.ArgumentParser()
+    parser.add_argument('--approved-model',action='store_true',help='Send a fixed water-level question to the approved HTTPS model')
+    args=parser.parse_args()
+    approved=final_checks.approved_model() if args.approved_model else None
     from build import compile_apps
     compile_apps()
     with tempfile.TemporaryDirectory(prefix='qdata-rc-') as work, ExitStack() as cleanup:
-        run(Path(work),cleanup)
+        run(Path(work),cleanup,approved)

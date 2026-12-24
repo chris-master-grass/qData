@@ -327,17 +327,21 @@ const canSend = computed(() => modelState.value === "ready" && !!selectedModel.v
   !!datasourceId.value && !!factTableName.value &&
   !activeMessageListLoading.value && !conversationInProgress.value);
 
+let modelRequest = 0;
 async function getModelList() {
+  const request = ++modelRequest;
   modelState.value = "loading";
   modelList.value = [];
   selectedModelId.value = null;
   try {
     const res = await getModelLists();
+    if (request !== modelRequest) return;
     if (res?.code !== 200 || !Array.isArray(res.data)) throw res;
     modelList.value = res.data.filter(m => m?.id != null && m.validFlag !== false);
     selectedModelId.value = modelList.value[0]?.id ?? null;
     modelState.value = selectedModelId.value == null ? "empty" : "ready";
   } catch (error) {
+    if (request !== modelRequest) return;
     const code = Number(error?.response?.status ?? error?.code);
     modelState.value = [401, 403].includes(code) ? "denied" : "unavailable";
   }
@@ -789,6 +793,7 @@ watch(()=>[currentUser.id,currentUser.projectId],()=>{
   stopStream(false)
   pending=null
   handleConversationClear()
+  getModelList()
   conversationListRef.value?.getChatConversationList()
 })
 

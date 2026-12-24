@@ -1,0 +1,80 @@
+[D0-04 · 2026-12-24]
+Base 55ffa8973070140775e222954854baa0bb74883a
+Decision: HOLD. No external model authorization or business/deployment acceptance supplied.
+No deployment action.
+
+[Build]
+JDK 17 / Maven 3.6.3 / Node 22
+qdata-server, qdata-service-quality test-compile OK
+qdata-service-ai test-compile OK
+qdata-ui npm ci and build:prod OK
+
+[Current project database · SELECT only]
+D0.release_columns	0
+D0.strategy_keys	8
+D0.review_table	0
+D5.registered	0
+D5.enabled	0
+D6.levels_pending	5
+D6.categories	12
+D6.bindings	13
+D6.enabled_bindings	7
+D6.pending_category_16	7
+D6.active_rules	0
+D6.active_whitelist	0
+
+[General Node suite · two login groups rerun below]
+# tests 15
+# pass 13
+# fail 0
+# skipped 2
+
+[Chromium project switch and regression]
+Chat OK Enter, Shift+Enter, chart, cancel and retry
+D5 model refresh and stale response suppression OK
+Comparison OK selected two versions, rendered modified field
+
+[Isolated service stack and authenticated tests]
+D1 and role switching OK, five metric states and four list permissions
+# tests 20
+# pass 20
+# fail 0
+# skipped 0
+A4 OAuth and async dashboard OK, 60 successes, 403 and 429, 180 rows
+D2 snapshot comparison OK
+D1 and role switching OK, five metric states and four list permissions
+quality report 715 0 80.0 715 80.0
+quality report 716 1 None 716 None
+quality report 717 0 90.0 717 90.0
+D3 asset and report 90, four checks, one MongoDB exception OK
+D4 OAuth 9/10/11/13 OK, pages 20/20/20/0, 30-day averages 3 and 3.25
+D6 preview and API masked, export withheld
+D6 preview and API masked, export withheld
+D6 13 bindings preserved, four restricted assets, guest, level/category/rule revocation and recovery OK
+D5 scoped SSE, station A 3 m, B 8 m, guest denied
+D5 model list, project switch, disabled model, changed URL, revoked grant and restoration OK
+Model route: local SSE
+All six service checks passed
+
+[Database rehearsal]
+fresh installation, ten steps, replay and downgrade OK
+historical upgrade, replay, stop before destructive rollback and eight-table comparison OK
+restore into separate schema, eight-table comparison and re-upgrade OK
+
+[Evidence checks]
+test_binding_inventory (__main__.SignoffTest.test_binding_inventory) ... ok
+test_duplicates (__main__.SignoffTest.test_duplicates) ... ok
+test_edited_evidence (__main__.SignoffTest.test_edited_evidence) ... ok
+test_endpoint_preflight (__main__.SignoffTest.test_endpoint_preflight) ... ok
+test_no_approval (__main__.SignoffTest.test_no_approval) ... ok
+test_placeholder_identity_and_late_review (__main__.SignoffTest.test_placeholder_identity_and_late_review) ... ok
+test_scope_drift (__main__.SignoffTest.test_scope_drift) ... ok
+test_wrong_candidate_or_environment (__main__.SignoffTest.test_wrong_candidate_or_environment) ... ok
+
+----------------------------------------------------------------------
+Ran 8 tests in 0.050s
+
+OK
+
+[External model preflight · no request sent]
+RuntimeError: Provide the approved HTTPS base URL without credentials or query parameters

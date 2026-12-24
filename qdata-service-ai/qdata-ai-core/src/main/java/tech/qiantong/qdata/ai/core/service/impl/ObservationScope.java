@@ -42,6 +42,15 @@ public class ObservationScope {
         return actor != null && Arrays.asList(districtUsers.split(",")).contains(actor.toString());
     }
 
+    public boolean canListModels(Long actor) {
+        try {
+            requireSource(actor, allowedSource);
+            return true;
+        } catch (ServiceException denied) {
+            return false;
+        }
+    }
+
     public void requireSource(Long user, Long source) {
         require(user, currentProject(), source, ObservationQuery.TABLE, null);
     }
@@ -74,7 +83,11 @@ public class ObservationScope {
         String id=attributes instanceof org.springframework.web.context.request.ServletRequestAttributes request
                 ? request.getRequest().getHeader("X-QData-Project") : null;
         if(id==null || !id.matches("[0-9]{1,18}")) throw denied();
-        return Long.valueOf(id);
+        try {
+            return Long.valueOf(id);
+        } catch (NumberFormatException invalid) {
+            throw denied();
+        }
     }
 
     static ServiceException denied() {

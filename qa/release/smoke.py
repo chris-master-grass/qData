@@ -14,10 +14,11 @@ class Stack:
         self.main,self.ai=main,ai
         self.http=urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
-    def request(self,path,user=None,body=None,port=None,method=None,raw=False,stream=False):
+    def request(self,path,user=None,body=None,port=None,method=None,raw=False,stream=False,project=None):
         headers={'Content-Type':'application/json','Accept-Language':'zh-CN'}
         if user: headers['Authorization']='Bearer '+user
         if stream: headers.update({'X-QData-Project':'1','Accept':'text/event-stream'})
+        if project is not None: headers['X-QData-Project']=str(project)
         if isinstance(body,bytes): headers['Content-Type']='application/x-www-form-urlencoded'
         elif body is not None: body=json.dumps(body).encode()
         req=urllib.request.Request(f'http://127.0.0.1:{port or self.main}'+path,

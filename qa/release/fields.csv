@@ -1,0 +1,14 @@
+绑定ID,资产ID,物理表,字段ID,字段,原分类ID,原分类,原分级,原状态,处理建议,建议分类,建议等级,理由,获批后控制建议,当前策略
+1,1,ods_wr_water_level,1,ID,6,赔案号,PENDING4,启用,退回重分类,采集记录标识,L3,可跨表关联,替换为不可关联标识,保持受限
+2,3,ods_hyd_discharge,14,STATION_CODE,16,待确认水文字段,UNRATED,停用,待定项细分,站点标识,L3,可反查具体站点,遮盖站码中段,保持受限
+3,1,ods_wr_water_level,4,WATER_LEVEL,16,待确认水文字段,UNRATED,停用,待定项细分,水位观测,L2,水位明细限项目,按授权范围使用汇总值,保持受限
+4,1,ods_wr_water_level,2,STATION_CODE,16,待确认水文字段,UNRATED,启用,待定项细分,站点标识,L3,可反查具体站点,遮盖站码中段,保持受限
+5,1,ods_wr_water_level,5,QUALITY_FLAG,16,待确认水文字段,UNRATED,停用,待定项细分,水文质控,L2,反映采集质量,仅项目内可见,保持受限
+6,16,dwd_water_level_clean_outlier,109,STATION_CODE,4,出险人,PENDING3,启用,退回重分类,站点标识,L3,可反查具体站点,遮盖站码中段,保持受限
+7,4,ods_hyd_water_level,27,OBS_TIME,16,待确认水文字段,UNRATED,停用,待定项细分,观测时间,L2,精确时间可定位事件,按业务日汇总,保持受限
+8,3,ods_hyd_discharge,20,SOURCE,16,待确认水文字段,UNRATED,停用,待定项细分,来源系统,L2,可能暴露内部来源,只展示来源类别,保持受限
+9,3,ods_hyd_discharge,22,EXT_JSON,3,对手类型,PENDING4,启用,退回重分类,未拆解扩展内容,L4,嵌套字段边界未知,整列置空，拆分后复核,保持受限
+10,3,ods_hyd_discharge,18,DISCHARGE_M3S,6,赔案号,PENDING4,启用,退回重分类,流量观测,L2,流量明细限项目,按授权范围使用汇总值,保持受限
+11,3,ods_hyd_discharge,21,TRACE_ID,16,待确认水文字段,UNRATED,停用,待定项细分,链路标识,L3,可关联链路日志,隐藏原值,保持受限
+12,3,ods_hyd_discharge,17,OBS_DATE,1,交易币种,PENDING6,启用,退回重分类,观测日期,L2,标识观测周期,项目内按日汇总,保持受限
+13,16,dwd_water_level_clean_outlier,111,WATER_LEVEL,1,交易币种,PENDING6,启用,退回重分类,水位观测,L2,水位明细限项目,按授权范围使用汇总值,保持受限

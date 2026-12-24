@@ -1,5 +1,7 @@
 # 第一阶段发布验收
 
+最新结论见 [D0-04 发布决策](./FINAL.md)。[逐字段复核清单](./fields.csv)保留了原始分类和状态，未执行审批或授权变更。
+
 在 qData 仓库根目录使用独立工作副本、JDK 17、Maven、Node 22、Python 3.10+ 和 Docker Compose v2。每个入口以非零状态表示失败。不要打开 shell 跟踪或发布原始 Maven、应用日志。运行前核对本机时区和端口，限流对账避开业务日切。
 
 ## 重复验收
@@ -9,7 +11,7 @@
 | `python3 -Bu qa/release/rehearse.py` | 新建无外网的 MySQL 8 容器，空库安装，历史升级，重复调用，回退保护，逆序回退，八表内容比对，备份恢复后重新升级 |
 | `python3 -Bu qa/release/live.py` | 自动编译三个服务，在临时目录生成开发环境，启动独立 MySQL、Redis、RabbitMQ、MongoDB、Neo4j。检查双角色、快照、质量执行、异常处置、应用鉴权、异步对账、跨出口脱敏和流式问答 |
 | `python3 -B qa/p4/run.py /tmp/qdata-final-result --dual-db` | 另跑合并阻断、双库规则、调度和浏览器组件相关回归。结果目录需不存在。保留仓库上层的过程文件目录，双库模式依赖本地已授权只读基线，单独使用隔离回归可去掉 --dual-db |
-| `node --test qa/*/*.test.mjs` | 通用前端用例。未注入会话时两套登录用例跳过，另在有会话的主服务执行 `node --test qa/asset-security/phase1.test.mjs qa/asset-security/phase2.test.mjs` |
+| `node --test qa/*/*.test.mjs` | 通用前端用例。未注入会话时两套登录用例跳过，live.py 会先注入临时会话执行 `node --test qa/asset-security/phase1.test.mjs qa/asset-security/phase2.test.mjs` |
 
 前端生产构建在 qdata-ui 目录运行 `npm ci` 和 `npm run build:prod`。实时服务验收沿用 dev/compose.yaml 的镜像和 QDATA_MONGO_IMAGE 配置。可在编译好的独立副本中注入 QA_MAIN_CP、QA_QUALITY_CP、QA_AI_CP 三条绝对 Java 类路径。默认由 build.py 读取本次 Maven 编译输出。live.py 不读取项目的 dev/.local，也不接收外部数据库地址。仅临时容器关闭验证码、绑定访客权限、装载分级和字段映射。测试服务密码每次重建。退出后清理临时项目及其卷。
 

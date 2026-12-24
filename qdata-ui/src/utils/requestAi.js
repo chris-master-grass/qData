@@ -55,7 +55,7 @@ service.interceptors.request.use(config => {
   }
 
   // Set the request language parameters uniformly to ensure that the backend can recognize the current language
-  if (config.url?.startsWith('/chat/')) config.headers['X-QData-Project'] = useUserStore().projectId
+  if (config.url?.startsWith('/chat/') || config.url === '/model/list') config.headers['X-QData-Project'] = useUserStore().projectId
   config.headers['accept-language'] = getStoredLang()
 
   // The government affairs intranet in the production environment cannot use put and delete requests.
