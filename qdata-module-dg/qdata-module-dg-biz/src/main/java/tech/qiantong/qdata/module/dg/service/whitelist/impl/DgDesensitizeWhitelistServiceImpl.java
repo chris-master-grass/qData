@@ -18,6 +18,7 @@
 
 package tech.qiantong.qdata.module.dg.service.whitelist.impl;
 
+import tech.qiantong.qdata.module.dg.dal.dataobject.dataCategory.DgDataCategoryDO;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -36,7 +37,6 @@ import org.springframework.transaction.annotation.Transactional;
 import tech.qiantong.qdata.module.dg.controller.admin.whitelist.vo.DgDesensitizeWhitelistPageReqVO;
 import tech.qiantong.qdata.module.dg.controller.admin.whitelist.vo.DgDesensitizeWhitelistRespVO;
 import tech.qiantong.qdata.module.dg.controller.admin.whitelist.vo.DgDesensitizeWhitelistSaveReqVO;
-import tech.qiantong.qdata.module.dg.dal.dataobject.desensitizeRules.DgDesensitizeRuleDO;
 import tech.qiantong.qdata.module.dg.dal.dataobject.whitelist.DgDesensitizeUserRelDO;
 import tech.qiantong.qdata.module.dg.dal.dataobject.whitelist.DgDesensitizeWhitelistDO;
 import tech.qiantong.qdata.module.dg.dal.mapper.dataCategory.DgDataCategoryMapper;
@@ -73,45 +73,94 @@ public class DgDesensitizeWhitelistServiceImpl  extends ServiceImpl<DgDesensitiz
     }
 
     @Override
-    public Long createDgDesensitizeWhitelist(DgDesensitizeWhitelistSaveReqVO createReqVO) {
-        DgDesensitizeWhitelistDO dictType = BeanUtils.toBean(createReqVO, DgDesensitizeWhitelistDO.class);
-        // Check if category already exists in whitelist
+    public Long createDgDesensitizeWhitelist(DgDesensitizeWhitelistSaveReqVO request) {
+        DgDesensitizeWhitelistDO record = BeanUtils.toBean(request, DgDesensitizeWhitelistDO.class);
+        record.setId(null);
+        validate(record);
         if (dgDesensitizeWhitelistMapper.selectCount(new LambdaQueryWrapper<DgDesensitizeWhitelistDO>()
-                .eq(DgDesensitizeWhitelistDO::getDataCategoryId, dictType.getDataCategoryId())) > 0) {
-            throw new ServiceException("dg.error.duplicate.category", "Data Category already exists");
+                .eq(DgDesensitizeWhitelistDO::getDataCategoryId, record.getDataCategoryId())) > 0) {
+            throw new ServiceException("dg.error.duplicate.category", "该分类已存在配置");
         }
-        dgDesensitizeWhitelistMapper.insert(dictType);
-        // Insert user collection
-        if (dictType.getUserList() != null && !dictType.getUserList().isEmpty()) {
-            dictType.getUserList().forEach(user -> {
-                user.setDesensitizeId(dictType.getId());
-                user.setDesensitizeName(dictType.getName());
-            });
-            dgDesensitizeUserRelMapper.insertBatch(dictType.getUserList());
-        }
-        return dictType.getId();
+        dgDesensitizeWhitelistMapper.insert(record);
+        saveUserList(record);
+        return record.getId();
     }
+
     @Override
-    public int updateDgDesensitizeWhitelist(DgDesensitizeWhitelistSaveReqVO updateReqVO) {
-        // Related validation
-        // Update desensitize whitelist
-        DgDesensitizeWhitelistDO updateObj = BeanUtils.toBean(updateReqVO, DgDesensitizeWhitelistDO.class);
-        if(updateObj.getUserList() != null && !updateObj.getUserList().isEmpty()){
-            // First delete the old user collection
-            dgDesensitizeUserRelMapper.delete(new LambdaQueryWrapper<DgDesensitizeUserRelDO>().eq(DgDesensitizeUserRelDO::getDesensitizeId, updateObj.getId()));
-            // Update user collection
-            if (updateObj.getUserList() != null && !updateObj.getUserList().isEmpty()) {
-                updateObj.getUserList().forEach(user -> {
-                    user.setDesensitizeId(updateObj.getId());
-                    user.setDesensitizeName(updateObj.getName());
-                });
-                dgDesensitizeUserRelMapper.insertBatch(updateObj.getUserList());
-            }
+    public int updateDgDesensitizeWhitelist(DgDesensitizeWhitelistSaveReqVO request) {
+        DgDesensitizeWhitelistDO old = request.getId() == null ? null : getDgDesensitizeWhitelistById(request.getId());
+        if (old == null || request.getValidFlag() == null) {
+            throw new ServiceException("dg.policy.invalid", "配置不存在或缺少启用状态");
         }
-        return dgDesensitizeWhitelistMapper.updateById(updateObj);
+        // The list switch only sends id and validFlag. Never merge other fields on that path.
+        if (request.getDataCategoryId() == null && request.getUserList() == null && request.getName() == null) {
+            if (request.getValidFlag()) validate(old);
+            DgDesensitizeWhitelistDO status = new DgDesensitizeWhitelistDO();
+            status.setId(old.getId());
+            status.setValidFlag(request.getValidFlag());
+            return dgDesensitizeWhitelistMapper.updateById(status);
+        }
+        if (!old.getDataCategoryId().equals(request.getDataCategoryId())) {
+            throw new ServiceException("dg.policy.category", "不允许切换数据分类");
+        }
+        DgDesensitizeWhitelistDO record = BeanUtils.toBean(request, DgDesensitizeWhitelistDO.class);
+        validate(record);
+        int updated = dgDesensitizeWhitelistMapper.updateById(record);
+        if (updated == 1) {
+            dgDesensitizeUserRelMapper.delete(new LambdaQueryWrapper<DgDesensitizeUserRelDO>()
+                    .eq(DgDesensitizeUserRelDO::getDesensitizeId, record.getId()));
+            saveUserList(record);
+        }
+        return updated;
     }
+
+    private void validate(DgDesensitizeWhitelistDO record) {
+        DgDataCategoryDO category = record.getDataCategoryId() == null ? null
+                : dgDataCategoryMapper.selectById(record.getDataCategoryId());
+        if (category == null || !Boolean.TRUE.equals(category.getValidFlag())
+                || StringUtils.isBlank(record.getName()) || record.getValidFlag() == null) {
+            throw new ServiceException("dg.policy.invalid", "请填写名称、有效分类及启用状态");
+        }
+
+        if (!"1".equals(record.getEffectiveCategory()) || record.getStartTime() == null
+                || record.getEndTime() == null || record.getEndTime().before(record.getStartTime())
+                || record.getUserList() == null || record.getUserList().isEmpty()) {
+            throw new ServiceException("dg.whitelist.invalid", "请指定白名单用户和有效日期范围");
+        }
+        Set<Long> ids = new HashSet<>();
+        for (DgDesensitizeUserRelDO user : record.getUserList()) {
+            if (user == null || user.getUserId() == null || !ids.add(user.getUserId())
+                    || !"1".equals(user.getEffectiveCategory()) || Boolean.FALSE.equals(user.getValidFlag())) {
+                throw new ServiceException("dg.whitelist.user", "白名单仅支持有效且不重复的用户");
+            }
+            String account = dgDesensitizeWhitelistMapper.activeAccount(user.getUserId());
+            if (account == null) {
+                throw new ServiceException("dg.whitelist.user", "白名单用户不存在或已停用");
+            }
+            user.setUserName(account);
+        }
+    }
+
+    private void saveUserList(DgDesensitizeWhitelistDO record) {
+        for (DgDesensitizeUserRelDO user : record.getUserList()) {
+            DgDesensitizeUserRelDO item = new DgDesensitizeUserRelDO();
+            item.setDesensitizeId(record.getId());
+            item.setDesensitizeName(record.getName());
+            item.setUserId(user.getUserId());
+            item.setUserName(user.getUserName());
+            item.setEffectiveCategory("1");
+            item.setValidFlag(true);
+            dgDesensitizeUserRelMapper.insert(item);
+        }
+    }
+
     @Override
     public int removeDgDesensitizeWhitelist(Collection<Long> idList) {
+        if (idList == null || idList.isEmpty() || dgDesensitizeWhitelistMapper.selectCount(
+                new LambdaQueryWrapper<DgDesensitizeWhitelistDO>().in(DgDesensitizeWhitelistDO::getId, idList)
+                        .eq(DgDesensitizeWhitelistDO::getValidFlag, true)) > 0) {
+            throw new ServiceException("dg.policy.remove", "请先选择并停用配置，再执行删除");
+        }
         // First delete the old user collection
         dgDesensitizeUserRelMapper.delete(new LambdaQueryWrapper<DgDesensitizeUserRelDO>().in(DgDesensitizeUserRelDO::getDesensitizeId, idList));
         // Batch delete desensitize whitelist
@@ -125,7 +174,8 @@ public class DgDesensitizeWhitelistServiceImpl  extends ServiceImpl<DgDesensitiz
 
         // Convert category ID in dgDesensitizeWhitelistDO to category name
         if (dgDesensitizeWhitelistDO != null && dgDesensitizeWhitelistDO.getDataCategoryId()!=null) {
-            dgDesensitizeWhitelistDO.setDataCategoryName(dgDataCategoryMapper.selectById(dgDesensitizeWhitelistDO.getDataCategoryId()).getName());
+            DgDataCategoryDO category = dgDataCategoryMapper.selectById(dgDesensitizeWhitelistDO.getDataCategoryId());
+            if (category != null) dgDesensitizeWhitelistDO.setDataCategoryName(category.getName());
         }
 
         if (dgDesensitizeWhitelistDO != null) {
@@ -142,7 +192,7 @@ public class DgDesensitizeWhitelistServiceImpl  extends ServiceImpl<DgDesensitiz
 
         if (dgDesensitizeWhitelistDO != null) {
             // Query user collection by desensitize whitelist ID and store in DgDesensitizeWhitelistDO
-            dgDesensitizeWhitelistDO.setUserList(dgDesensitizeUserRelMapper.selectList(new LambdaQueryWrapper<DgDesensitizeUserRelDO>().eq(DgDesensitizeUserRelDO::getDesensitizeId, dgDesensitizeWhitelistDO.getId())));
+            dgDesensitizeWhitelistDO.setUserList(dgDesensitizeWhitelistMapper.activeUsers(dgDesensitizeWhitelistDO.getId()));
         }
         return dgDesensitizeWhitelistDO;
     }

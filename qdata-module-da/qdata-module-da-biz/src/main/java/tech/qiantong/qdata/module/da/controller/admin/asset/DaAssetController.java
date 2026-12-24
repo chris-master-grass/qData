@@ -24,7 +24,13 @@ import com.alibaba.fastjson2.JSONArray;
 import com.baomidou.mybatisplus.core.toolkit.CollectionUtils;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import tech.qiantong.qdata.module.dg.service.desensitizeRules.DesensitizationPolicy;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
@@ -260,6 +266,50 @@ public class DaAssetController extends BaseController {
     @PreAuthorize("@ss.hasPermi('da:asset:query')")
     @PostMapping(value = "/preview")
     public AjaxResult getPreview(@RequestBody JSONObject jsonObject) {
+        return readAssetPage(jsonObject, DesensitizationPolicy.PREVIEW);
+    }
+
+    @Operation(summary = "按导出场景重新校验并导出当前页资产数据")
+    @PreAuthorize("@ss.hasPermi('da:asset:query') and @ss.hasPermi('da:asset:previewExport')")
+    @PostMapping("/preview/export")
+    public Object exportPreview(@RequestBody JSONObject request) throws IOException {
+        Integer size = request.getInt("pageSize");
+        if (size == null || size < 1 || size > 1000 || request.getInt("pageNum", 0) < 1) {
+            return error("请指定有效页码，每次最多导出 1000 条记录。");
+        }
+        AjaxResult result = readAssetPage(request, DesensitizationPolicy.EXPORT);
+        if (!(result.get("data") instanceof Map)) return result;
+        Map<?, ?> page = (Map<?, ?>) result.get("data");
+        List<Map<String, Object>> columns = (List<Map<String, Object>>) page.get("columns");
+        List<Map<String, Object>> rows = (List<Map<String, Object>>) page.get("tableData");
+        if (columns == null || columns.isEmpty() || rows.size() > size) return warn("无法导出，字段或分页信息异常。");
+        try (XSSFWorkbook book = new XSSFWorkbook(); ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {
+            org.apache.poi.ss.usermodel.Sheet sheet = book.createSheet("资产数据");
+            Row header = sheet.createRow(0);
+            List<String> fields = new ArrayList<>();
+            for (Map<String, Object> column : columns) {
+                String field = (String) column.get("field");
+                header.createCell(fields.size()).setCellValue(field);
+                fields.add(field);
+            }
+            int index = 1;
+            for (Map<String, Object> row : rows) {
+                Row line = sheet.createRow(index++);
+                for (int col = 0; col < fields.size(); col++) {
+                    Object value = row.get(fields.get(col));
+                    if (value != null) line.createCell(col).setCellValue(value.toString());
+                }
+            }
+            book.write(bytes);
+            return ResponseEntity.ok()
+                    .header("Cache-Control", "no-store")
+                    .header("Content-Disposition", "attachment; filename=asset-" + request.getLong("id") + ".xlsx")
+                    .header("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+                    .body(bytes.toByteArray());
+        }
+    }
+
+    private AjaxResult readAssetPage(JSONObject jsonObject, String scene) {
         Long assetId = jsonObject.getLong("id");
         if (assetId == null || jsonObject.containsKey("taskId") || jsonObject.containsKey("tableName")) {
             return error("请指定有效的预览资产。");
@@ -269,7 +319,9 @@ public class DaAssetController extends BaseController {
             return AjaxResult.error(HttpStatus.FORBIDDEN, "无权预览此资产。");
         }
         boolean checkingPolicy = false;
-        String restricted = "预览受限，脱敏规则缺失或不可用，请联系管理员检查配置。";
+        String restricted = DesensitizationPolicy.EXPORT.equals(scene)
+                ? "导出受限，字段绑定或导出脱敏规则缺失或不可用。"
+                : "预览受限，脱敏规则缺失或不可用，请联系管理员检查配置。";
         try {
             Map<String, Object> columnData = daAssetService.getColumnData(jsonObject);
             if (columnData == null || !(columnData.get("tableData") instanceof List)) {
@@ -277,7 +329,7 @@ public class DaAssetController extends BaseController {
             }
             checkingPolicy = true;
             List<Map<String, Object>> rows = daAssetService.dataMaskings(assetId,
-                    (List<Map<String, Object>>) columnData.get("tableData"), userId, "1");
+                    (List<Map<String, Object>>) columnData.get("tableData"), userId, scene);
             if (rows == null) {
                 return warn(restricted);
             }

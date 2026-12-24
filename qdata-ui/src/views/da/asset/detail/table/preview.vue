@@ -49,6 +49,12 @@
           <i class="iconfont-mini icon-a-zu22378 mr5"></i
           >{{ td("common.button.reset", "Reset") }}
         </el-button>
+        <el-button
+          v-hasPermi="['da:asset:previewExport']"
+          :disabled="loading || !currentPage"
+          :loading="exporting"
+          @click="downloadPage"
+        >导出当前页</el-button>
       </el-row>
     </div>
     <el-row :gutter="24" v-if="!formVisible && form1.type != '6' && !previewError">
@@ -226,7 +232,8 @@ import useDefaultLang from "@/composables/useDefaultLang";
 import { ref, reactive, watch } from "vue";
 import { useRoute } from "vue-router";
 import { checkPermi } from "@/utils/permission";
-import { preview } from "@/api/da/asset/assetColumn.js";
+import { saveAs } from "file-saver";
+import { preview, exportPreview } from "@/api/da/asset/assetColumn.js";
 import updateDataDialog from "../components/previewEdit.vue";
 import UpdateHistory from "../components/previewEditLog.vue";
 
@@ -244,6 +251,28 @@ const previewError = ref("");
 const restricted = ref(false);
 const emptyMessage = ref("");
 let requestId = 0;
+const currentPage = ref(null);
+const exporting = ref(false);
+
+async function downloadPage() {
+  const page = currentPage.value;
+  if (!page || exporting.value) return;
+  exporting.value = true;
+  try {
+    const file = await exportPreview(page);
+    if (currentPage.value !== page) return;
+    if (file.type.includes("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")) {
+      saveAs(file, `asset-${page.id}-page-${page.pageNum}.xlsx`);
+    } else {
+      const result = JSON.parse(await file.text());
+      proxy.$message.warning(result.msg || "资产导出受限，请检查权限和脱敏规则。");
+    }
+  } catch {
+    proxy.$message.error("资产导出失败，请检查权限和脱敏规则。");
+  } finally {
+    exporting.value = false;
+  }
+}
 const { proxy } = getCurrentInstance();
 const tableColumns = ref([]);
 const loading = ref(false);
@@ -259,6 +288,7 @@ watch(
   (newId) => {
     if (route.path == "/da/asset/detail") {
       requestId++;
+      currentPage.value = null;
       assetId.value = newId;
       formData.value.rows = [];
       formVisible.value = false;
@@ -380,6 +410,7 @@ const tableStore = reactive({
   columns: [],
   func: async (params) => {
     const current = ++requestId;
+    currentPage.value = null;
     loading.value = true;
     emptyMessage.value = "";
     const payload = {
@@ -428,6 +459,7 @@ const tableStore = reactive({
         props.form1 && props.form1.type != "6"
           ? [...dynamicCols, handleCol]
           : dynamicCols;
+      if (tableData.length) currentPage.value = payload;
       return { data: { rows: tableData, total } };
     } catch (error) {
       if (current !== requestId) return;

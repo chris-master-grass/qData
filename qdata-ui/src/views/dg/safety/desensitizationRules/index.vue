@@ -69,7 +69,7 @@
         <template #applicationScene="{ row }">
           <dict-tag
             :options="dg_application_scene"
-            :value="row.applicationScene"
+            :value="(row.applicationScene || '').split(',')"
           />
         </template>
         <template #maskType="{ row }">
@@ -77,6 +77,7 @@
         </template>
         <template #validFlag="scope">
           <el-switch
+            v-hasPermi="['dg:desensitizerules:edit']"
             v-model="scope.row.validFlag"
             active-color="#13ce66"
             inactive-color="#ff4949"
@@ -140,10 +141,8 @@ import {
   delDesensitizeRules,
 } from "@/api/dg/safety/desensitizeRules";
 import { getCurrentInstance, ref, reactive, computed, onMounted } from "vue";
-import { useRouter } from "vue-router";
 import { selectTreeDataCategory } from "@/api/dg/safety/dataCategory/dataCategory";
 import RuleFormDialog from "@/views/dg/safety/desensitizationRules/components/ruleFormDialog.vue";
-import {delDesensitizeWhitelist} from "@/api/dg/safety/whitelist/desensitizeWhitelist.js";
 
 const { td } = useDefaultLang();
 const { proxy } = getCurrentInstance();
@@ -153,7 +152,6 @@ const { dg_application_scene, dg_mask_type, dg_replace_rule } = proxy.useDict(
   "dg_replace_rule"
 );
 
-const router = useRouter();
 const dataCategoryList = ref([]);
 const allDataCategoryList = ref([]);
 async function getDataCategoryList() {
@@ -301,7 +299,7 @@ function handleStatusChange(id, row, e) {
   proxy.$modal
     .confirm(td('dg.desensitizationRules.confirmStatus', 'Are you sure to "{text}" desensitization rule "{name}"?', { text: text, name: row.name }))
     .then(function () {
-      updateDesensitizeRules(dataForm).then(() => {
+      return updateDesensitizeRules(dataForm).then(() => {
         proxy.$modal.msgSuccess(td('common.message.msgOpSuccess'));
         tableRef.value.getList();
       });
@@ -322,10 +320,7 @@ function handleUpdate(row) {
 }
 
 function handleDetail(row) {
-  router.push({
-    path: "/dg/safety/desensitizationRules/detail",
-    query: { id: row?.id },
-  });
+  ruleDialogRef.value?.open({ id: row.id, readonly: true, title: td('common.button.details') });
 }
 
 function handleDialogSuccess() {
@@ -364,6 +359,7 @@ function handleDelete(row) {
     });
     message.value=td('dg.desensitizationRules.confirmDeleteCount', 'Can delete {canDelete}, cannot delete {cannotDelete}. Delete the deletable items?', { canDelete: invalidIds.length, cannotDelete: store.rows.length-invalidIds.length })
   }
+  if (!invalidIds.length) return proxy.$modal.msgWarning("请先选择已停用的记录");
   proxy.$modal
       .confirm(message.value)
       .then(function () {

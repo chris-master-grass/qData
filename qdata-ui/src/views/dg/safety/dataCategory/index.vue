@@ -167,6 +167,7 @@
                     link
                     type="primary"
                     icon="Setting"
+                    v-if="checkPermi([row.desensitizationRulesId ? 'dg:desensitizerules:edit' : 'dg:desensitizerules:add'])"
                     @click="handleMapping(row)"
                     style="padding-left: 14px"
                   >
@@ -473,6 +474,7 @@
 </template>
 
 <script setup name="DataCategory">
+import { checkPermi } from "@/utils/permission";
 import useDefaultLang from "@/composables/useDefaultLang"
 import {
   listDataCategory,
@@ -940,6 +942,7 @@ function handleMapping(row) {
 }
 
 function handleViewRule(row) {
+  if (!checkPermi(["dg:desensitizerules:query"])) return;
   if (row.desensitizationRulesFlag != 1 || !row.desensitizationRulesId) return;
   ruleDialogRef.value?.open({
     id: row.desensitizationRulesId,

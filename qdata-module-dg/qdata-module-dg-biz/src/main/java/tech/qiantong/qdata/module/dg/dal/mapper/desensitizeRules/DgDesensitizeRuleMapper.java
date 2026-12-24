@@ -19,16 +19,10 @@
 package tech.qiantong.qdata.module.dg.dal.mapper.desensitizeRules;
 
 import org.apache.commons.lang3.StringUtils;
-import tech.qiantong.qdata.module.dg.dal.dataobject.desensitizeList.DgDesensitizeAssetcolumnDO;
 import tech.qiantong.qdata.module.dg.dal.dataobject.desensitizeRules.DgDesensitizeRuleDO;
-import java.util.Arrays;
-import com.github.yulichang.base.MPJBaseMapper;
 import tech.qiantong.qdata.common.core.page.PageResult;
-import java.util.HashSet;
-import java.util.Set;
 import tech.qiantong.qdata.module.dg.controller.admin.desensitizeRules.vo.DgDesensitizeRulePageReqVO;
 import tech.qiantong.qdata.mybatis.core.mapper.BaseMapperX;
-import tech.qiantong.qdata.mybatis.core.query.LambdaQueryWrapperX;
 import tech.qiantong.qdata.mybatis.core.query.MPJLambdaWrapperX;
 
 /**
@@ -40,7 +34,6 @@ import tech.qiantong.qdata.mybatis.core.query.MPJLambdaWrapperX;
 public interface DgDesensitizeRuleMapper extends BaseMapperX<DgDesensitizeRuleDO> {
 
     default PageResult<DgDesensitizeRuleDO> selectPage(DgDesensitizeRulePageReqVO reqVO) {
-        Set<String> allowedColumns = new HashSet<>(Arrays.asList("id", "create_time", "update_time"));
         MPJLambdaWrapperX<DgDesensitizeRuleDO> lambdaWrapper = new MPJLambdaWrapperX<>();
         lambdaWrapper.selectAll(DgDesensitizeRuleDO.class)
                 .select("t2.NAME AS dataCategoryName")
@@ -49,9 +42,10 @@ public interface DgDesensitizeRuleMapper extends BaseMapperX<DgDesensitizeRuleDO
                 .eq(reqVO.getDataCategoryId() != null, DgDesensitizeRuleDO::getDataCategoryId, reqVO.getDataCategoryId())
                 // Query by ValidFlag
                 .eq(reqVO.getValidFlag() != null, DgDesensitizeRuleDO::getValidFlag, reqVO.getValidFlag())
-                // Sort by createTime field in descending order
-                .orderByStr(StringUtils.isNotBlank(reqVO.getOrderByColumn()),
-                        StringUtils.equals("asc", reqVO.getIsAsc()), StringUtils.isNotBlank(reqVO.getOrderByColumn()) ? Arrays.asList(reqVO.getOrderByColumn().split(",")) : null);
+                .orderBy(true, "asc".equalsIgnoreCase(reqVO.getIsAsc()),
+                        "id".equals(reqVO.getOrderByColumn()) ? DgDesensitizeRuleDO::getId
+                                : "update_time".equals(reqVO.getOrderByColumn()) ? DgDesensitizeRuleDO::getUpdateTime
+                                : DgDesensitizeRuleDO::getCreateTime);
         // Build dynamic query conditions
         return selectJoinPage(reqVO, DgDesensitizeRuleDO.class, lambdaWrapper);
 

@@ -20,7 +20,6 @@ package tech.qiantong.qdata.module.dg.controller.admin.whitelist.vo;
 
 import java.util.Date;
 import com.fasterxml.jackson.annotation.JsonFormat;
-import com.fasterxml.jackson.annotation.JsonFormat;
 import lombok.*;
 import io.swagger.v3.oas.annotations.media.Schema;
 import tech.qiantong.qdata.common.annotation.Excel;
@@ -66,13 +65,13 @@ public class DgDesensitizeWhitelistRespVO implements Serializable {
     private List<DgDesensitizeUserRelDO> userList;
 
     @Excel(name = "开始时间", width = 30, dateFormat = "yyyy-MM-dd")
-    @JsonFormat(pattern = "yyyy-MM-dd")
     @Schema(description = "开始时间", example = "")
+    @JsonFormat(pattern = "yyyy-MM-dd", timezone = "GMT+8")
     private Date startTime;
 
     @Excel(name = "结束时间", width = 30, dateFormat = "yyyy-MM-dd")
-    @JsonFormat(pattern = "yyyy-MM-dd")
     @Schema(description = "结束时间", example = "")
+    @JsonFormat(pattern = "yyyy-MM-dd", timezone = "GMT+8")
     private Date endTime;
 
     @Excel(name = "排序")

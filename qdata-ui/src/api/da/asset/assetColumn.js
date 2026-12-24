@@ -62,6 +62,15 @@ export function delDaAssetColumn(id) {
 }
 // Preview
 
+export function exportPreview(data) {
+  return request({
+    url: '/da/asset/preview/export',
+    method: 'post',
+    responseType: 'blob',
+    data
+  })
+}
+
 export function preview(data) {
   return request({
     url: '/da/asset/preview',

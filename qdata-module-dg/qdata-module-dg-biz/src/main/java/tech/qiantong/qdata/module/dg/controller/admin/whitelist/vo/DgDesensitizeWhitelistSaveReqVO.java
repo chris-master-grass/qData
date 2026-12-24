@@ -63,9 +63,11 @@ public class DgDesensitizeWhitelistSaveReqVO extends BaseEntity {
 
 
     @Schema(description = "开始时间", example = "")
+    @JsonFormat(pattern = "yyyy-MM-dd", timezone = "GMT+8")
     private Date startTime;
 
     @Schema(description = "结束时间", example = "")
+    @JsonFormat(pattern = "yyyy-MM-dd", timezone = "GMT+8")
     private Date endTime;
 
     @Schema(description = "排序", example = "")

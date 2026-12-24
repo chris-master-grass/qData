@@ -19,17 +19,14 @@
 package tech.qiantong.qdata.module.dg.dal.mapper.whitelist;
 
 import org.apache.commons.lang3.StringUtils;
-import tech.qiantong.qdata.module.dg.dal.dataobject.desensitizeList.DgDesensitizeAssetcolumnDO;
-import tech.qiantong.qdata.module.dg.dal.dataobject.desensitizeRules.DgDesensitizeRuleDO;
+import java.util.List;
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
+import tech.qiantong.qdata.module.dg.dal.dataobject.whitelist.DgDesensitizeUserRelDO;
 import tech.qiantong.qdata.module.dg.dal.dataobject.whitelist.DgDesensitizeWhitelistDO;
-import java.util.Arrays;
-import com.github.yulichang.base.MPJBaseMapper;
 import tech.qiantong.qdata.common.core.page.PageResult;
-import java.util.HashSet;
-import java.util.Set;
 import tech.qiantong.qdata.module.dg.controller.admin.whitelist.vo.DgDesensitizeWhitelistPageReqVO;
 import tech.qiantong.qdata.mybatis.core.mapper.BaseMapperX;
-import tech.qiantong.qdata.mybatis.core.query.LambdaQueryWrapperX;
 import tech.qiantong.qdata.mybatis.core.query.MPJLambdaWrapperX;
 
 /**
@@ -40,8 +37,15 @@ import tech.qiantong.qdata.mybatis.core.query.MPJLambdaWrapperX;
  */
 public interface DgDesensitizeWhitelistMapper extends BaseMapperX<DgDesensitizeWhitelistDO> {
 
+    @Select("SELECT user_name FROM system_user WHERE user_id=#{id} AND status='0' AND del_flag='0'")
+    String activeAccount(@Param("id") Long id);
+
+    @Select("SELECT r.* FROM dg_desensitize_user_rel r JOIN system_user u ON u.user_id=r.user_id "
+            + "WHERE r.desensitize_id=#{id} AND r.valid_flag='1' AND r.del_flag='0' "
+            + "AND u.status='0' AND u.del_flag='0'")
+    List<DgDesensitizeUserRelDO> activeUsers(@Param("id") Long id);
+
     default PageResult<DgDesensitizeWhitelistDO> selectPage(DgDesensitizeWhitelistPageReqVO reqVO) {
-        Set<String> allowedColumns = new HashSet<>(Arrays.asList("id", "create_time", "update_time"));
         MPJLambdaWrapperX<DgDesensitizeWhitelistDO> lambdaWrapper = new MPJLambdaWrapperX<>();
         lambdaWrapper.selectAll(DgDesensitizeWhitelistDO.class)
                 .select("t2.NAME AS dataCategoryName")
@@ -50,9 +54,10 @@ public interface DgDesensitizeWhitelistMapper extends BaseMapperX<DgDesensitizeW
                 .eq(reqVO.getDataCategoryId() != null, DgDesensitizeWhitelistDO::getDataCategoryId, reqVO.getDataCategoryId())
                 // Query by ValidFlag
                 .eq(reqVO.getValidFlag() != null, DgDesensitizeWhitelistDO::getValidFlag, reqVO.getValidFlag())
-                // Sort by createTime field in descending order
-                .orderByStr(StringUtils.isNotBlank(reqVO.getOrderByColumn()),
-                        StringUtils.equals("asc", reqVO.getIsAsc()), StringUtils.isNotBlank(reqVO.getOrderByColumn()) ? Arrays.asList(reqVO.getOrderByColumn().split(",")) : null);
+                .orderBy(true, "asc".equalsIgnoreCase(reqVO.getIsAsc()),
+                        "id".equals(reqVO.getOrderByColumn()) ? DgDesensitizeWhitelistDO::getId
+                                : "update_time".equals(reqVO.getOrderByColumn()) ? DgDesensitizeWhitelistDO::getUpdateTime
+                                : DgDesensitizeWhitelistDO::getCreateTime);
         // Build dynamic query conditions
         return selectJoinPage(reqVO, DgDesensitizeWhitelistDO.class, lambdaWrapper);
 

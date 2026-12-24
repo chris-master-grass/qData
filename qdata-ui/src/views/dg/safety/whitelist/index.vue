@@ -87,6 +87,7 @@
 
         <template #status="scope">
           <el-switch
+            v-hasPermi="['dg:desensitizewhitelist:edit']"
             v-model="scope.row.validFlag"
             active-color="#13ce66"
             inactive-color="#ff4949"
@@ -204,6 +205,8 @@
             </el-button>
           </div>
         </el-form-item>
+        <el-alert type="warning" :closable="false" show-icon
+          title="有效期含首尾两天（北京时间）。所选用户在具有访问权限且对应场景规则有效时，可预览或导出该分类的明文。" />
         <el-form-item :label="td('dg.whitelist.effectiveTimeRange')" prop="effectiveTimeRange" :label-position="labelPosition">
           <el-date-picker
             v-model="form.effectiveTimeRange"
@@ -295,6 +298,8 @@
             {{ formatEffectiveAccountDetail() }}
           </div>
         </el-form-item>
+        <el-alert type="warning" :closable="false" show-icon
+          title="有效期含首尾两天（北京时间）。所选用户在具有访问权限且对应场景规则有效时，可预览或导出该分类的明文。" />
         <el-form-item :label="td('dg.whitelist.effectiveTimeRange')" prop="effectiveTimeRange" :label-position="labelPosition">
           <div class="form-readonly">
             {{ formatTimeRange(form.startTime, form.endTime) }}
@@ -629,6 +634,7 @@ async function getDataCategoryList() {
         .map((node) => {
           const newNode = { ...node };
           newNode.disabled = String(node.type) === "1";
+          if (newNode.disabled) newNode.id = "folder-" + node.id;
           if (node.children && node.children.length > 0) {
             newNode.children = processTree(node.children);
           }
@@ -1105,19 +1111,24 @@ async function ensureDeptTree() {
   deptTreeOptions.value = res?.data || res || [];
 }
 
+// Keep the full selection when filters or pages hide previously chosen users.
+let userRequest = 0;
 async function getListUser() {
+  const request = ++userRequest;
   loadingUser.value = true;
-  const res = await listUser(userQueryParams);
-  userList.value = res?.rows || res?.data?.rows || [];
-  totalUser.value = res?.total || res?.data?.total || 0;
-  loadingUser.value = false;
-  await nextTick();
-  const selected = normalizeEffectiveAccount(form.value.effectiveAccount);
-  userList.value.forEach((u) => {
-    if (selected.includes(String(u.userName))) {
-      effectiveUserTableRef.value?.toggleRowSelection(u, true);
+  try {
+    const res = await listUser({ ...userQueryParams, status: "0" });
+    if (request !== userRequest) return;
+    userList.value = res?.rows || res?.data?.rows || [];
+    totalUser.value = res?.total || res?.data?.total || 0;
+    await nextTick();
+    const selected = new Set(userSelection.value.map(u => String(u.userId)));
+    for (const user of userList.value) {
+      if (selected.has(String(user.userId))) effectiveUserTableRef.value?.toggleRowSelection(user, true);
     }
-  });
+  } finally {
+    if (request === userRequest) loadingUser.value = false;
+  }
 }
 
 function handleQueryUser() {
@@ -1135,7 +1146,12 @@ function resetQueryUser() {
 }
 
 function handleSelectionChangeUser(selection) {
-  userSelection.value = selection || [];
+  if (loadingUser.value) return;
+  const visible = new Set(userList.value.map(user => String(user.userId)));
+  userSelection.value = [
+    ...userSelection.value.filter(user => !visible.has(String(user.userId))),
+    ...selection,
+  ];
 }
 
 async function getListRole() {
@@ -1179,6 +1195,9 @@ async function openEffectiveAccountPicker() {
     return;
   }
   effectiveAccountPickerOpen.value = true;
+  await nextTick();
+  effectiveUserTableRef.value?.clearSelection();
+  userSelection.value = [...(form.value.userList || [])];
   if (String(form.value.effectiveCategory) == "1") {
     await getListUser();
     return;
@@ -1203,11 +1222,12 @@ async function confirmEffectiveAccount() {
     const c = String(form.value.effectiveCategory || "1");
     if (c == "1") {
       const rows = userSelection.value || [];
+      if (!rows.length) return proxy.$modal.msgWarning(td("dg.whitelist.effectiveAccountRequired"));
       form.value.effectiveAccount = rows.map((u) => u.userName).filter(Boolean);
       form.value.userList = rows
         .map((u) => {
           const userId = u?.userId ?? null;
-          const userName = u?.nickName || u?.userName || null;
+          const userName = u?.userName || null;
           if (userId == null && (userName == null || userName === ""))
             return null;
           return { userId, userName, effectiveCategory: c };
@@ -1320,6 +1340,7 @@ function handleDelete(row) {
     });
     message.value=td('dg.whitelist.confirmDeleteCount', '', { canDelete: invalidIds.length, cannotDelete: store.rows.length-invalidIds.length })
   }
+  if (!invalidIds.length) return proxy.$modal.msgWarning("请先选择已停用的记录");
   proxy.$modal
       .confirm(message.value)
       .then(async () => {

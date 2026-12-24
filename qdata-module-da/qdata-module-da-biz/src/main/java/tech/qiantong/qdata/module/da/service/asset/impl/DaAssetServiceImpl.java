@@ -109,7 +109,8 @@ import tech.qiantong.qdata.module.da.service.datasource.IDaDatasourceService;
 import tech.qiantong.qdata.module.da.service.discovery.IDaDiscoveryTableService;
 import tech.qiantong.qdata.module.da.service.discovery.IDaDiscoveryTaskService;
 import tech.qiantong.qdata.module.dg.dal.dataobject.desensitizeList.DgDesensitizeAssetcolumnDO;
-import tech.qiantong.qdata.module.dg.dal.dataobject.desensitizeRules.DgDesensitizeIntervalDO;
+import tech.qiantong.qdata.module.dg.service.desensitizeRules.DesensitizationPolicy;
+import java.time.LocalDate;
 import tech.qiantong.qdata.module.dg.dal.dataobject.desensitizeRules.DgDesensitizeRuleDO;
 import tech.qiantong.qdata.module.dg.dal.dataobject.whitelist.DgDesensitizeWhitelistDO;
 import tech.qiantong.qdata.module.dg.service.desensitizeList.IDgDesensitizeAssetcolumnService;
@@ -1903,37 +1904,43 @@ public class DaAssetServiceImpl extends ServiceImpl<DaAssetMapper, DaAssetDO> im
     @Override
     public List<Map<String, Object>> dataMaskings(Long assetId, List<Map<String, Object>> data, Long userId, String scene) {
 
+        if (assetId == null || userId == null || data == null
+                || !(DesensitizationPolicy.PREVIEW.equals(scene) || DesensitizationPolicy.EXPORT.equals(scene))) {
+            return null;
+        }
         List<DaAssetColumnDO> cols = daAssetColumnMapper.findByAssetId(assetId);
+        Map<Long, String> fields = new HashMap<>();
         Set<String> names = new HashSet<>();
-        Map<String, DgDesensitizeRuleDO> rules = new HashMap<>();
-        Date now = new Date();
         for (DaAssetColumnDO col : cols) {
-            String name = col.getColumnName();
-            if (StringUtils.isBlank(name) || !names.add(name)) {
+            if (col.getId() == null || StringUtils.isBlank(col.getColumnName()) || !names.add(col.getColumnName())
+                    || fields.put(col.getId(), col.getColumnName()) != null) {
                 throw previewMappingError();
             }
-            DgDesensitizeAssetcolumnDO binding = dgDesensitizeAssetcolumnService.getDgDesensitizeAssetcolumnByAid(col.getId());
-            if (binding == null) {
-                continue;
-            }
+        }
+        if (fields.isEmpty()) throw previewMappingError();
+
+        // Check both sides of the binding, including dangling and cross-asset references.
+        List<DgDesensitizeAssetcolumnDO> bindings = dgDesensitizeAssetcolumnService.list(
+                Wrappers.lambdaQuery(DgDesensitizeAssetcolumnDO.class)
+                        .and(q -> q.eq(DgDesensitizeAssetcolumnDO::getAssetId, assetId)
+                                .or().in(DgDesensitizeAssetcolumnDO::getAssetcolumnId, fields.keySet())));
+        Map<String, DgDesensitizeRuleDO> rules = new HashMap<>();
+        LocalDate today = LocalDate.now(DesensitizationPolicy.ZONE);
+        for (DgDesensitizeAssetcolumnDO binding : bindings) {
+            String field = fields.remove(binding.getAssetcolumnId());
             Long categoryId = binding.getDataCategoryId();
-            if (categoryId == null || userId == null || !assetId.equals(binding.getAssetId())) {
+            if (field == null || !assetId.equals(binding.getAssetId()) || categoryId == null
+                    || !Boolean.TRUE.equals(binding.getValidFlag())) {
                 return null;
             }
             DgDesensitizeRuleDO rule = dgDesensitizeRuleService.getDgDesensitizeRuleByDataCategoryId(categoryId);
-            if (!hasPreviewRule(rule, scene)) {
-                // An unresolved binding must never be treated as public.
+            if (!DesensitizationPolicy.applies(rule, scene) || !categoryId.equals(rule.getDataCategoryId())) {
                 return null;
             }
-            DgDesensitizeWhitelistDO white = whitelistService.getDgDesensitizeWhitelistByCategoryId(categoryId);
-            if (white != null && Boolean.TRUE.equals(white.getValidFlag())
-                    && white.getStartTime() != null && white.getEndTime() != null
-                    && !now.before(white.getStartTime()) && !now.after(white.getEndTime())
-                    && white.getUserList() != null && white.getUserList().stream()
-                    .anyMatch(u -> Boolean.TRUE.equals(u.getValidFlag()) && userId.equals(u.getUserId()))) {
-                continue;
+            DgDesensitizeWhitelistDO entry = whitelistService.getDgDesensitizeWhitelistByCategoryId(categoryId);
+            if (!DesensitizationPolicy.allowsPlaintext(entry, categoryId, userId, today)) {
+                rules.put(field, rule);
             }
-            rules.put(name, rule);
         }
 
         List<Map<String, Object>> out = new ArrayList<>(data.size());
@@ -1947,7 +1954,7 @@ public class DaAssetServiceImpl extends ServiceImpl<DaAssetMapper, DaAssetDO> im
                 DgDesensitizeRuleDO rule = entry.getValue();
                 Object value = row.get(key);
                 if (value != null) {
-                    masked.put(key, desensitizeByInterval2(value.toString(), rule.getReplaceContent(), rule.getIntervalList()));
+                    masked.put(key, DesensitizationPolicy.mask(value.toString(), rule));
                 }
             }
             out.add(masked);
@@ -1955,103 +1962,11 @@ public class DaAssetServiceImpl extends ServiceImpl<DaAssetMapper, DaAssetDO> im
         return out;
     }
 
-    private boolean hasPreviewRule(DgDesensitizeRuleDO rule, String scene) {
-        return rule != null && Boolean.TRUE.equals(rule.getValidFlag()) && rule.getApplicationScene() != null
-                && Arrays.asList(rule.getApplicationScene().split(",")).contains(scene)
-                && StringUtils.isNotEmpty(rule.getReplaceContent()) && !CollectionUtils.isEmpty(rule.getIntervalList())
-                && rule.getIntervalList().stream().allMatch(i -> i != null && !Boolean.FALSE.equals(i.getValidFlag())
-                && i.getIntervalNo() != null && i.getStartNum() != null && i.getEndNum() != null
-                && i.getStartNum() >= 1 && i.getEndNum() >= i.getStartNum());
-    }
-
     @Override
     public List<DaAssetDO> getDaAssetByDataSourceId(Long dataSourceId, String tableName) {
         return this.list(Wrappers.lambdaQuery(DaAssetDO.class)
                 .eq(DaAssetDO::getDatasourceId, dataSourceId)
                 .eq(DaAssetDO::getTableName, tableName));
-    }
-
-    // String replacement
-    public static String desensitizeByInterval(String originalStr,
-                                               String replaceStr,
-                                               List<DgDesensitizeIntervalDO> intervalList) {
-        // Null value validation
-        if (originalStr == null || originalStr.isEmpty()) return originalStr;
-        if (replaceStr == null || replaceStr.isEmpty()) return originalStr;
-        if (intervalList == null || intervalList.isEmpty()) return originalStr;
-
-        // Take the replacement character
-        char replaceChar = replaceStr.charAt(0);
-
-        // Create a character array based on the original string (all operations happen here, length unchanged)
-        char[] chars = originalStr.toCharArray();
-        int len = chars.length;
-
-        // Sort by intervalNo (ensure order)
-        intervalList.sort(Comparator.comparing(DgDesensitizeIntervalDO::getIntervalNo));
-
-        // Iterate through all rules, directly replace at original indices
-        for (DgDesensitizeIntervalDO interval : intervalList) {
-            Long startL = interval.getStartNum();
-            Long endL = interval.getEndNum();
-
-            if (startL == null || endL == null) continue;
-
-            int start = startL.intValue()-1;
-            int end = endL.intValue()-1;
-
-            // Index safety handling
-            start = Math.max(start, 0);
-            end = Math.min(end, len - 1);
-            if (start > end) continue;
-
-            // Replace character by character (all rules use original indices)
-            for (int i = start; i <= end; i++) {
-                chars[i] = replaceChar;
-            }
-        }
-        return new String(chars);
-    }
-
-    public static String desensitizeByInterval2(String originalStr,
-                                               String replaceStr,
-                                               List<DgDesensitizeIntervalDO> intervalList) {
-        if (originalStr == null || originalStr.isEmpty()) return originalStr;
-        if (replaceStr == null || replaceStr.isEmpty()) return originalStr;
-        if (intervalList == null || intervalList.isEmpty()) return originalStr;
-
-        // 1. Sort by intervalNo
-        List<DgDesensitizeIntervalDO> sortedList = new ArrayList<>(intervalList);
-        sortedList.sort(Comparator.comparing(DgDesensitizeIntervalDO::getIntervalNo));
-
-        // 2. Convert all intervals to original string positions
-        StringBuilder sb = new StringBuilder(originalStr);
-        int offset = 0; // Offset of length change after replacement
-
-        // 3. Iterate and replace (key: always calculate based on original indices!)
-        for (DgDesensitizeIntervalDO interval : sortedList) {
-            Long s = interval.getStartNum();
-            Long e = interval.getEndNum();
-            if (s == null || e == null) continue;
-
-            int start = s.intValue()-1;
-            int end = e.intValue()-1;
-
-            // Interval length
-            int len = end - start + 1;
-            if (len <= 0) continue;
-
-            // Start replacement (key: based on original position + offset correction)
-            int replaceStart = start - offset;
-            if (replaceStart < 0) replaceStart = 0;
-
-            // Replace entire interval with a single replacement character
-            sb.replace(replaceStart, replaceStart + len, replaceStr);
-
-            // Offset = total shortening length
-            offset += (len - 1);
-        }
-        return sb.toString();
     }
 
     private void updateAssetFieldAndDataCount(DbQuery dbQuery, DbQueryProperty dbQueryProperty, DaAssetDO assetDO) {

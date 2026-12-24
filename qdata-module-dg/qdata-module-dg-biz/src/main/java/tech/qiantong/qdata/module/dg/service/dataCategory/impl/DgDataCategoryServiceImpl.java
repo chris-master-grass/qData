@@ -166,7 +166,7 @@ public class DgDataCategoryServiceImpl extends ServiceImpl<DgDataCategoryMapper,
     public DgDataCategoryDO getDgDataCategoryById(Long id) {
         MPJLambdaWrapperX<DgDataCategoryDO> lambdaWrapper = new MPJLambdaWrapperX<>();
         lambdaWrapper
-                .select("l.short_name AS dataLevelShortName", "c.name AS catName", "(CASE WHEN r.id IS NOT NULL THEN '1' ELSE '0' END) AS desensitizationRulesFlag")
+                .select("l.short_name AS dataLevelShortName", "c.name AS catName", "r.id AS desensitizationRulesId", "(CASE WHEN r.id IS NOT NULL THEN '1' ELSE '0' END) AS desensitizationRulesFlag")
                 .leftJoin("DG_DESENSITIZE_RULE r on t.id = r.DATA_CATEGORY_ID AND r.DEL_FLAG = '0'")
                 .leftJoin(DgDataLevelDO.class, "l", DgDataLevelDO::getId, DgDataCategoryDO::getDataLevelId)
                 .leftJoin(DgDataCategoryCatDO.class, "c", DgDataCategoryCatDO::getCode, DgDataCategoryDO::getCatCode);

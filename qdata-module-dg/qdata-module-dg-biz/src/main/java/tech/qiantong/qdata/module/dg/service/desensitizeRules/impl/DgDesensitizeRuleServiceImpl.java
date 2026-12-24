@@ -18,6 +18,7 @@
 
 package tech.qiantong.qdata.module.dg.service.desensitizeRules.impl;
 
+import tech.qiantong.qdata.module.dg.service.desensitizeRules.DesensitizationPolicy;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -75,51 +76,84 @@ public class DgDesensitizeRuleServiceImpl  extends ServiceImpl<DgDesensitizeRule
     }
 
     @Override
-    public Long createDgDesensitizeRule(DgDesensitizeRuleSaveReqVO createReqVO) {
-        DgDesensitizeRuleDO dictType = BeanUtils.toBean(createReqVO, DgDesensitizeRuleDO.class);
-        // Check if the data category already exists under the current rule
+    public Long createDgDesensitizeRule(DgDesensitizeRuleSaveReqVO request) {
+        DgDesensitizeRuleDO record = BeanUtils.toBean(request, DgDesensitizeRuleDO.class);
+        record.setId(null);
+        validate(record);
         if (dgDesensitizeRuleMapper.selectCount(new LambdaQueryWrapper<DgDesensitizeRuleDO>()
-                .eq(DgDesensitizeRuleDO::getDataCategoryId, dictType.getDataCategoryId())) > 0) {
-            throw new ServiceException("dg.error.duplicate.category", "Data category already exists");
+                .eq(DgDesensitizeRuleDO::getDataCategoryId, record.getDataCategoryId())) > 0) {
+            throw new ServiceException("dg.error.duplicate.category", "该分类已存在配置");
         }
-
-        dgDesensitizeRuleMapper.insert(dictType);
-        List<DgDesensitizeIntervalDO> intervalList = createReqVO.getIntervalList();
-        if (StringUtils.isNotNull(intervalList)) {
-            intervalList.forEach(interval -> {
-                interval.setDesensitizeRuleId(dictType.getId());
-            });
-            dgDesensitizeIntervalMapper.insertBatch(intervalList);
-        }
-        return dictType.getId();
+        dgDesensitizeRuleMapper.insert(record);
+        saveIntervalList(record);
+        return record.getId();
     }
 
     @Override
-    public int updateDgDesensitizeRule(DgDesensitizeRuleSaveReqVO updateReqVO) {
-        // Update desensitization rule
-        DgDesensitizeRuleDO updateObj = BeanUtils.toBean(updateReqVO, DgDesensitizeRuleDO.class);
-
-       // Check if the old intervals exist, delete them if they do
-        if (StringUtils.isNotNull(updateObj.getIntervalList())) {
-            // First delete the old intervals
-            dgDesensitizeIntervalMapper.delete(
-                    Wrappers.lambdaQuery(DgDesensitizeIntervalDO.class)
-                            .eq(DgDesensitizeIntervalDO::getDesensitizeRuleId, updateObj.getId())
-            );
+    public int updateDgDesensitizeRule(DgDesensitizeRuleSaveReqVO request) {
+        DgDesensitizeRuleDO old = request.getId() == null ? null : getDgDesensitizeRuleById(request.getId());
+        if (old == null || request.getValidFlag() == null) {
+            throw new ServiceException("dg.policy.invalid", "配置不存在或缺少启用状态");
         }
-        // Then insert the new intervals
-        List<DgDesensitizeIntervalDO> intervalList = updateReqVO.getIntervalList();
-        if (StringUtils.isNotNull(intervalList)) {
-            intervalList.forEach(interval -> {
-                interval.setDesensitizeRuleId(updateObj.getId());
-                interval.setId(null);// Prevent insertion error if ID already exists
-            });
-            dgDesensitizeIntervalMapper.insertBatch(intervalList);
+        // The list switch only sends id and validFlag. Never merge other fields on that path.
+        if (request.getDataCategoryId() == null && request.getIntervalList() == null && request.getName() == null) {
+            if (request.getValidFlag()) validate(old);
+            DgDesensitizeRuleDO status = new DgDesensitizeRuleDO();
+            status.setId(old.getId());
+            status.setValidFlag(request.getValidFlag());
+            return dgDesensitizeRuleMapper.updateById(status);
         }
-        return dgDesensitizeRuleMapper.updateById(updateObj);
+        if (!old.getDataCategoryId().equals(request.getDataCategoryId())) {
+            throw new ServiceException("dg.policy.category", "不允许切换数据分类");
+        }
+        DgDesensitizeRuleDO record = BeanUtils.toBean(request, DgDesensitizeRuleDO.class);
+        validate(record);
+        int updated = dgDesensitizeRuleMapper.updateById(record);
+        if (updated == 1) {
+            dgDesensitizeIntervalMapper.delete(new LambdaQueryWrapper<DgDesensitizeIntervalDO>()
+                    .eq(DgDesensitizeIntervalDO::getDesensitizeRuleId, record.getId()));
+            saveIntervalList(record);
+        }
+        return updated;
     }
+
+    private void validate(DgDesensitizeRuleDO record) {
+        DgDataCategoryDO category = record.getDataCategoryId() == null ? null
+                : dgDataCategoryMapper.selectById(record.getDataCategoryId());
+        if (category == null || !Boolean.TRUE.equals(category.getValidFlag())
+                || StringUtils.isBlank(record.getName()) || record.getValidFlag() == null) {
+            throw new ServiceException("dg.policy.invalid", "请填写名称、有效分类及启用状态");
+        }
+
+        if (record.getIntervalList() != null) {
+            for (DgDesensitizeIntervalDO interval : record.getIntervalList()) {
+                if (interval != null && interval.getValidFlag() == null) interval.setValidFlag(true);
+            }
+        }
+        if (!DesensitizationPolicy.validDefinition(record)) {
+            throw new ServiceException("dg.rule.invalid", "请选择有效场景和自定义掩码，区间从 1 开始且须按顺序、不重叠");
+        }
+    }
+
+    private void saveIntervalList(DgDesensitizeRuleDO record) {
+        for (DgDesensitizeIntervalDO interval : record.getIntervalList()) {
+            DgDesensitizeIntervalDO item = new DgDesensitizeIntervalDO();
+            item.setDesensitizeRuleId(record.getId());
+            item.setIntervalNo(interval.getIntervalNo());
+            item.setStartNum(interval.getStartNum());
+            item.setEndNum(interval.getEndNum());
+            item.setValidFlag(true);
+            dgDesensitizeIntervalMapper.insert(item);
+        }
+    }
+
     @Override
     public int removeDgDesensitizeRule(Collection<Long> idList) {
+        if (idList == null || idList.isEmpty() || dgDesensitizeRuleMapper.selectCount(
+                new LambdaQueryWrapper<DgDesensitizeRuleDO>().in(DgDesensitizeRuleDO::getId, idList)
+                        .eq(DgDesensitizeRuleDO::getValidFlag, true)) > 0) {
+            throw new ServiceException("dg.policy.remove", "请先选择并停用配置，再执行删除");
+        }
         // Batch delete desensitization rules and interval data
         dgDesensitizeIntervalMapper.delete(
                 Wrappers.lambdaQuery(DgDesensitizeIntervalDO.class)
@@ -131,6 +165,7 @@ public class DgDesensitizeRuleServiceImpl  extends ServiceImpl<DgDesensitizeRule
     @Override
     public DgDesensitizeRuleDO getDgDesensitizeRuleById(Long id) {
         DgDesensitizeRuleDO rule = dgDesensitizeRuleMapper.selectById(id);
+        if (rule == null) return null;
         // Convert the category ID in the rule to category name
         if(rule.getDataCategoryId() != null){
             DgDataCategoryDO dgDataCategoryDO = dgDataCategoryMapper.selectById(rule.getDataCategoryId());
@@ -139,15 +174,19 @@ public class DgDesensitizeRuleServiceImpl  extends ServiceImpl<DgDesensitizeRule
             }
         }
         // Query interval list by desensitization rule ID and store in DgDesensitizeRuleDO
-        rule.setIntervalList(dgDesensitizeIntervalMapper.selectList(new LambdaQueryWrapper<DgDesensitizeIntervalDO>().eq(DgDesensitizeIntervalDO::getDesensitizeRuleId, id)));
+        rule.setIntervalList(dgDesensitizeIntervalMapper.selectList(new LambdaQueryWrapper<DgDesensitizeIntervalDO>().eq(DgDesensitizeIntervalDO::getDesensitizeRuleId, id)
+                    .orderByAsc(DgDesensitizeIntervalDO::getIntervalNo)));
         return rule;
     }
 
     @Override
     public DgDesensitizeRuleDO getDgDesensitizeRuleByDataCategoryId(Long dataCategoryId) {
-        DgDesensitizeRuleDO rule =  dgDesensitizeRuleMapper.selectOne(new LambdaQueryWrapper<DgDesensitizeRuleDO>().eq(DgDesensitizeRuleDO::getDataCategoryId, dataCategoryId));
+        DgDataCategoryDO category = dgDataCategoryMapper.selectById(dataCategoryId);
+        if (category == null || !Boolean.TRUE.equals(category.getValidFlag())) return null;
+        DgDesensitizeRuleDO rule = dgDesensitizeRuleMapper.selectOne(new LambdaQueryWrapper<DgDesensitizeRuleDO>().eq(DgDesensitizeRuleDO::getDataCategoryId, dataCategoryId));
         if(rule!=null){
-            rule.setIntervalList(dgDesensitizeIntervalMapper.selectList(new LambdaQueryWrapper<DgDesensitizeIntervalDO>().eq(DgDesensitizeIntervalDO::getDesensitizeRuleId, rule.getId())));
+            rule.setIntervalList(dgDesensitizeIntervalMapper.selectList(new LambdaQueryWrapper<DgDesensitizeIntervalDO>().eq(DgDesensitizeIntervalDO::getDesensitizeRuleId, rule.getId())
+                    .orderByAsc(DgDesensitizeIntervalDO::getIntervalNo)));
         }
         return rule;
     }

@@ -58,11 +58,12 @@
               v-for="dict in dg_application_scene"
               :key="dict.value"
               :label="dict.value"
-              :disabled="dict.label == '数据服务'"
+              :disabled="!['1', '4'].includes(String(dict.value))"
           >
             {{ dict.label }}
           </el-checkbox>
         </el-checkbox-group>
+        <div>未勾选的场景将拒绝返回该分类的数据。有效白名单仅在已勾选场景中生效。</div>
       </qt-form-item>
 
       <qt-form-item
@@ -75,7 +76,7 @@
               v-for="dict in dg_mask_type"
               :key="dict.value"
               :label="dict.value"
-              :disabled="dict.label !== '展示脱敏'"
+              :disabled="String(dict.value) !== '2'"
           >
             {{ dict.label }}
           </el-radio>
@@ -87,12 +88,12 @@
               v-for="opt in maskRuleOptions"
               :key="opt.value"
               v-bind="opt"
-              :disabled="opt.label !== '自定义掩码'"
+              :disabled="opt.value !== 'CUSTOM'"
           />
         </el-select>
       </el-form-item>
       <el-form-item :label="td('dg.desensitizationRules.replaceContent')" prop="replaceContent" :label-position="labelPosition">
-        <el-input v-model="form.replaceContent" :placeholder="td('dg.desensitizationRules.replaceContentPlaceholder')" />
+        <el-input v-model="form.replaceContent" maxlength="512" :placeholder="td('dg.desensitizationRules.replaceContentPlaceholder')" />
       </el-form-item>
       <qt-form-item
           :label="td('dg.desensitizationRules.desensInterval')"
@@ -112,6 +113,7 @@
             <el-input-number
                 v-model="it.startNum"
                 :min="1"
+                :precision="0"
                 :controls="false"
                 :placeholder="td('dg.desensitizationRules.startPosition')"
                 class="range-input"
@@ -119,6 +121,7 @@
             <el-input-number
                 v-model="it.endNum"
                 :min="1"
+                :precision="0"
                 :controls="false"
                 :placeholder="td('dg.desensitizationRules.endPosition')"
                 class="range-input"
@@ -238,12 +241,16 @@ const rules = {
       validator: (_, value, cb) => {
         const arr = Array.isArray(value) ? value : [];
         if (!arr.length) return cb(new Error(td('dg.desensitizationRules.intervalRequired')));
+        let previous = 0;
         for (const it of arr) {
           const s = it?.startNum;
           const e = it?.endNum;
           if (s == null || e == null) {
             return cb(new Error(td('dg.desensitizationRules.intervalIncomplete')));
           }
+          if (!Number.isSafeInteger(s) || !Number.isSafeInteger(e) || s <= previous)
+            return cb(new Error("请按位置升序填写不重叠的正整数区间"));
+          previous = e;
           if (s < 1 || e < 1)
             return cb(new Error(td('dg.desensitizationRules.intervalMin')));
           if (e < s) return cb(new Error(td('dg.desensitizationRules.intervalOrder')));
@@ -262,7 +269,7 @@ const defaultForm = {
   // Checkbox binding array
   applicationScene: [],
   maskType: "2",
-  replaceRule: null,
+  replaceRule: "CUSTOM",
   replaceContent: null,
   intervalList: [{ startNum: null, endNum: null, intervalNo: 1 }],
   validFlag: false,
@@ -283,6 +290,7 @@ async function getDataCategoryList() {
           .map((node) => {
             const newNode = { ...node };
             newNode.disabled = String(node.type) === "1";
+            if (newNode.disabled) newNode.id = "folder-" + node.id;
             if (node.children && node.children.length > 0) {
               newNode.children = processTree(node.children);
             }
@@ -343,14 +351,6 @@ async function open(options = {}) {
   await getDataCategoryList();
 
   if (options.id == null) {
-    if (dg_mask_type.value && dg_mask_type.value.length) {
-      const hit = dg_mask_type.value.find((o) => o.label == "展示脱敏");
-      if (hit) form.value.maskType = hit.value;
-    }
-    if (props.maskRuleOptions && props.maskRuleOptions.length) {
-      const hit = props.maskRuleOptions.find((o) => o.label == "自定义掩码");
-      if (hit) form.value.replaceRule = hit.value;
-    }
     if (options.form && typeof options.form == "object") {
       const preset = { ...defaultForm, ...options.form };
       if (options.form.dataCategoryId != null) {
