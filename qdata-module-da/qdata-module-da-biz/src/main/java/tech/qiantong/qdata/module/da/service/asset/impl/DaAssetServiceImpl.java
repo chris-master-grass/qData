@@ -1688,69 +1688,50 @@ public class DaAssetServiceImpl extends ServiceImpl<DaAssetMapper, DaAssetDO> im
 
     @Override
     public AjaxResult startDaAssetDatasourceTask(Long id) {
-        if (id != null) {
-            DaAssetRespVO daAssetById = this.getDaAssetById(id);
-            if (StringUtils.equals("1", daAssetById.getType())) {
-                // For special handling, fill in logic here
-            }
-
-            DaDatasourceDO daDatasourceById = iDaDatasourceService.getDaDatasourceById(daAssetById.getDatasourceId());
-            DbQueryProperty dbQueryProperty = new DbQueryProperty(daDatasourceById.getDatasourceType(), daDatasourceById.getIp(), daDatasourceById.getPort(), daDatasourceById.getDatasourceConfig());
-            if (!isCountSupported(dbQueryProperty.getDbType())) {
-                throw new DataQueryException("db.error.datasource.type.unsupported", "This datasource type is currently not supported, please contact the administrator!");
-            }
-
-            DbQuery dbQuery = dataSourceFactory.createDbQuery(dbQueryProperty);
-            if (!dbQuery.valid()) {
-                throw new DataQueryException("db.error.connection.fail", "Database connection failed");
-            }
-
-            updateAssetFieldAndDataCount(dbQuery, dbQueryProperty, daAssetById);
-            dbQuery.close();
-
-        } else {
-            DaAssetPageReqVO daAsset = new DaAssetPageReqVO();
-            daAsset.setType("1");
-            List<DaAssetDO> daAssetList = this.getDaAssetList(daAsset);
-
-            Map<Long, List<DaAssetDO>> datasourceGroupMap = daAssetList.stream()
-                    .collect(Collectors.groupingBy(DaAssetDO::getDatasourceId));
-
-            for (Map.Entry<Long, List<DaAssetDO>> entry : datasourceGroupMap.entrySet()) {
-                Long datasourceId = entry.getKey();
-                List<DaAssetDO> assets = entry.getValue();
-
-                DaDatasourceDO datasource = iDaDatasourceService.getDaDatasourceById(datasourceId);
-                if (datasource == null) {
-                    continue;
-                }
-                DbQueryProperty dbQueryProperty = new DbQueryProperty(datasource.getDatasourceType(), datasource.getIp(), datasource.getPort(), datasource.getDatasourceConfig());
-                if (!isCountSupported(dbQueryProperty.getDbType())) {
-                    continue;
-                }
-
-                DbQuery dbQuery = dataSourceFactory.createDbQuery(dbQueryProperty);
-                try {
-                    if (!dbQuery.valid()) {
-                        // Log and skip this datasource
-                        continue;
-                    }
-                } catch (Exception e) {
-                    continue;
-                }
-
-                for (DaAssetDO asset : assets) {
+        // Only the internal scheduled entry point requests all table assets.
+        List<DaAssetDO> assets = daAssetMapper.selectList(Wrappers.lambdaQuery(DaAssetDO.class)
+                .eq(DaAssetDO::getType, "1").eq(id != null, DaAssetDO::getId, id));
+        if (id != null && assets.isEmpty()) {
+            return AjaxResult.error("表资产不存在或已删除。");
+        }
+        Map<Long, List<DaAssetDO>> groups = assets.stream()
+                .filter(asset -> asset.getDatasourceId() != null)
+                .collect(Collectors.groupingBy(DaAssetDO::getDatasourceId));
+        int refreshed = 0;
+        for (Map.Entry<Long, List<DaAssetDO>> group : groups.entrySet()) {
+            DbQuery db = null;
+            try {
+                DaDatasourceDO source = iDaDatasourceService.getDaDatasourceById(group.getKey());
+                if (source == null) continue;
+                DbQueryProperty property = new DbQueryProperty(source.getDatasourceType(), source.getIp(),
+                        source.getPort(), source.getDatasourceConfig());
+                if (!isCountSupported(property.getDbType())) continue;
+                db = dataSourceFactory.createDbQuery(property);
+                if (!db.valid()) continue;
+                for (DaAssetDO asset : group.getValue()) {
                     try {
-                        updateAssetFieldAndDataCount(dbQuery, dbQueryProperty, asset);
-                    } catch (Exception e) {
-                        log.error("Failed: {} ", asset);
+                        updateAssetFieldAndDataCount(db, property, asset);
+                        refreshed++;
+                    } catch (RuntimeException ex) {
+                        log.warn("Asset statistics unavailable, assetId={}, cause={}", asset.getId(), ex.getClass().getSimpleName());
                     }
                 }
-
-                dbQuery.close();
+            } catch (RuntimeException ex) {
+                log.warn("Asset statistics source unavailable, datasourceId={}, cause={}", group.getKey(), ex.getClass().getSimpleName());
+            } finally {
+                if (db != null) {
+                    try {
+                        db.close();
+                    } catch (RuntimeException ex) {
+                        log.warn("Failed to close statistics connection, datasourceId={}", group.getKey());
+                    }
+                }
             }
         }
-
+        if (refreshed != assets.size()) {
+            log.warn("Asset statistics refreshed for {} of {} tables", refreshed, assets.size());
+            return AjaxResult.warn("统计刷新未全部完成，失败的资产保留原统计值。请检查数据源及表信息。");
+        }
         return AjaxResult.success(MessageUtils.messageWithFallback("da.error.task.complete", "Task completed"));
     }
 
@@ -1969,22 +1950,33 @@ public class DaAssetServiceImpl extends ServiceImpl<DaAssetMapper, DaAssetDO> im
                 .eq(DaAssetDO::getTableName, tableName));
     }
 
-    private void updateAssetFieldAndDataCount(DbQuery dbQuery, DbQueryProperty dbQueryProperty, DaAssetDO assetDO) {
-        List<DbColumn> tableColumns = dbQuery.getTableColumns(dbQueryProperty, assetDO.getTableName());
-        int tableColumnsSize = CollectionUtils.isEmpty(tableColumns) ? 0 : tableColumns.size();
+    private void updateAssetFieldAndDataCount(DbQuery db, DbQueryProperty property, DaAssetDO asset) {
+        String table = asset.getTableName();
+        if (table == null || !table.matches("[\\p{L}\\p{N}_$]+")
+                || (StringUtils.isNotBlank(property.getDbName()) && !property.getDbName().matches("[\\p{L}\\p{N}_$-]+"))) {
+            throw new IllegalArgumentException("Invalid asset table identifier");
+        }
+        List<DbColumn> columns = db.getTableColumns(property, table);
+        if (CollectionUtils.isEmpty(columns)) {
+            throw new IllegalStateException("Missing physical column metadata");
+        }
+        // Use the same schema as the preview. Bypass query cache and preserve BIGINT counts.
+        DbDialect dialect = DialectFactory.getDialect(DbType.getDbType(property.getDbType()));
+        String qualified = dialect.buildTableNameByDbType(property, table);
+        String sql = dialect.countNew(qualified, Collections.emptyMap());
+        List<Map<String, Object>> result = db.queryList(sql, Collections.emptyMap(), 0);
+        if (result == null || result.size() != 1 || result.get(0).size() != 1) {
+            throw new IllegalStateException("Missing physical row count");
+        }
+        long count = new BigDecimal(String.valueOf(result.get(0).values().iterator().next())).longValueExact();
+        if (count < 0) throw new IllegalStateException("Invalid physical row count");
 
-        int dataCount = dbQuery.countNew(assetDO.getTableName(), new HashMap<>());
-
-        DaAssetSaveReqVO updateObj = BeanUtils.toBean(assetDO, DaAssetSaveReqVO.class);
-        updateObj.setFieldCount((long) tableColumnsSize);
-        updateObj.setDataCount((long) dataCount);
-
-        this.updateDaAsset(updateObj);
-    }
-
-    private void updateAssetFieldAndDataCount(DbQuery dbQuery, DbQueryProperty dbQueryProperty, DaAssetRespVO assetVO) {
-        DaAssetDO assetDO = BeanUtils.toBean(assetVO, DaAssetDO.class);
-        updateAssetFieldAndDataCount(dbQuery, dbQueryProperty, assetDO);
+        // Do not overwrite asset metadata or attach a stale count to a table that has been rebound.
+        int updated = daAssetMapper.update(null, Wrappers.lambdaUpdate(DaAssetDO.class)
+                .eq(DaAssetDO::getId, asset.getId()).eq(DaAssetDO::getType, "1")
+                .eq(DaAssetDO::getDatasourceId, asset.getDatasourceId()).eq(DaAssetDO::getTableName, table)
+                .set(DaAssetDO::getFieldCount, (long) columns.size()).set(DaAssetDO::getDataCount, count));
+        if (updated != 1) throw new IllegalStateException("Asset mapping changed during refresh");
     }
 
     private boolean isCountSupported(String datasourceType) {

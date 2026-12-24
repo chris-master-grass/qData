@@ -188,12 +188,12 @@
                 >
                   <el-tooltip
                     effect="light"
-                    :content="td('da.asset.dataCountTooltip')"
+                    :content="td('da.asset.rowSnapshot', '上次成功统计的物理表行数，可通过更多菜单更新')"
                     placement="top"
                   >
                     <div class="li-tab">
                       <img src="@/assets/images/da/assetTwo/icon-fen-two.svg" alt="" />
-                      <span>{{ item.dataCount }}{{ td('da.asset.rowUnit') }}</span>
+                      <span>{{ item.dataCount == null ? '—' : item.dataCount + td('da.asset.rowUnit') }}</span>
                     </div>
                   </el-tooltip>
                   <div class="li-bar"></div>
@@ -210,13 +210,13 @@
                   <div class="li-bar"></div>
                   <el-tooltip
                     effect="light"
-                    :content="td('da.asset.qualityScoreTooltip')"
+                    :content="qualityByAsset[item.id]?.detail || td('da.asset.qualityScoreTooltip')"
                     placement="top"
                   >
                     <div class="li-tab">
                       <img src="@/assets/images/da/assetTwo/icon-fen-four.svg" alt="" />
                       <span>
-                        <overflow-tooltip :text="'93.33' + td('da.asset.scoreUnit')" />
+                        {{ qualityByAsset[item.id]?.text ?? '…' }}
                       </span>
                     </div>
                   </el-tooltip>
@@ -424,7 +424,7 @@
                               </el-text>
                             </el-dropdown-item>
                             <el-dropdown-item
-                              v-if="unregistered(item) && item.type != 1"
+                              v-if="unregistered(item) && item.type == 1 && checkPermi(['da:asset:edit'])"
                             >
                               <el-text
                                 type="primary"
@@ -768,6 +768,10 @@
 </template>
 
 <script setup name="Asset">
+import { onActivated, onDeactivated, onBeforeUnmount } from "vue";
+import { checkPermi } from "@/utils/permission";
+import { getQualityTaskAsset } from "@/api/da/quality/qualityTask";
+import { loadCardQuality } from "./cardQuality.mjs";
 import useDefaultLang from "@/composables/useDefaultLang";
 const { td } = useDefaultLang();
 import {
@@ -957,21 +961,17 @@ function addAttTagData(row) {
   tagIds.value = row.tagIds;
   tagMultiple.value = true;
 }
-function handleRefresh(row) {
-  const _id = row.id;
+async function handleRefresh(row) {
+  if (loading.value) return;
   loading.value = true;
-  startDaDiscoveryTask({ id: _id })
-    .then((res) => {
-      if (res.code == 200) {
-        proxy.$modal.msgSuccess(td('da.asset.updateSuccess'));
-        getList();
-      } else {
-        proxy.$modal.msgWarning(td('da.asset.updateFailed'));
-      }
-    })
-    .finally(() => {
-      loading.value = false;
-    });
+  try {
+    const res = await startDaDiscoveryTask({ id: row.id });
+    if (res.code === 200) proxy.$modal.msgSuccess(td('da.asset.updateSuccess'));
+    else proxy.$modal.msgWarning(res.msg || td('da.asset.updateFailed'));
+  } finally {
+    loading.value = false;
+  }
+  await getList();
 }
 
 function handleApply(row) {
@@ -1014,30 +1014,50 @@ function handleView(row) {
   routeTo("/da/asset/detail", row);
 }
 
+const qualityByAsset = ref({});
+let requestId = 0;
+let inactive = false;
+
+function leaveMap() {
+  inactive = true;
+  requestId++;
+}
+onDeactivated(leaveMap);
+onBeforeUnmount(leaveMap);
+onActivated(() => {
+  // Re-read the latest assessment after returning from the quality tab.
+  if (inactive) {
+    inactive = false;
+    getList();
+  }
+});
+
 /** Query data asset list */
-function getList() {
+async function getList() {
+  if (inactive) return;
+  const current = ++requestId;
   if (!queryParams.value?.orderByColumn) {
     queryParams.value.orderByColumn = defaultSort.value.prop;
     queryParams.value.isAsc = defaultSort.value.order;
   }
   loading.value = true;
-  console.log(type);
-  if (type == 1) {
-    queryParams.value.projectCode = userStore.projectCode;
-    queryParams.value.projectId = userStore.projectId;
-    listDppAsset(queryParams.value).then((response) => {
-      daAssetList.value = response.data.rows;
-      total.value = response.data.total;
-      loading.value = false;
-    });
-  } else {
-    listDaAsset(queryParams.value).then((response) => {
-      daAssetList.value = response.data.rows;
-      total.value = response.data.total;
-      loading.value = false;
-    });
+  try {
+    const params = { ...queryParams.value };
+    if (type == 1) {
+      params.projectCode = userStore.projectCode;
+      params.projectId = userStore.projectId;
+    }
+    getListTag();
+    const response = await (type == 1 ? listDppAsset(params) : listDaAsset(params));
+    if (current !== requestId) return;
+    daAssetList.value = response.data.rows;
+    total.value = response.data.total;
+    qualityByAsset.value = {};
+    const tables = daAssetList.value.filter(item => item.type == 1 && unregistered(item));
+    void loadCardQuality(tables, getQualityTaskAsset, () => current === requestId, qualityByAsset.value, td);
+  } finally {
+    if (current === requestId) loading.value = false;
   }
-  getListTag();
 }
 
 // Cancel button

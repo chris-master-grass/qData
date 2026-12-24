@@ -404,8 +404,12 @@ public class DaAssetController extends BaseController {
     }
 
     @Log(title = "log.op.title.da.discovery.task.trigger", businessType = BusinessType.UPDATE)
+    @PreAuthorize("@ss.hasPermi('da:asset:edit')")
     @PutMapping("/startDaDiscoveryTask")
     public AjaxResult startDaDiscoveryTask(@Valid @RequestBody DaAssetSaveReqVO daAsset) {
+        if (daAsset.getId() == null) {
+            return error("请选择要刷新统计的表资产。");
+        }
         return daAssetService.startDaAssetDatasourceTask(daAsset.getId());
     }
 
