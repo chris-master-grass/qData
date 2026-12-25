@@ -19,6 +19,7 @@
 package tech.qiantong.qdata.module.att.controller.admin.client;
 
 import cn.hutool.core.util.IdUtil;
+import cn.dev33.satoken.oauth2.template.SaOAuth2Util;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -126,12 +127,18 @@ public class AttClientController extends BaseController {
 
     @Operation(summary = "重置应用秘钥")
     @PreAuthorize("@ss.hasPermi('att:client:edit')")
-    @Log(title = "log.op.title.att.client.reset.key", businessType = BusinessType.UPDATE)
+    @Log(title = "log.op.title.att.client.reset.key", businessType = BusinessType.UPDATE, isSaveResponseData = false)
     @PostMapping("/reset/secret")
     public CommonResult<String> resetSecret(Long id) {
-        AttClientDO client = attClientService.getAttClientById(id);
+        AttClientDO client = new AttClientDO();
+        client.setId(id);
         client.setSecret(IdUtil.fastSimpleUUID());
-        attClientService.updateById(client);
+        if (id == null || !attClientService.updateById(client)) {
+            return CommonResult.error(404, "应用不存在");
+        }
+        // Rotation also retires the previous token kept during the OAuth grace period.
+        SaOAuth2Util.revokeClientTokenByIndex(id.toString());
+        SaOAuth2Util.revokeLowerClientTokenByIndex(id.toString());
         return CommonResult.success(client.getSecret());
     }
 }

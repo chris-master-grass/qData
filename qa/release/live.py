@@ -27,7 +27,26 @@ APPS={
     'ai':('QA_AI_CP','tech.qiantong.qdata.ai.server.QDataAiApplication',8087)
 }
 
-def run(work,cleanup,approved=None):
+def restore(cid,sql):
+    """Only the throwaway MySQL container created by this run. No persistent backup."""
+    import schema
+    def fingerprint():
+        return sql("""SELECT (SELECT COUNT(*) FROM mc_task_instance),
+            (SELECT COUNT(*) FROM da_asset),(SELECT COUNT(*) FROM ds_api),
+            (SELECT COUNT(*) FROM dpp_quality_task),(SELECT COUNT(*) FROM att_audit_rule),
+            (SELECT COUNT(*) FROM qa_release_ledger)""")
+    before=fingerprint()
+    command=['docker','exec','-i',cid,'sh','-ec']
+    backup=subprocess.check_output(command+[
+        'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysqldump -uroot --single-transaction --hex-blob '
+        '--set-gtid-purged=OFF --no-tablespaces --add-drop-database --databases qdata'])
+    subprocess.run(command+['MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot --binary-mode --default-character-set=utf8mb4'],
+                   input=backup,check=True,stdout=subprocess.DEVNULL)
+    require(before==fingerprint() and schema.inspect(sql),'Restore or migration check failed')
+    print('FIX-23 qdata restored before restart, counts and migrations verified')
+
+
+def run(work,cleanup,approved=None,browser=False):
     for key,_,_ in APPS.values():
         require(os.environ.get(key) and all(Path(p).is_absolute() for p in os.environ[key].split(os.pathsep)),
                 'Provide absolute classpath '+key)
@@ -138,9 +157,11 @@ def run(work,cleanup,approved=None):
     schedule=workflow.prepare_schedules(sql,stack,admin)
     stop(main)
     fixtures.contact(sql,table)
+    if browser: restore(cid,sql)
     start('main')
     start('quality')
     admin,guest=stack.roles()
+    if browser: stack.metadata(admin,table,first,second)
     replay=stack.request('/mc/taskExecutor/runExecuteTask/75?instanceId=881',admin,method='PUT')
     require(replay['code']==200 and sql("SELECT COUNT(*) FROM mc_task_instance WHERE task_id=75")=='2',
             'Restart lost callback identity')
@@ -181,6 +202,9 @@ def run(work,cleanup,approved=None):
         import analysis_checks
         stop(ai)
         analysis_checks.run(sql,stack,admin,guest,server,start,port,password,url)
+    if browser:
+        subprocess.run(['node','qa/release/browser/run.mjs'],check=True,text=True,
+            input=json.dumps(dict(main=stack.main,ai=stack.ai,admin=admin,cid=cid)))
     for path in work.glob('*.log'):
         require(b'55580126' not in path.read_bytes() and key.encode() not in path.read_bytes(),'Restricted data in '+path.name)
     print('Model route:', 'external HTTPS' if approved else 'local SSE')
@@ -190,9 +214,10 @@ if __name__=='__main__':
     import argparse
     parser=argparse.ArgumentParser()
     parser.add_argument('--approved-model',action='store_true',help='Send a fixed water-level question to the approved HTTPS model')
+    parser.add_argument('--browser',action='store_true',help='Restore and exercise the production UI on this same stack')
     args=parser.parse_args()
     approved=final_checks.approved_model() if args.approved_model else None
     from build import compile_apps
     compile_apps()
     with tempfile.TemporaryDirectory(prefix='qdata-rc-') as work, ExitStack() as cleanup:
-        run(Path(work),cleanup,approved)
+        run(Path(work),cleanup,approved,args.browser)

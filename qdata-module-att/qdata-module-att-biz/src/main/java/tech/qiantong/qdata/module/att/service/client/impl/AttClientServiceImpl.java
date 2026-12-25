@@ -74,6 +74,7 @@ public class AttClientServiceImpl  extends ServiceImpl<AttClientMapper,AttClient
 
         // Update application management
         AttClientDO updateObj = BeanUtils.toBean(updateReqVO, AttClientDO.class);
+        updateObj.setSecret(null); // Only the dedicated rotation endpoint changes credentials.
         return attClientMapper.updateById(updateObj);
     }
     @Override
@@ -132,6 +133,7 @@ public class AttClientServiceImpl  extends ServiceImpl<AttClientMapper,AttClient
                         if (attClientId != null) {
                             AttClientDO existingAttClient = attClientMapper.selectById(attClientId);
                             if (existingAttClient != null) {
+                                attClientDO.setSecret(null);
                                 attClientMapper.updateById(attClientDO);
                                 successNum++;
                                 successMessages.add(MessageUtils.messageWithFallback("att.import.update.success",

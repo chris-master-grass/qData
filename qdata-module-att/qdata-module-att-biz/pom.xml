@@ -34,6 +34,11 @@
     </description>
 
     <dependencies>
+        <dependency>
+            <groupId>cn.dev33</groupId>
+            <artifactId>sa-token-oauth2</artifactId>
+            <version>1.40.0</version>
+        </dependency>
         <!-- Core module config-->
         <dependency>
             <groupId>tech.qiantong</groupId>

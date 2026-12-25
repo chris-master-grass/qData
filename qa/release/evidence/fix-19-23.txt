@@ -1,0 +1,121 @@
+2026-12-25 · 第一阶段第五批 · 基线 0df783dfd
+本地隔离构建与复测，未执行远端合并或生产签收。
+
+Git · 4 组范围检查通过，覆盖 D0 至 D6、目标变化、并行冲突与多标签拒绝。
+迁移 · 正向、回退、初始化顺序漂移均被拒绝。独立副本改动问数目录脚本后 verify.sh 在摘要检查处非零退出。
+发布材料 · 8 项通过。
+
+Maven · qdata-server / qdata-service-quality / qdata-service-ai
+[INFO] BUILD SUCCESS
+[INFO] BUILD SUCCESS
+
+JUnit Platform + AnalysisProbe
+JUnit qdata-module-att-biz
+[         3 tests successful      ]
+[         0 tests failed          ]
+JUnit qdata-module-dpp-biz
+[         2 tests successful      ]
+[         0 tests failed          ]
+JUnit qdata-module-ds-biz
+[         9 tests successful      ]
+[         0 tests failed          ]
+JUnit qdata-module-mc-biz
+[         3 tests successful      ]
+[         0 tests failed          ]
+JUnit qdata-module-system-biz
+[         3 tests successful      ]
+[         0 tests failed          ]
+JUnit qdata-service-quality
+[        19 tests successful      ]
+[         0 tests failed          ]
+Analysis scope restore, 3 valid plans and 19 invalid scopes/plans OK
+
+Vue · ✓ built in 1m 32s
+Node · pass 17, fail 0, skipped 2
+两组登录用例在下方同一服务环境执行。
+
+rehearse.py
+FIX-26/28 existing P1 upgrade and replay OK
+FIX-07 existing P1 database upgrade and replay OK
+FIX-01 check, upgrade, replay, drift refusal OK
+fresh installation, thirteen steps, replay and downgrade OK
+historical upgrade, replay, stop before destructive rollback and eight-table comparison OK
+restore into separate schema, eight-table comparison and re-upgrade OK
+
+live.py --browser
+D1 and role switching OK, five metric states and four list permissions
+# pass 20
+# fail 0
+# skipped 0
+A4 OAuth and async dashboard OK, 60 successes, 403 and 429, 180 rows
+P1-FIX-28 OK invalid keys, partial failure, concurrent retry, replay and next workflow
+D2 snapshot comparison OK
+FIX-11 both headers, instance times, execution and old version search OK
+FIX-10 JDBC jobs saved ['TASK_CLASS_NAME_QUARTZ_JOB_5', 'TASK_CLASS_NAME_QUARTZ_JOB_6']
+FIX-23 qdata restored before restart, counts and migrations verified
+D1 and role switching OK, five metric states and four list permissions
+D2 snapshot comparison OK
+P1-FIX-28 OK replay after main service restart
+P1-FIX-27 OK failed runs, real zero, empty and invalid checks, same-time ordering
+D3 asset and report 90, four checks, one MongoDB exception OK
+D4 OAuth 9/10/11/13 OK, pages 20/20/20/0, 30-day averages 3 and 3.25
+D6 preview and API masked, export withheld
+FIX-07 mapping, missing field, permission and history OK
+FIX-09 actual request, policy version and filtered log OK
+P1-FIX-25 OK approval, publication, level, active and disabled binding, debug, live, asset and recovery
+FIX-08 draft, validation, review, release, call, cancel, revoke, new masked version OK
+FIX-12 effective fields, L3, excluded L2 and 3 scene matches OK
+FIX-10 restored JDBC schedules, automatic collection, 90-point report and pause OK 8 719
+D6 preview and API masked, export withheld
+D6 13 bindings preserved, four restricted assets, guest, level/category/rule revocation and recovery OK
+P1-FIX-26 OK fixed water dataset blocked by unbound level
+D5 scoped SSE, station A 3 m, B 8 m, guest denied
+D5 model list, project switch, disabled model, changed URL, revoked grant and restoration OK
+P1-FIX-13 OK project, role, two database sources, dataset, D6 and field selection
+P1-FIX-14 OK date windows, aggregation, typed rejection and SQL
+P1-FIX-15 OK composite and chained joins, duplicate dimension denied
+P1-FIX-16 OK line, pie, region, KPI and numerical insights
+P1-FIX-17 OK context, exclusions, previous period, prior year and reset
+P1-FIX-24 OK 28/31-day months, leap day in both directions, rolling period
+P1-FIX-26 OK dynamic list, history, question, download and recovery
+P1-FIX-18 OK history, result verification and Excel after revocation
+FIX-19 baseline admin 1 152317790975712 2026-12-25T14:46:38 {"visible":[14,2,2,16,6],"lists":[14,2,2,16,6],"independent":[14,2,2,16,6]}
+FIX-19 addition admin 1 152317790975712 2026-12-25T14:46:42 {"visible":[15,2,2,16,6],"lists":[15,2,2,16,6],"independent":[15,2,2,16,6]}
+FIX-19 switch admin 2 152317955043040 2026-12-25T14:46:44 {"visible":[0,0,0,16,6],"lists":[0,0,0,16,6],"independent":[0,0,0,16,6]}
+FIX-19 withdrawal admin 1 152317790975712 2026-12-25T14:46:48 {"visible":[14,2,2,16,6],"lists":[14,2,2,16,6],"independent":[14,2,2,16,6]}
+FIX-20 107 station_ref normal and exception IDs OK
+FIX-20 108 zone_ref normal and exception IDs OK
+FIX-20 109 obs_text normal and exception IDs OK
+FIX-20 110 depth_text normal and exception IDs OK
+FIX-20 111 gate_state normal and exception IDs OK
+FIX-20 112 site normal and exception IDs OK
+FIX-20 115 start_at,end_at normal and exception IDs OK
+FIX-20 118 radio_code,phone normal and exception IDs OK
+FIX-20 203 observer normal and exception IDs OK
+FIX-20 204 note normal and exception IDs OK
+FIX-20 205 east_m,north_m normal and exception IDs OK
+FIX-20 206 observer,finished normal and exception IDs OK
+FIX-20 207 work_state,finished normal and exception IDs OK
+FIX-20 306 depth_m normal and exception IDs OK
+FIX-20 307 min_m,avg_m,max_m normal and exception IDs OK
+FIX-20 308 flow_m3s normal and exception IDs OK
+FIX-20 310 batch_id normal and exception IDs OK
+FIX-20 311 station_day,slot_id normal and exception IDs OK
+FIX-20 403 site,station_day,measured_m normal and exception IDs OK
+FIX-20 404 parent_code normal and exception IDs OK
+FIX-20 quality run 720 0 72.5
+FIX-20 verified report, stored exceptions and workbook 720 58/80
+FIX-20 quality run 721 0 100
+FIX-20 verified report, stored exceptions and workbook 721 80/80
+FIX-20 verified report, stored exceptions and workbook 720 58/80
+FIX-21 published 青溪闸门状态查询 78
+FIX-21 published 青溪闸门分区查询 79
+FIX-21 old credential and token rejected, new credential accepted
+FIX-21 9 docs, debug, OAuth and log verified
+FIX-21 10 docs, debug, OAuth and log verified
+FIX-21 11 docs, debug, OAuth and log verified
+FIX-21 78 docs, debug, OAuth and log verified
+FIX-21 79 docs, debug, OAuth and log verified
+FIX-21 revoked service rejected; other grants unaffected
+Model route: local SSE
+All six service checks passed

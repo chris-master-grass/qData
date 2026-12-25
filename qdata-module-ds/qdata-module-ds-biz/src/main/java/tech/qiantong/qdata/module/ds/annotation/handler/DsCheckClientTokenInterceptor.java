@@ -19,6 +19,7 @@
 package tech.qiantong.qdata.module.ds.annotation.handler;
 
 import cn.dev33.satoken.context.SaHolder;
+import cn.dev33.satoken.oauth2.exception.SaOAuth2ClientTokenException;
 import cn.dev33.satoken.oauth2.consts.SaOAuth2Consts;
 import cn.dev33.satoken.oauth2.data.model.ClientTokenModel;
 import cn.dev33.satoken.oauth2.template.SaOAuth2Util;
@@ -46,9 +47,18 @@ public class DsCheckClientTokenInterceptor implements HandlerInterceptor {
             HandlerMethod handlerMethod = (HandlerMethod) handler;
             DsCheckClientToken annotation = handlerMethod.getMethodAnnotation(DsCheckClientToken.class);
             if (annotation != null) {
-                // Execute the validation logic.
-                ClientTokenModel clientTokenModel = SaOAuth2Util.checkClientToken(SaHolder.getRequest().getParam(SaOAuth2Consts.Param.client_token));
+                ClientTokenModel clientTokenModel;
+                try {
+                    clientTokenModel = SaOAuth2Util.checkClientToken(
+                            SaHolder.getRequest().getParam(SaOAuth2Consts.Param.client_token));
+                } catch (SaOAuth2ClientTokenException invalid) {
+                    // Never propagate the provider's message containing the submitted token.
+                    clientTokenModel = null;
+                }
                 if (clientTokenModel == null) {
+                    response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+                    response.setContentType("application/json;charset=UTF-8");
+                    response.getWriter().write("{\"code\":401,\"msg\":\"应用令牌无效或已过期\"}");
                     return false;
                 }
                 request.setAttribute(CLIENT_ID, clientTokenModel.getClientId());

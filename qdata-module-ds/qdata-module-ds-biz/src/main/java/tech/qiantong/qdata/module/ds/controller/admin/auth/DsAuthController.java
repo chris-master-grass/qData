@@ -18,16 +18,15 @@
 
 package tech.qiantong.qdata.module.ds.controller.admin.auth;
 
-import cn.dev33.satoken.context.SaHolder;
+import cn.dev33.satoken.oauth2.exception.SaOAuth2ClientModelException;
+import tech.qiantong.qdata.common.core.domain.AjaxResult;
 import cn.dev33.satoken.oauth2.processor.SaOAuth2ServerProcessor;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import tech.qiantong.qdata.common.annotation.Anonymous;
-import tech.qiantong.qdata.module.ds.annotation.DsCheckClientToken;
 
 /**
  * OAuth2 server controller for the DS module.
@@ -35,7 +34,6 @@ import tech.qiantong.qdata.module.ds.annotation.DsCheckClientToken;
  */
 @Tag(name = "API服务-鉴权")
 @RestController
-@Slf4j
 public class DsAuthController {
 
     /**
@@ -52,7 +50,11 @@ public class DsAuthController {
             @RequestParam(name = "client_id") String clientId,
             @RequestParam(name = "client_secret") String clientSecret
     ) {
-        log.info("------- Incoming request: " + SaHolder.getRequest().getUrl());
-        return SaOAuth2ServerProcessor.instance.clientToken();
+        try {
+            return SaOAuth2ServerProcessor.instance.clientToken();
+        } catch (SaOAuth2ClientModelException rejected) {
+            // The provider's exception message contains the supplied credential.
+            return AjaxResult.error(401, "应用凭据无效");
+        }
     }
 }

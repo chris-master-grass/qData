@@ -357,33 +357,19 @@ function submitForm() {
                 //Delete creation and update time fields
                 delete params.createTime;
                 delete params.updateTime;
-                updateDataApi(params)
-                    .then((response) => {
-                        if (response.code === 200) {
-                            router.push({ path: '/ds/api' });
-                            proxy.$message.success(td('ds.apiEdit.saveSuccess'));
-                        } else {
-                            proxy.$message.warning(td('ds.apiEdit.saveFailedRetry'));
-                        }
-                    })
-                    .catch(() => {
-                        loadingOptions.value.loading = false;
-                    });
-            } else {
-                addDataApi(params)
-                    .then((response) => {
-                        if (response.code === 200) {
-                            proxy.$message.success(td('ds.apiEdit.saveSuccess'));
-                            router.push({ path: '/ds/api' });
-                        } else {
-                            proxy.$message.warning(td('ds.apiEdit.saveFailedRetry'));
-                            loadingOptions.value.loading = false;
-                        }
-                    })
-                    .catch(() => {
-                        loadingOptions.value.loading = false;
-                    });
             }
+            const save = form1.value.id ? updateDataApi : addDataApi;
+            return save(params).then((response) => {
+                if (response.code === 200) {
+                    proxy.$message.success(td('ds.apiEdit.saveSuccess'));
+                    router.push({ path: '/ds/api' });
+                } else {
+                    proxy.$message.warning(td('ds.apiEdit.saveFailedRetry'));
+                }
+            }).finally(() => {
+                loading.value = false;
+                loadingOptions.value.loading = false;
+            });
         }
     } catch (e) {
         console.log(e);

@@ -21,8 +21,6 @@ package tech.qiantong.qdata.module.ds.service.api.impl;
 import cn.hutool.core.date.DateUtil;
 import cn.hutool.core.util.StrUtil;
 import com.alibaba.fastjson.JSON;
-import com.alibaba.fastjson.parser.Feature;
-import com.alibaba.fastjson.serializer.*;
 import com.alibaba.fastjson2.JSONObject;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
@@ -196,6 +194,8 @@ public class DsApiServiceImpl extends ServiceImpl<DsApiMapper, DsApiDO> implemen
         }
         DsApiDO apiDO = shareCode(dataApi);
         if (ApiReviews.query(apiDO)) {
+            apiDO.setApiId(null); // Only forwarding services reference a target API.
+            apiDO.setTransmitType(null);
             if (apiDO.getExecuteConfig()==null || !apiServiceType.equals(apiDO.getExecuteConfig().getApiServiceType()))
                 throw new ServiceException("ds.error.draft","请核对服务类型");
             apiDO.setConfigJson(JSON.toJSONString(apiDO.getExecuteConfig()));
@@ -225,6 +225,8 @@ public class DsApiServiceImpl extends ServiceImpl<DsApiMapper, DsApiDO> implemen
         }
         DsApiDO apiDO = shareCode(dataApi);
         if (ApiReviews.query(apiDO)) {
+            apiDO.setApiId(null); // Only forwarding services reference a target API.
+            apiDO.setTransmitType(null);
             if (apiDO.getExecuteConfig()==null || !apiServiceType.equals(apiDO.getExecuteConfig().getApiServiceType()))
                 throw new ServiceException("ds.error.draft","请核对服务类型");
             apiDO.setConfigJson(JSON.toJSONString(apiDO.getExecuteConfig()));
@@ -388,15 +390,8 @@ public class DsApiServiceImpl extends ServiceImpl<DsApiMapper, DsApiDO> implemen
             dbQuery.close();
         }
 
-        return JSON.parse(JSON.toJSONString(result, new ValueFilter() {
-            @Override
-            public Object process(Object o, String s, Object o1) {
-                if (o1 instanceof Long) {
-                    return String.valueOf(o1);
-                }
-                return o1;
-            }
-        }), Feature.OrderedField);
+        // Use the same response serialization as published queries.
+        return result;
     }
 
     /**

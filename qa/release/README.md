@@ -4,12 +4,14 @@
 
 在 qData 仓库根目录使用独立工作副本、JDK 17、Maven、Node 22、Python 3.10+ 和 Docker Compose v2。每个入口以非零状态表示失败。不要打开 shell 跟踪或发布原始 Maven、应用日志。运行前核对本机时区和端口，限流对账避开业务日切。
 
-[第一批修复](FIX-01-06.md)、[第二批修复](FIX-07-12.md)、[第三批智能问数修复](FIX-13-18.md)和[第四批修复](FIX-24-28.md)记录后续变更。原十步环境按顺序补 FIX_07、FIX_26、FIX_28。
+[第一批修复](FIX-01-06.md)、[第二批修复](FIX-07-12.md)、[第三批智能问数修复](FIX-13-18.md)、[第四批修复](FIX-24-28.md)和[第五批修复](FIX-19-23.md)记录后续变更。原十步环境按顺序补 FIX_07、FIX_26、FIX_28。
 
 ## 重复验收
 
 | 命令 | 检查范围 |
 |---|---|
+| `bash qa/ci/verify.sh` | 在独立 Git 工作副本执行完整集成检查，包含 Java、AI、Vue、数据库恢复和浏览器验收。安装 Chromium 系统依赖时需要相应的本机权限 |
+| `python3 -Bu qa/release/live.py --browser` | 同一环境恢复后运行六模块回归和 Chromium 检查。先构建 qdata-ui 生产包，在 qa/release/browser 目录执行 `npm ci` 和 `npx playwright install chromium` |
 | `python3 -Bu qa/release/rehearse.py` | 新建无外网的 MySQL 8 容器，空库安装，历史升级，重复调用，回退保护，逆序回退，八表内容比对，备份恢复后重新升级 |
 | `python3 -Bu qa/release/live.py` | 自动编译三个服务，在临时目录生成开发环境，启动独立 MySQL、Redis、RabbitMQ、MongoDB、Neo4j。检查双角色、快照、质量执行、异常处置、应用鉴权、异步对账、跨出口脱敏和流式问答 |
 | `python3 -B qa/p4/run.py /tmp/qdata-final-result --dual-db` | 另跑合并阻断、双库规则、调度和浏览器组件相关回归。结果目录需不存在。保留仓库上层的过程文件目录，双库模式依赖本地已授权只读基线，单独使用隔离回归可去掉 --dual-db |
