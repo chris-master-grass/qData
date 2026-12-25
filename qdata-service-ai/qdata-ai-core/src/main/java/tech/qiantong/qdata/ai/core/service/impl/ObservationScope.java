@@ -42,8 +42,51 @@ public class ObservationScope {
         return actor != null && Arrays.asList(districtUsers.split(",")).contains(actor.toString());
     }
 
+    @org.springframework.beans.factory.annotation.Autowired private AnalysisCatalog catalog;
+
+    public boolean dynamic() { return catalog!=null && catalog.enabled; }
+
+    public java.util.List<AnalysisCatalog.Dataset> datasets(Long actor) {
+        if (dynamic()) return catalog.list(actor,currentProject());
+        requireSource(actor,allowedSource);
+        var tables=new java.util.ArrayList<AnalysisCatalog.Table>();
+        tables.add(new AnalysisCatalog.Table(ObservationQuery.TABLE,"水位观测",java.util.List.of()));
+        if (canJoin(actor)) tables.add(new AnalysisCatalog.Table("station_registry","站点分区",java.util.List.of()));
+        return java.util.List.of(new AnalysisCatalog.Dataset("legacy","水位观测",String.valueOf(allowedSource),
+                "水文监测",new AnalysisCatalog.Definition(tables,java.util.List.of())));
+    }
+
+    void prepare(tech.qiantong.qdata.module.ai.controller.admin.chat.vo.AiChatConversationSaveReqVO req) {
+        if (dynamic()) {
+            var bound=catalog.resolve(req.getUserId(),currentProject(),req.getDatasourceId(),req.getFactTableName(),
+                    req.getAssociations(),false);
+            req.setAssociations(bound.binding());
+            req.setFactTableComment(bound.root().label());
+            req.setDimensionTable(bound.dimensions());
+        } else {
+            require(req.getUserId(),currentProject(),req.getDatasourceId(),req.getFactTableName(),req.getDimensionTable());
+            req.setAssociations("[]");
+        }
+        req.setDatasourceType("MySql");
+    }
+
+    AnalysisCatalog.Scope check(tech.qiantong.qdata.module.ai.dal.dataobject.chat.AiChatConversationDO row,
+                                Long actor, Long project) {
+        if (row==null || actor==null || !actor.equals(row.getUserId()) || Boolean.FALSE.equals(row.getValidFlag()))
+            throw denied();
+        if (dynamic()) return catalog.resolve(actor,project,row.getDatasourceId(),row.getFactTableName(),row.getAssociations(),true);
+        if (row.getAssociations()!=null && row.getAssociations().stripLeading().startsWith("{")) throw denied();
+        require(actor,project,row.getDatasourceId(),row.getFactTableName(),row.getDimensionTable());
+        return null;
+    }
+
+    Connection open(Long source) throws SQLException {
+        return dynamic() ? catalog.open(source) : open();
+    }
+
     public boolean canListModels(Long actor) {
         try {
+            if (dynamic()) return !datasets(actor).isEmpty();
             requireSource(actor, allowedSource);
             return true;
         } catch (ServiceException denied) {
@@ -73,9 +116,7 @@ public class ObservationScope {
     }
 
     public void requireCurrent(tech.qiantong.qdata.module.ai.dal.dataobject.chat.AiChatConversationDO conversation,Long actor) {
-        if(conversation==null || actor==null || !actor.equals(conversation.getUserId()) ||
-                Boolean.FALSE.equals(conversation.getValidFlag())) throw denied();
-        require(actor,currentProject(),conversation.getDatasourceId(),conversation.getFactTableName(),conversation.getDimensionTable());
+        check(conversation,actor,currentProject());
     }
 
     private Long currentProject() {
@@ -95,6 +136,10 @@ public class ObservationScope {
     }
 
     Connection open() throws SQLException {
+        return connect(url,reader,password);
+    }
+
+    static Connection connect(String url, String reader, String password) throws SQLException {
         Properties props = new Properties();
         props.setProperty("user",reader);
         props.setProperty("password",password);

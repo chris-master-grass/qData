@@ -1,0 +1,183 @@
+"""End-to-end checks using the release stack's disposable database and loopback SSE endpoint."""
+import json
+import secrets
+from pathlib import Path
+from acceptance import Endpoint
+from migrations import require
+
+
+def table(name,label,*fields):
+    return dict(name=name,label=label,fields=[dict(name=n,label=l,type=t) for n,l,t in fields])
+
+
+FACT=table('river_day','河道日测',('site','站码','text'),('network','测网','text'),
+           ('day','监测日期','date'),('level','水位（米）','number'),('rain','降雨量（毫米）','number'))
+SITES=table('river_site','测站',('site','站码','text'),('network','测网','text'),
+            ('area','分区编码','text'),('warning','警戒水位','number'))
+AREA=table('river_area','分区',('area','分区编码','text'),('name','行政区','region'))
+DEF=dict(tables=[FACT,SITES,AREA],edges=[
+    {'id':'site','from':'river_day','to':'river_site','keys':[dict(left=k,right=k) for k in ('site','network')]},
+    {'id':'area','from':'river_site','to':'river_area','keys':[dict(left='area',right='area')]}])
+FIELDS=['river_day.site','river_day.day','river_day.level','river_day.rain','river_site.warning','river_area.name']
+WINDOW=dict(field='river_day.day',start='2026-01-01',end='2026-01-05')
+AVG=dict(field='river_day.level',op='AVG')
+TOTAL=dict(field='river_day.rain',op='SUM')
+PLANS={
+    '最大出库流量':dict(metrics=[dict(field='gate_flow.discharge',op='MAX')]),
+    '各站平均水位前三名':dict(metrics=[AVG],groups=['river_day.site'],window=WINDOW,order='DESC',limit=3),
+    '排除南桥站':dict(filters=[dict(field='river_day.site',op='NOT_IN',value=['南桥'])]),
+    '与去年同期对比':dict(compare='YEAR'),
+    '改为环比':dict(compare='PREVIOUS'),
+    '每天的平均水位和总降雨趋势':dict(reset=True,metrics=[AVG,TOTAL],window=WINDOW,grain='DAY'),
+    '分区降雨占比':dict(reset=True,metrics=[TOTAL],groups=['river_area.name'],share=True,window=WINDOW),
+    '按区统计站数':dict(reset=True,metrics=[dict(field='river_day.site',op='DISTINCT')],groups=['river_area.name']),
+    '超警戒天数':dict(reset=True,metrics=[dict(field='river_day.day',op='DISTINCT')],window=WINDOW,
+                     filters=[dict(field='river_day.level',op='GT_FIELD',value='river_site.warning')]),
+    '高于历史平均水位的记录数':dict(reset=True,metrics=[dict(field='river_day.level',op='COUNT')],
+                     filters=[dict(field='river_day.level',op='ABOVE_AVG')]),
+    '月平均水位':dict(reset=True,metrics=[AVG],window=WINDOW,grain='MONTH'),
+    '最近30天水位':dict(reset=True,metrics=[AVG],window=dict(field='river_day.day',days=30),grain='DAY'),
+    '越权':dict(metrics=[dict(field='river_day.network',op='COUNT')]),
+    '任意SQL':dict(sql='SELECT 1'),'超限':dict(limit=501),'错误类型':dict(limit='1'),
+    '错误排序':dict(order='DESC; DROP TABLE river_area'),'空计划':{}
+}
+
+
+class PlanEndpoint(Endpoint):
+    def do_POST(self):
+        messages=json.loads(self.rfile.read(int(self.headers['Content-Length'])))['messages']
+        question=messages[-1]['content']
+        system=messages[0]['content']
+        if question=='最大出库流量':
+            require('gate_flow.discharge' in system and 'river_day' not in system,'Separate source')
+        else:
+            require('river_day.network' not in system and 'river_day.level' in system,'Field projection')
+        if question=='与去年同期对比':
+            require('NOT_IN' in system and 'DESC' in system and '最大值' not in system,'Context projection')
+        self.respond(json.dumps(PLANS[question],ensure_ascii=False))
+
+
+def run(sql,stack,admin,guest,server,start,port,password,url):
+    sql(Path('sql/changes/ai/mysql/20261225_analysis_dataset.sql').read_text())
+    sql("""CREATE TABLE basin.river_day(site VARCHAR(12), network CHAR(2), day DATE, level DECIMAL(6,2), rain DECIMAL(6,2));
+        CREATE TABLE basin.river_site(site VARCHAR(12), network CHAR(2), area CHAR(2), warning DECIMAL(6,2));
+        CREATE TABLE basin.river_area(area CHAR(2), name VARCHAR(12));
+        INSERT INTO basin.river_site VALUES ('南桥','01','01',8),('清港','01','02',7),('西山','01','01',6),('南桥','02','02',9);
+        INSERT INTO basin.river_area VALUES ('01','江南区'),('02','北湖区');
+        GRANT SELECT ON basin.river_day TO 'basin_scope'@'%';
+        GRANT SELECT ON basin.river_area TO 'basin_scope'@'%';
+        GRANT SELECT ON basin.river_site TO 'basin_scope'@'%';""")
+    values=[]
+    for site,base in [('南桥',6),('清港',5),('西山',4)]:
+        for day,rain in enumerate([1,2,0,2,48],1):
+            for year,offset in [(2025,-1),(2026,0)]:
+                values.append(f"('{site}','01','{year}-01-0{day}',{base+offset+rain/16},{rain})")
+    sql("INSERT INTO basin.river_day VALUES "+','.join(values))
+    role=8740
+    sql(f"""INSERT INTO system_role(role_id,role_name,role_key,role_sort,status,project_id)
+        VALUES ({role},'河道监测分析员','river_analyst',10,'0',1);
+        INSERT INTO system_user_role(user_id,role_id) VALUES(1,{role});""")
+    for key,name,definition in [(87,'河道监测',DEF),(88,'测站名录',dict(tables=[SITES],edges=[]))]:
+        sql(f"""INSERT INTO ai_analysis_dataset VALUES({key},1,7,'{name}','{json.dumps(definition,ensure_ascii=False)}',1);
+            INSERT INTO ai_analysis_role VALUES({key},{role})""")
+    restricted=dict(tables=[table('water_observation','值守观测',('duty_contact','值守联系方式','text'))],edges=[])
+    sql(f"""INSERT INTO ai_analysis_dataset VALUES(89,1,7,'值守联络','{json.dumps(restricted,ensure_ascii=False)}',1);
+        INSERT INTO ai_analysis_role VALUES(89,{role})""")
+    gates=dict(tables=[table('gate_flow','出库流量',('discharge','出库流量（立方米每秒）','number'))],edges=[])
+    sql(f"""CREATE DATABASE gate_ops;
+        CREATE TABLE gate_ops.gate_flow(observed_at DATETIME PRIMARY KEY,discharge DECIMAL(8,2));
+        INSERT INTO gate_ops.gate_flow VALUES ('2026-01-05 08:00:00',18.2),('2026-01-05 10:00:00',21.6);
+        GRANT SELECT(discharge) ON gate_ops.gate_flow TO 'basin_scope'@'%';
+        UPDATE da_datasource SET valid_flag=1,del_flag=0,datasource_name='枢纽调度' WHERE id=8;
+        INSERT INTO da_datasource_project_rel(project_id,project_code,datasource_id,valid_flag)
+          SELECT id,code,8,1 FROM att_project WHERE id=1 AND NOT EXISTS (
+             SELECT 1 FROM da_datasource_project_rel WHERE project_id=1 AND datasource_id=8);
+        UPDATE da_datasource_project_rel SET valid_flag=1 WHERE project_id=1 AND datasource_id=8;
+        INSERT INTO ai_analysis_dataset VALUES(90,1,8,'枢纽调度','{json.dumps(gates,ensure_ascii=False)}',1);
+        INSERT INTO ai_analysis_role VALUES(90,{role})""")
+    server.RequestHandlerClass=PlanEndpoint
+    start('ai',QDATA_AI_APPROVED_URL=url,QDATA_AI_MODEL_ID='76',QDATA_AI_CATALOG_ENABLED='true',
+          QDATA_AI_SOURCE_8_USER='basin_scope',QDATA_AI_SOURCE_8_PASSWORD=password,
+          QDATA_AI_SOURCE_8_URL=f'jdbc:mysql://127.0.0.1:{port}/gate_ops?useSSL=false&allowPublicKeyRetrieval=true',
+          QDATA_AI_SOURCE_7_USER='basin_scope',QDATA_AI_SOURCE_7_PASSWORD=password,
+          QDATA_AI_SOURCE_7_URL=f'jdbc:mysql://127.0.0.1:{port}/basin?useSSL=false&allowPublicKeyRetrieval=true')
+
+    def call(path,body=None,user=admin,project=1,**opts):
+        return stack.request('/chat/'+path,user,body,stack.ai,project=project,**opts)
+
+    def create(fields=FIELDS,joins=('site','area'),dataset='87'):
+        return call('conversation',dict(datasourceId=7,factTableName='river_day',
+            associations=json.dumps(dict(datasetId=dataset,fields=fields,joins=joins))))
+
+    require([d['id'] for d in call('conversation/catalog')['data']]==['87','88','90'],'Dataset list')
+    require(not call('conversation/catalog',user=guest).get('data') and not call('conversation/catalog',project=2).get('data'),'Isolation')
+    for bad in [create(fields=['river_day.secret']),create(dataset='88'),create(joins=['area']),create(joins=['site','site'])]:
+        require(bad.get('code')!=200,'Bad scope accepted')
+    cid=create()['data']['id']
+
+    def ask(question,ok=True,context=True):
+        req=dict(conversationId=cid,modelId=76,projectId=1,requestId=secrets.token_hex(16),contextFlag=context,
+                 replyType='2',content=json.dumps(dict(msg=question),ensure_ascii=False))
+        raw=call('message/send-stream',req,raw=True,stream=True).decode()
+        if not ok:
+            require('查询未完成' in raw and 'detailData' not in raw,'Rejection '+question)
+            return
+        events=[json.loads(line[5:]) for line in raw.splitlines() if line.startswith('data:')]
+        require(len(events)>2 and events[-1]['code']==200,'Answer '+question+' '+raw[-160:])
+        require(sum(bool(e['data'].get('stage')) for e in events)==2,'Progress')
+        answer=events[-1]['data']['receive']
+        return json.loads(answer['content']),answer['id']
+
+    river=cid
+    cid=call('conversation',dict(datasourceId=8,factTableName='gate_flow',
+            associations=json.dumps(dict(datasetId='90',fields=['gate_flow.discharge'],joins=[]))))['data']['id']
+    require(ask('最大出库流量')[0]['detailData']['list'][0]['m0']==21.6,'Source routing')
+    sql("UPDATE da_datasource_project_rel SET valid_flag=0 WHERE project_id=1 AND datasource_id=8")
+    ask('最大出库流量',False)
+    cid=river
+    print("P1-FIX-13 OK project, role, two database sources, dataset, D6 and field selection")
+    first,mid=ask('各站平均水位前三名')
+    require(first['detailData']['list'][0]['g0']=='南桥' and 'LIMIT 4' in first['sql'],'Ranking')
+    for question in ['越权','任意SQL','超限','错误类型','错误排序','空计划']: ask(question,False)
+    require(ask('月平均水位')[0]['chatData']['xAxisData']==['2026-01'],'Month')
+    require('days' not in ask('最近30天水位')[0]['plan'],'Fixed rolling window')
+    require(ask('高于历史平均水位的记录数')[0]['detailData']['list'][0]['m0']>0,'Historic mean')
+    print('P1-FIX-14 OK date windows, aggregation, typed rejection and SQL')
+    require(first['sql'].count('LEFT JOIN')==2 and 'network' in first['sql'],'Composite join')
+    sql("INSERT INTO basin.river_area VALUES ('01','重复登记')")
+    ask('按区统计站数',False)
+    sql("DELETE FROM basin.river_area WHERE name='重复登记'")
+    print('P1-FIX-15 OK composite and chained joins, duplicate dimension denied')
+    trend=ask('每天的平均水位和总降雨趋势')[0]
+    require(trend['dataType']==2 and all(k in trend['msg'] for k in ('最大值','最小值','异常点','相关系数','上升')),'Insights')
+    for text,chart in [('分区降雨占比',3),('按区统计站数',5),('超警戒天数',4)]:
+        result=ask(text)[0]
+        require(result['dataType']==chart,text)
+    require(result['detailData']['list']==[{'m0':1}],'Warning days')
+    print('P1-FIX-16 OK line, pie, region, KPI and numerical insights')
+    ask('各站平均水位前三名',context=False)
+    ask('排除南桥站')
+    comparison=ask('与去年同期对比')[0]
+    require([x['g0'] for x in comparison['detailData']['list']]==['清港','西山'] and
+            '去年同期' in comparison['msg'] and '?' in comparison['sql'],'Follow-up')
+    require('没有可比基期' in ask('改为环比')[0]['msg'],'No baseline')
+    ask('改为环比',False,False)
+    print('P1-FIX-17 OK context, exclusions, previous period, prior year and reset')
+    query=f'?conversationId={cid}&messageId={mid}'
+    def allowed(): return call('message/verify'+query).get('data') is True
+    def export(): return call('message/exportDetailData'+query,raw=True).startswith(b'PK')
+    require(allowed() and export(),'Authorized download')
+    require(not call('message/verify'+query,user=guest).get('data'),'Guest download')
+    sql("DELETE FROM ai_analysis_role WHERE dataset_id=87")
+    require(not allowed() and not export() and not call('conversation/myList').get('data'),'Revoked role')
+    require(not call(f'message/list-by-conversation-id?conversationId={cid}').get('data'),'History denied')
+    ask('各站平均水位前三名',False)
+    sql(f'INSERT INTO ai_analysis_role VALUES(87,{role})')
+    require(allowed(),'Restored grant')
+    sql(f"UPDATE system_role SET status='1' WHERE role_id={role}")
+    require(not allowed(),'Platform role disabled')
+    sql(f"UPDATE system_role SET status='0' WHERE role_id={role}")
+    require(allowed(),'Restored platform role')
+    sql("UPDATE ai_analysis_dataset SET definition=JSON_REMOVE(definition,'$.tables[0].fields[4]') WHERE id=87")
+    require(not allowed() and not export(),'Column revoked')
+    print('P1-FIX-18 OK history, result verification and Excel after revocation')

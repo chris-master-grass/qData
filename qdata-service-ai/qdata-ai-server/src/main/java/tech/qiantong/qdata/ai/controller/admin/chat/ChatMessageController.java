@@ -71,10 +71,27 @@ public class ChatMessageController extends BaseController {
     @Operation(summary = "发送消息（流式）", description = "流式返回，响应较快")
     @PostMapping(value = "/send-stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public Flux<CommonResult<ChatMessageSendRespVO>> sendChatMessageStream(@RequestBody ChatMessageSendReqVO sendReqVO) {
+        String project=org.springframework.web.context.request.RequestContextHolder.currentRequestAttributes()
+                instanceof org.springframework.web.context.request.ServletRequestAttributes attr
+                ? attr.getRequest().getHeader("X-QData-Project") : null;
+        if (project==null || !project.matches("[0-9]{1,18}") || !Long.valueOf(project).equals(sendReqVO.getProjectId()))
+            return Flux.just(CommonResult.error(GlobalErrorCodeConstants.ERROR.getCode(),"查询未完成，请检查项目"));
         return chatMessageService.sendChatMessageStream(sendReqVO, getUserId())
                 .map(CommonResult::success)
                 // Error conversion
                 .onErrorResume(e -> Flux.just(CommonResult.error(GlobalErrorCodeConstants.ERROR.getCode(), "查询未完成，请检查授权范围、日期和模型服务")));
+    }
+
+    @GetMapping("/verify")
+    public CommonResult<Boolean> verify(@RequestParam("conversationId") Long id,
+            @RequestParam(value="messageId",required=false) Long messageId) {
+        scope.requireCurrent(aiChatConversationService.getAiChatConversationById(id),getUserId());
+        if (messageId!=null) {
+            AiChatMessageDO row=aiChatMessageService.getById(messageId);
+            if (row==null || !id.equals(row.getConversationId()) || !getUserId().equals(row.getUserId())
+                    || Boolean.FALSE.equals(row.getValidFlag())) return CommonResult.success(false);
+        }
+        return CommonResult.success(true);
     }
 
     @Operation(summary = "获得指定对话的消息列表")
@@ -88,6 +105,7 @@ public class ChatMessageController extends BaseController {
         scope.requireCurrent(conversation,getUserId());
         List<AiChatMessageDO> messageDOList = aiChatMessageService.list(Wrappers.lambdaQuery(AiChatMessageDO.class)
                 .eq(AiChatMessageDO::getConversationId, conversationId)
+                .eq(AiChatMessageDO::getValidFlag,true)
                 .eq(AiChatMessageDO::getUserId,getUserId()).orderByAsc(AiChatMessageDO::getId));
         return CommonResult.success(BeanUtils.toBean(messageDOList, AiChatMessageRespVO.class));
     }

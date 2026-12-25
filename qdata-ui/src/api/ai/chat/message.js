@@ -22,6 +22,20 @@ import { getToken } from '@/utils/auth';
 // import { data } from 'vis-network';
 
 // AI chat chat
+export async function verifyResult(conversationId, messageId) {
+    if (!conversationId) return false
+    try {
+        const response = await request({
+            url: '/chat/message/verify',
+            method: 'get',
+            params: { conversationId, messageId, t: Date.now() }
+        })
+        if (response?.data === true) return true
+    } catch { /* Fail closed, including when the grant cannot be checked. */ }
+    window.dispatchEvent(new CustomEvent('qdata-chat-invalid', {detail: conversationId}))
+    return false
+}
+
 export const ChatMessageApi = {
     // Message list
     getChatMessageListByConversationId: (conversationId) => {

@@ -39,12 +39,15 @@ class Endpoint(BaseHTTPRequestHandler):
         if follow:
             assert '上一轮限定日期' in req['messages'][0]['content'] and 'A 站 3 米' not in str(req)
         assert 'instrument_no' not in str(req) and 'QX-U12' not in str(req)
-        self.send_response(200)
-        self.send_header("Content-Type","text/event-stream");self.end_headers()
         plan=json.dumps(dict(table='water_observation',field='water_level_m',operation='MAX' if follow else 'AVG',group='station_code',date='2026-12-01'))
         if '哪个区' in req['messages'][-1]['content']:
             assert 'dimension' in req['messages'][0]['content']
             plan=json.dumps(dict(json.loads(plan),operation='AVG',dimension='district',top=1))
+        self.respond(plan)
+
+    def respond(self,plan):
+        self.send_response(200)
+        self.send_header("Content-Type","text/event-stream");self.end_headers()
         for i,chunk in enumerate([plan[:40],plan[40:]]):
             event=dict(id="resp-986",object="chat.completion.chunk",model="basin-analytics",created=1796100000,choices=[dict(index=0,delta=dict(role="assistant",content=chunk),finish_reason='stop' if i else None)])
             self.wfile.write(('data: '+json.dumps(event)+'\n\n').encode())

@@ -13,7 +13,13 @@ export const checkPermi=()=>true,getTablesByDataSourceId=async()=>({data:[]}),ge
  if(user.projectId!==71) throw {code:403}
  return {code:200,data:[{id:8,name:'流域水文分析',platform:'OpenAI'}]}
 }
-export const ChatConversationApi={getChatConversationMy:async id=>({data:{id,datasourceId:12,title:'青溪流域每日水位',factTableName:'water_observation',dimensionTable:'[]'}})}
+export const ChatConversationApi={
+ catalog:async()=>({data:[{id:'87',name:'河道监测',source:'7',sourceName:'青溪水文',definition:{
+   tables:[{name:'river_day',label:'河道日测',fields:[{name:'level',label:'水位'}]},
+           {name:'river_site',label:'测站',fields:[{name:'area',label:'所属分区'}]}],
+   edges:[{id:'site',from:'river_day',to:'river_site',keys:[{left:'site',right:'site'},{left:'network',right:'network'}]}]
+ }}]}),
+ getChatConversationMy:async id=>({data:{id,datasourceId:12,title:'青溪流域每日水位',factTableName:'water_observation',dimensionTable:'[]'}})}
 const history=[]
 window.requests=[]
 export const ChatMessageApi={
@@ -34,4 +40,4 @@ export const ChatMessageApi={
  }
 }
 export const listTableVersions=async()=>({data:{total:2,rows:[{id:71002,tableId:9101,complete:true,version:'B',snapshotSize:3,tableName:'station'},{id:71001,tableId:9101,complete:true,version:'A',snapshotSize:3,tableName:'station'}]}})
-export const compareVersions=async()=>({data:{changes:window.changes}}),snapshotColumns=()=>{},updateTableStatus=()=>{}
+export const compareVersions=async()=>({data:{base:{version:'A',snapshotSize:3},target:{version:'B',snapshotSize:3},changes:window.changes}}),snapshotColumns=()=>{},updateTableStatus=()=>{}

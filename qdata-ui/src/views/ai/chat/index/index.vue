@@ -20,6 +20,7 @@
   <el-container class="ai-layout">
     <!-- Left: Conversation list -->
     <ConversationList
+      :key="scopeVersion"
       :active-id="activeConversationId"
       :datasource-id="datasourceId"
       :fact-table-name="factTableName"
@@ -34,20 +35,14 @@
     <!-- Right: Conversation details -->
     <el-container class="detail-container app-container" direction="vertical">
       <DataScopeConfig
-        v-model:datasourceId="datasourceId"
-        v-model:factTableName="factTableName"
-        v-model:factTableComment="factTableComment"
-        v-model:dimensionTableNames="dimensionTableNames"
+        :key="[scopeVersion,activeConversationId].join('-')"
+        :fact-table-name="factTableName"
+        :fact-table-comment="factTableComment"
+        :dimension-table-names="dimensionTableNames"
+        :associations="associations"
         :title="activeConversation?.title || td('ai.chat.newChat')"
         :disabled="!!activeConversationId"
-        :initialShowConfig="!activeConversationId"
-        :joinConditionMatchFlag="joinConditionMatchFlag"
-        :conversationId="activeConversationId"
-        :tableCommentMap="tableCommentMap"
-        ref="dataScopeConfigRef"
         @confirm="handleConfigConfirm"
-        @confirm-associations="handleAssociationsConfirm"
-        @open-association-dialog="handleOpenAssociationDialog"
       >
         <template #extra>
           <div v-if="messageList.length !== 0" class="header-btns">
@@ -139,6 +134,7 @@
           />
           <div class="prompt-btns">
             <div class="footer-left">
+              <el-switch v-model="enableContext" :disabled="conversationInProgress" active-text="沿用上轮条件" />
               <el-select
                 v-model="selectedModelId"
                 :placeholder="td('ai.chat.selectModel')"
@@ -234,6 +230,7 @@
 
 <script setup>
 import { ChatConversationApi } from "@/api/ai/chat/conversation";
+import { verifyResult } from "@/api/ai/chat/message";
 import { ChatMessageApi } from "@/api/ai/message/index";
 import { getModelLists } from "@/api/ai/chat/message";
 import ConversationList from "./components/conversation/ConversationList.vue";
@@ -274,7 +271,8 @@ const labels = computed(() => ({ "zh-CN": zh, "en-US": en, "ja-JP": ja }[locale.
 
 // chat conversation
 const conversationListRef = ref();
-const dataScopeConfigRef = ref();
+const associations = ref('[]')
+const scopeVersion = ref(0)
 const activeConversationId = ref(null); // Selected conversation number
 const activeConversation = ref(null); // Selected Conversation
 const conversationInProgress = ref(false); // Is the conversation ongoing? Currently, only when sending a message, it will be updated to true to avoid operations such as switching conversations and deleting conversations.
@@ -374,6 +372,7 @@ watch(
 );
 
 const handleConfigConfirm = (config) => {
+  associations.value = config.associations;
   datasourceId.value = config.datasourceId;
   factTableName.value = config.factTableName;
   factTableComment.value = config.factTableComment;
@@ -387,29 +386,6 @@ const handleConfigConfirm = (config) => {
 
   dimensionTableNames.value = config.dimensionTableNames;
   // You can add other logic as needed, such as prompts to start Q&A, etc.
-};
-
-const handleAssociationsConfirm = async () => {
-  // After the association relationship is successfully set, update the flag bit
-  joinConditionMatchFlag.value = true;
-  console.log("Association configured successfully");
-  // Refresh session information
-  if (activeConversationId.value) {
-    const res = await ChatConversationApi.getChatConversationMy(
-      activeConversationId.value
-    );
-    if (res.data) {
-      await handleConversationClick(res.data);
-    }
-  }
-  // Refresh the conversation list on the left
-  if (conversationListRef.value) {
-    await conversationListRef.value.getChatConversationList();
-  }
-};
-
-const handleOpenAssociationDialog = (conversationId) => {
-  dataScopeConfigRef.value.openAssociationDialog(conversationId);
 };
 
 const parseDimensionTableNames = (jsonStr) => {
@@ -458,6 +434,7 @@ const handleConversationClick = async (conversation) => {
   // Update selected conversation id
   activeConversationId.value = conversation.id;
   activeConversation.value = conversation;
+  associations.value = conversation.associations || "[]";
   datasourceId.value = conversation.datasourceId || "";
   factTableName.value = conversation.factTableName || "";
   factTableComment.value = conversation.factTableComment || "";
@@ -516,6 +493,7 @@ const handleConversationClear = async () => {
   activeMessageList.value = [];
   suggestedList.value = [];
   // Clear configuration
+  associations.value = "[]";
   datasourceId.value = "";
   factTableName.value = "";
   factTableComment.value = "";
@@ -534,6 +512,7 @@ const handleConversationCreate = async (mId) => {
     factTableName: factTableName.value,
     factTableComment: factTableComment.value,
     dimensionTable: dimensionTable.value,
+    associations: associations.value,
     modelId: mId || selectedModelId.value,
   });
 };
@@ -544,7 +523,7 @@ const handleConversationCreateSuccess = async (data) => {
     prompt.value = "";
     if (data?.id) {
       activeConversationId.value = data.id;
-      activeConversation.value = data;
+      activeConversation.value = { ...activeConversation.value, ...data };
     }
   }
   if (activeConversation.value) {
@@ -552,13 +531,6 @@ const handleConversationCreateSuccess = async (data) => {
   }
   if (data?.joinConditionMatchFlag !== undefined) {
     joinConditionMatchFlag.value = data.joinConditionMatchFlag;
-  }
-  if (data?.code === 10001) {
-    // When creating a session and returning 10001, stop the session and pop up a "confirmation pop-up window"
-    stopStream();
-    dataScopeConfigRef.value.handleOpenAssociationConfirm(
-      data.id || activeConversationId.value
-    );
   }
 };
 
@@ -715,7 +687,7 @@ async function doSendMessage(content, model, mode) {
       creating.value = false
     }
   }
-  if (dimensionTableNames.value.some(name => name !== "station_registry") || joinConditionMatchFlag.value === false) {
+  if (joinConditionMatchFlag.value === false) {
     prompt.value = text
     message.msgWarning(labels.value.scope)
     return
@@ -730,7 +702,7 @@ const doSendMessageStream = async (question) => {
   const session = ++streamNumber
   const controller = new AbortController()
   const active = () => streamNumber === session && activeConversationId.value === question.conversationId
-  const key = JSON.stringify([question.conversationId, question.content, question.chatType, question.modelId])
+  const key = JSON.stringify([question.conversationId, question.content, question.chatType, question.modelId, enableContext.value])
   if (pending?.key !== key) {
     const bytes=crypto.getRandomValues(new Uint8Array(16))
     pending = { key, id:Array.from(bytes,x=>x.toString(16).padStart(2,'0')).join(''), question }
@@ -749,7 +721,9 @@ const doSendMessageStream = async (question) => {
         if (!active() || done) return
         const {code,data,msg} = JSON.parse(event.data)
         if (code!==200) throw new Error(msg || labels.value.unavailable)
-        if (data.delta) {
+        if (data.stage) {
+          activeMessageList.value[pos+1]={type:2,replyType:1,content:JSON.stringify({msg:data.stage})}
+        } else if (data.delta) {
           text += data.delta
           activeMessageList.value[pos+1]={type:2,replyType:1,content:JSON.stringify({msg:text})}
         } else if (data.send) {
@@ -787,15 +761,33 @@ function stopStream(restore=true) {
     getMessageList()
   }
 }
-onBeforeUnmount(()=>stopStream(false))
 const currentUser=useUserStore()
-watch(()=>[currentUser.id,currentUser.projectId],()=>{
+function resetAccess() {
   stopStream(false)
   pending=null
   handleConversationClear()
+  ++scopeVersion.value
   getModelList()
-  conversationListRef.value?.getChatConversationList()
+}
+function invalidate(event) {
+  if (event.detail === activeConversationId.value) resetAccess()
+}
+const checkAccess = () => {
+  if (activeConversationId.value && !document.hidden) verifyResult(activeConversationId.value)
+}
+let accessTimer
+onMounted(()=>{
+  window.addEventListener('qdata-chat-invalid',invalidate)
+  window.addEventListener('focus',checkAccess)
+  accessTimer = window.setInterval(checkAccess,15000)
 })
+onBeforeUnmount(()=>{
+  stopStream(false)
+  window.clearInterval(accessTimer)
+  window.removeEventListener('qdata-chat-invalid',invalidate)
+  window.removeEventListener('focus',checkAccess)
+})
+watch(()=>[currentUser.id,currentUser.projectId],resetAccess)
 
 function safeJsonParse(str, defVal = {}) {
   try {

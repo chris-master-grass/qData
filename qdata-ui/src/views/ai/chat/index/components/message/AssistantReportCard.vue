@@ -145,7 +145,7 @@ import { Cpu, Loading, Download } from "@element-plus/icons-vue";
 import { ElLoading } from "element-plus";
 import * as echarts from "echarts";
 import { useClipboard } from "@vueuse/core";
-import { ChatMessageApi } from "@/api/ai/chat/message";
+import { ChatMessageApi, verifyResult } from "@/api/ai/chat/message";
 import useDefaultLang from "@/composables/useDefaultLang";
 import { saveAs } from "file-saver";
 import SqlEditor from "@/components/SqlEditor/index2.vue";
@@ -233,6 +233,19 @@ const buildOption = (chartData) => {
   );
   const type = chartData?.type || "bar";
   const isPie = type == "pie";
+  const first = chartData.series?.[0]
+  if (type === "indicator") return {
+    title: { text: String(first.data[0] ?? "—"), subtext: first.name, top: "34%", left: "center",
+      textStyle: { fontSize: 38, color: "#245ac8" }, subtextStyle: { fontSize: 16 } }
+  }
+  if (type === "region") return {
+    grid: { containLabel:true, left:18, right:52, top:32, bottom:30 },
+    xAxis: { type:"value" }, yAxis: { type:"category", data:xAxis, inverse:true },
+    tooltip: { trigger:"axis", renderMode:"richText" },
+    dataZoom: xAxis.length>12 ? [{type:"slider",yAxisIndex:0,startValue:0,endValue:11}] : [],
+    series: [{ ...first, type:"bar", label:{show:true,position:"right"}, itemStyle:{color:"#3476cc"} }]
+  }
+
 
   const series = [];
 
@@ -312,9 +325,9 @@ const buildOption = (chartData) => {
       axisPointer: { type: "shadow" },
       renderMode: "richText",
     },
-    legend: { show: false },
+    legend: { show: series.length>1, type:"scroll" },
     grid: { left: 54, right: 26, top: 48, bottom: xAxis.length > 16 ? 78 : 48 },
-    title: isPie ? undefined : { text: chartData.series?.[0]?.name || "", left: 12, top: 5,
+    title: isPie || series.length>1 ? undefined : { text: chartData.series?.[0]?.name || "", left: 12, top: 5,
       textStyle: { fontSize: 14, fontWeight: 500, color: "#345" } },
     series,
     dataZoom: isPie || xAxis.length <= 16
@@ -395,7 +408,13 @@ const renderChart = async () => {
   chart.resize();
 };
 
+async function canUseResult() {
+  const { conversationId, messageId } = props.data
+  return !!messageId && await verifyResult(conversationId,messageId)
+    && conversationId === props.data.conversationId && messageId === props.data.messageId
+}
 const handleCopySql = async () => {
+  if (!await canUseResult()) return
   const tab = (props.data?.tabs || []).find((t) => t.key == activeTab.value);
   const code = tab?.code;
   if (!code) return;
@@ -404,8 +423,8 @@ const handleCopySql = async () => {
 };
 
 /** Download chart */
-const handleDownloadChart = () => {
-  if (!chart) return;
+const handleDownloadChart = async () => {
+  if (!await canUseResult() || !chart || chart.isDisposed()) return;
   const url = chart.getDataURL({
     type: "png",
     pixelRatio: 2,
@@ -420,7 +439,7 @@ const handleDownloadChart = () => {
 /** Export details */
 const handleExport = async () => {
   const { conversationId, messageId } = props.data;
-  if (!conversationId || !messageId) return;
+  if (!await canUseResult()) return;
 
   const loading = ElLoading.service({
     lock: true,
@@ -437,6 +456,7 @@ const handleExport = async () => {
     const blob = new Blob([res], {
       type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     });
+    if (conversationId !== props.data.conversationId || messageId !== props.data.messageId || !await canUseResult()) return
     saveAs(blob, td('ai.chat.detailFile', { time: new Date().getTime() }) + '.xlsx');
     message?.msgSuccess?.(td('ai.chat.exportSuccess'));
   } catch (err) {

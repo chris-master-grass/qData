@@ -99,18 +99,28 @@ public class ChatMessageServiceImpl implements IChatMessageService {
     @Resource
     private org.springframework.transaction.support.TransactionTemplate transaction;
 
-    private AiChatConversationDO authorize(ChatMessageSendReqVO request, Long userId) {
-        AiChatConversationDO row = aiChatConversationService.getAiChatConversationById(request.getConversationId());
-        if (row == null || userId == null || !userId.equals(row.getUserId()) || Boolean.FALSE.equals(row.getValidFlag()))
-            throw ObservationScope.denied();
-        scope.require(userId, request.getProjectId(), row.getDatasourceId(), row.getFactTableName(), row.getDimensionTable());
-        return row;
+    private record Access(AiChatConversationDO row, AnalysisCatalog.Scope bound) {
+        boolean district() { return bound==null && ObservationScope.withDistrict(row.getDimensionTable()); }
+    }
+
+    private Access authorize(ChatMessageSendReqVO request, Long userId) {
+        AiChatConversationDO row=aiChatConversationService.getAiChatConversationById(request.getConversationId());
+        return new Access(row,scope.check(row,userId,request.getProjectId()));
+    }
+
+    private static ChatMessageSendRespVO progress(String stage) {
+        ChatMessageSendRespVO event=new ChatMessageSendRespVO();
+        event.setStage(stage);
+        return event;
     }
 
     @Override
     public Flux<ChatMessageSendRespVO> sendChatMessageStream(ChatMessageSendReqVO request, Long userId) {
         return Flux.defer(() -> {
-            boolean district = ObservationScope.withDistrict(authorize(request,userId).getDimensionTable());
+            Access access=authorize(request,userId);
+            boolean district=access.district();
+            AnalysisCatalog.Scope bound=access.bound();
+            String previous=null;
             String question = JSONObject.parseObject(request.getContent()).getString("msg");
             if (StringUtils.isBlank(question) || question.length()>1000
                     || !java.util.Set.of("1","2").contains(request.getReplyType())) throw ObservationScope.denied();
@@ -122,14 +132,14 @@ public class ChatMessageServiceImpl implements IChatMessageService {
             List<AiChatMessageDO> history=aiChatMessageService.getChatMessageListByConversationId(request.getConversationId());
             String context="";
             for (AiChatMessageDO prior:history) {
-                if(!userId.equals(prior.getUserId()) || !request.getConversationId().equals(prior.getConversationId())) continue;
+                if(Boolean.FALSE.equals(prior.getValidFlag()) || !userId.equals(prior.getUserId()) || !request.getConversationId().equals(prior.getConversationId())) continue;
                 if(!com.alibaba.fastjson2.JSON.isValidObject(prior.getContent())) continue;
                 JSONObject body=JSONObject.parseObject(prior.getContent());
                 if(key!=null && USER_MESSAGE_TYPE.equals(prior.getType()) && key.equals(body.getString("requestId"))) {
                     if(!question.equals(body.getString("msg")) || !request.getReplyType().equals(prior.getReplyType()))
                         throw ObservationScope.denied();
                     for(AiChatMessageDO saved:history) {
-                        if(userId.equals(saved.getUserId()) && request.getConversationId().equals(saved.getConversationId()) &&
+                        if(!Boolean.FALSE.equals(saved.getValidFlag()) && userId.equals(saved.getUserId()) && request.getConversationId().equals(saved.getConversationId()) &&
                                 AI_MESSAGE_TYPE.equals(saved.getType()) && prior.getId().equals(saved.getReplyId())) {
                             AiChatMessageSaveReqVO sent=new AiChatMessageSaveReqVO();
                             sent.setId(prior.getId()); sent.setContent(prior.getContent()); sent.setCreateTime(prior.getCreateTime());
@@ -140,6 +150,7 @@ public class ChatMessageServiceImpl implements IChatMessageService {
                     throw ObservationScope.denied();
                 }
                 if(Boolean.TRUE.equals(request.getContextFlag()) && AI_MESSAGE_TYPE.equals(prior.getType())) {
+                    if (bound!=null && body.containsKey("plan")) previous=body.getString("plan");
                     String day=body.getString("day"), op=body.getString("operation");
                     if(day!=null && day.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}") && op!=null && op.matches("AVG|MIN|MAX"))
                         context="上一轮限定日期为 "+day+"，按站聚合方式为 "+op+"。追问未指定日期或聚合方式时沿用对应条件。";
@@ -149,63 +160,74 @@ public class ChatMessageServiceImpl implements IChatMessageService {
             ChatModel model = chatModelService.getChatModel(request.getModelId());
             context += "只取最高站时添加整数 top=1，按上一轮聚合结果排名。";
             if (district) context += "仅允许按站码关联登记分区，询问分区时添加 dimension 值 district。";
-            Prompt prompt = new Prompt(java.util.List.of(new SystemMessage(ObservationQuery.INSTRUCTION+context), new UserMessage(question)));
-            return model.stream(prompt).mapNotNull(AiUtils::getChatResponseContent)
+            var today=java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai"));
+            String prior=previous;
+            String system=bound==null ? ObservationQuery.INSTRUCTION+context : AnalysisQuery.prompt(bound,prior,today);
+            Prompt prompt=new Prompt(List.of(new SystemMessage(system),new UserMessage(question)));
+            Flux<ChatMessageSendRespVO> response=model.stream(prompt).mapNotNull(AiUtils::getChatResponseContent)
                     .filter(chunk -> !chunk.isEmpty())
                     .reduce(new StringBuilder(), (buf, text) -> {
-                        if (buf.length()+text.length()>2048) throw ObservationScope.denied();
+                        if (buf.length()+text.length()>(bound==null?2048:8192)) throw ObservationScope.denied();
                         return buf.append(text);
                     }).timeout(java.time.Duration.ofSeconds(Math.max(1,Math.min(30,timeoutSeconds))))
                     .publishOn(Schedulers.boundedElastic())
                     .flatMapMany(buf -> {
-                        ObservationQuery plan = ObservationQuery.parse(buf.toString(),
-                                java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")), district);
-                        if (district != ObservationScope.withDistrict(authorize(request,userId).getDimensionTable()))
-                            throw ObservationScope.denied();
-                        JSONObject result;
-                        try (Connection db = scope.open()) {
-                            result = plan.execute(db);
-                        } catch (SQLException failure) {
-                            return Flux.error(new IllegalStateException("Read-only query unavailable"));
-                        }
-                        if ("1".equals(request.getReplyType())) {
-                            JSONObject text = JSONObject.of("success",true,"type",ChatMessageTypeEnum.MSG.getType(),
-                                    "msg",result.getString("msg"),"truncated",result.getBoolean("truncated"));
-                            text.put("day",result.getString("day"));
-                            text.put("operation",result.getString("operation"));
-                            result=text;
-                        }
-                        String answer = result.toJSONString();
-                        return Flux.fromIterable(transaction.execute(status -> {
-                            AiChatConversationDO conversation = authorize(request,userId);
-                            if (aiChatMessageService.getChatMessageListByConversationId(request.getConversationId()).isEmpty()) {
-                                conversation.setTitle(StringUtils.substring(question,0,TITLE_MAX_LENGTH));
-                                aiChatConversationService.updateById(conversation);
+                        Flux<ChatMessageSendRespVO> query=Flux.defer(()->{
+                            Access current=authorize(request,userId);
+                            if (district!=current.district() || !java.util.Objects.equals(bound,current.bound()))
+                                throw ObservationScope.denied();
+                            JSONObject result;
+                            try (Connection db = scope.open(current.row().getDatasourceId())) {
+                                result = bound==null ? ObservationQuery.parse(buf.toString(),today,district).execute(db)
+                                        : AnalysisQuery.compile(bound,buf.toString(),prior,today).execute(db);
+                            } catch (SQLException failure) {
+                                return Flux.error(new IllegalStateException("Read-only query unavailable"));
                             }
-                            AiChatMessageSaveReqVO user = saveUserMessage(request,userId);
-                            AiChatMessageSaveReqVO robot = new AiChatMessageSaveReqVO();
-                            robot.setReplyId(user.getId());
-                            robot.setReplyType(request.getReplyType());
-                            robot.setConversationId(conversation.getId());
-                            robot.setContextFlag(user.getContextFlag());
-                            robot.setContent(answer);
-                            Long id = saveRobotMessage(robot,userId).getId();
-                            List<ChatMessageSendRespVO> events=new ArrayList<>();
-                            events.add(messageSent("loading",user));
-                            if(request.getRequestId()!=null) {
-                                String summary=JSONObject.parseObject(answer).getString("msg");
-                                for(int start=0;start<summary.length();) {
-                                    int end=summary.offsetByCodePoints(start,Math.min(12,summary.codePointCount(start,summary.length())));
-                                    ChatMessageSendRespVO event=new ChatMessageSendRespVO();
-                                    event.setDelta(summary.substring(start,end));
-                                    events.add(event);
-                                    start=end;
+                            if ("1".equals(request.getReplyType())) {
+                                JSONObject text = JSONObject.of("success",true,"type",ChatMessageTypeEnum.MSG.getType(),
+                                        "msg",result.getString("msg"),"truncated",result.getBoolean("truncated"));
+                                text.put("day",result.getString("day"));
+                                text.put("operation",result.getString("operation"));
+                                if (bound!=null) text.put("plan",result.getString("plan"));
+                                result=text;
+                            }
+                            String answer = result.toJSONString(com.alibaba.fastjson2.JSONWriter.Feature.WriteMapNullValue);
+                            return Flux.fromIterable(transaction.execute(status -> {
+                                Access latest=authorize(request,userId);
+                                if (!java.util.Objects.equals(bound,latest.bound()) || district!=latest.district())
+                                    throw ObservationScope.denied();
+                                AiChatConversationDO conversation = latest.row();
+                                if (aiChatMessageService.getChatMessageListByConversationId(request.getConversationId()).isEmpty()) {
+                                    conversation.setTitle(StringUtils.substring(question,0,TITLE_MAX_LENGTH));
+                                    aiChatConversationService.updateById(conversation);
                                 }
-                            }
-                            events.add(messageEnd(id,answer,request.getReplyType()));
-                            return events;
-                        }));
+                                AiChatMessageSaveReqVO user = saveUserMessage(request,userId);
+                                AiChatMessageSaveReqVO robot = new AiChatMessageSaveReqVO();
+                                robot.setReplyId(user.getId());
+                                robot.setReplyType(request.getReplyType());
+                                robot.setConversationId(conversation.getId());
+                                robot.setContextFlag(user.getContextFlag());
+                                robot.setContent(answer);
+                                Long id = saveRobotMessage(robot,userId).getId();
+                                List<ChatMessageSendRespVO> events=new ArrayList<>();
+                                events.add(messageSent("loading",user));
+                                if(request.getRequestId()!=null) {
+                                    String summary=JSONObject.parseObject(answer).getString("msg");
+                                    for(int start=0;start<summary.length();) {
+                                        int end=summary.offsetByCodePoints(start,Math.min(12,summary.codePointCount(start,summary.length())));
+                                        ChatMessageSendRespVO event=new ChatMessageSendRespVO();
+                                        event.setDelta(summary.substring(start,end));
+                                        events.add(event);
+                                        start=end;
+                                    }
+                                }
+                                events.add(messageEnd(id,answer,request.getReplyType()));
+                                return events;
+                            }));
+                        });
+                        return bound==null ? query : query.startWith(progress("正在校验范围并执行只读查询"));
                     });
+            return bound==null ? response : response.startWith(progress("正在解析问题与分析条件"));
         }).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -213,7 +235,7 @@ public class ChatMessageServiceImpl implements IChatMessageService {
     public void exportDetailData(HttpServletResponse response, ChatMessageExportDetailDataReqVO exportDetailDataReqVO) {
         //Get message data
         AiChatMessageDO message = aiChatMessageService.getById(exportDetailDataReqVO.getMessageId());
-        if (message == null || !message.getConversationId().equals(exportDetailDataReqVO.getConversationId()) || !tech.qiantong.qdata.common.utils.SecurityUtils.getUserId().equals(message.getUserId())) {
+        if (message == null || Boolean.FALSE.equals(message.getValidFlag()) || !message.getConversationId().equals(exportDetailDataReqVO.getConversationId()) || !tech.qiantong.qdata.common.utils.SecurityUtils.getUserId().equals(message.getUserId())) {
             throw new ServiceException("ai.error.message.notfound", "Message does not exist");
         }
         scope.requireCurrent(aiChatConversationService.getAiChatConversationById(message.getConversationId()),message.getUserId());
@@ -238,17 +260,23 @@ public class ChatMessageServiceImpl implements IChatMessageService {
         }
 
         //Export
-        exportByList(response, label, dataList,
+        exportByList(response, label, dataList, content.getList("selectColumn",String.class),
                 MessageUtils.messageWithFallback("ai.export.detail.title", "Detail List"));
     }
 
+    private static void exportByList(HttpServletResponse response, List<String> labels, List<JSONObject> rows, String sheet) {
+        List<String> order=rows.get(0).containsKey("district") ? List.of("station_code","level_m","district") : List.of("station_code","level_m");
+        exportByList(response,labels,rows,order,sheet);
+    }
+
     @lombok.SneakyThrows
-    private static void exportByList(HttpServletResponse response, List<String> labelList, List<JSONObject> dataList, String sheetName) {
+    private static void exportByList(HttpServletResponse response, List<String> labelList, List<JSONObject> dataList,
+                                     List<String> order, String sheetName) {
         if (dataList == null || dataList.isEmpty()) {
             throw new ServiceException("ai.error.form.notfound", "No form information available");
         }
 
-        List<String> order = dataList.get(0).containsKey("district") ? List.of("station_code","level_m","district") : List.of("station_code","level_m");
+        if (order==null || order.isEmpty() || order.size()>12 || new java.util.HashSet<>(order).size()!=order.size()) throw ObservationScope.denied();
         if (labelList==null || labelList.size()!=order.size() || dataList.size()>500 || dataList.stream().anyMatch(
                 row->!row.keySet().equals(new java.util.HashSet<>(order)))) throw ObservationScope.denied();
 
@@ -321,7 +349,7 @@ public class ChatMessageServiceImpl implements IChatMessageService {
                         // If it is a date type, convert it to a fixed format string
                         value = dateFormat.format((Date) valueObj);
                     } else {
-                        value = String.valueOf(valueObj);
+                        value = java.util.Objects.toString(valueObj,"");
                     }
 
                     XSSFCell cell = dataRow.createCell(columnIndex);

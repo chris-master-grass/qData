@@ -123,7 +123,7 @@
                 style="margin-left: 12px"
                 class="btn-cus"
                 link
-                @click="copyContent(getDisplayContent(item))"
+                @click="copyContent(index)"
               >
                 <img class="btn-image" src="@/assets/images/ai/action-copy.png" />
               </el-button>
@@ -176,7 +176,7 @@
 <script setup>
 import MarkdownView from "@/components/MarkdownView/index.vue";
 import AssistantReportCard from "./AssistantReportCard.vue";
-import { ChatMessageApi } from "@/api/ai/chat/message";
+import { ChatMessageApi, verifyResult } from "@/api/ai/chat/message";
 import useUserStore from "@/store/system/user";
 import userAvatarDefaultImg from "@/assets/images/avatar-default.png";
 import roleAvatarDefaultImg from "@/assets/images/ai/icon-brand-gpt-new.svg";
@@ -276,11 +276,6 @@ defineExpose({ scrollToBottom, handlerGoTop, handleGoBottom }); // Provide metho
 
 // ============ Processing message operations ==============
 
-function isStringRobust(value) {
-  if (value == null) return false;
-  return typeof value === "string" || value instanceof String;
-}
-
 function toNumber(v) {
   if (v == null) return v;
   if (typeof v === "number") return v;
@@ -373,7 +368,6 @@ function toReportCard(item) {
 
   const header = td('ai.chat.insight');
   const summary = raw?.msg || (toNumber(raw?.code) === 500 ? td('ai.chat.dialogError') : "");
-  console.log("🚀 ~ toReportCard ~ raw:", raw);
 
   // If the return code is 500, stop loading and display an error message
   if (toNumber(raw?.code) === 500) {
@@ -472,12 +466,14 @@ function toReportCard(item) {
       let chartType = "bar";
       if (dataType === 2) chartType = "line";
       if (dataType === 3) chartType = "pie";
+      if (dataType === 4) chartType = "indicator";
+      if (dataType === 5) chartType = "region";
 
       const series = [];
       if (yAxisDataArr.length > 0) {
         yAxisDataArr.forEach((data, index) => {
           series.push({
-            name: raw?.detailData?.label?.[index+1] || td('ai.chat.dataLabel', { n: index + 1 }),
+            name: raw?.chatData?.titles?.[index] || raw?.detailData?.label?.[index+1] || td('ai.chat.dataLabel', { n: index + 1 }),
             data: data,
           });
         });
@@ -533,15 +529,10 @@ function toReportCard(item) {
 }
 
 /** Copy */
-const copyContent = (index) => {
-  if (isStringRobust(index)) {
-    copy(index).then(() => {
-      message.msgSuccess(td('ai.chat.copySuccess'));
-    });
-    return;
-  }
-  const item = list.value[index];
-  if (isReportCard(item)) {
+const copyContent = async (index) => {
+  const item = list.value[index]
+  if (!item?.id || !await verifyResult(props.conversation.id,item.id) || list.value[index] !== item) return
+  if (toNumber(item.type) === 1 || isReportCard(item)) {
     // Intelligent Q&A, charts and other card formats, directly extract msg from content and copy it
     const contentToCopy = getDisplayContent(item);
     if (contentToCopy) {

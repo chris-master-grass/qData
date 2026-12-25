@@ -327,7 +327,9 @@ const handleConversationClick = async (id) => {
 };
 
 /** Get conversation list */
+let listVersion = 0
 const getChatConversationList = async () => {
+  const version = ++listVersion
   try {
     // 1. If there is no data, turn on the loading state
     if (conversationList.value.length === 0) {
@@ -352,6 +354,7 @@ const getChatConversationList = async () => {
     const newMap = await getConversationGroupByCreateTime(newData);
 
     // 4. Update responsive data (centralized update)
+    if (version !== listVersion) return
     conversationList.value = newData;
     conversationMap.value = newMap;
 
@@ -420,18 +423,22 @@ const handleNewButtonClick = () => {
 /** New conversation */
 const createConversation = async (data) => {
   // 1. Create a new conversation
+  const project = userStore.projectId
   const result = await ChatConversationApi.createChatConversationMy({
     userId: userStore.id,
     datasourceId: data?.datasourceId,
     factTableName: data?.factTableName,
     factTableComment: data?.factTableComment,
     dimensionTable: data?.dimensionTable,
+    associations: data?.associations,
     modelId: data?.modelId,
   });
+  if (project !== userStore.projectId) return
   const { id: conversationId, code } = result.data;
   // 2. Get the conversation content
   await getChatConversationList();
   // 3. Select the conversation
+  if (project !== userStore.projectId) return
   await handleConversationClick(conversationId);
   // 4. Callback
   emits("onConversationCreate", { ...result.data, id: conversationId, code });

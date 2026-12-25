@@ -45,13 +45,7 @@ public class ChatConversationServiceImpl implements IChatConversationService {
 
     @Override
     public AiChatConversationSaveRespVO createAiChatConversation(AiChatConversationSaveReqVO reqVO) {
-        String project = org.springframework.web.context.request.RequestContextHolder.currentRequestAttributes()
-                instanceof org.springframework.web.context.request.ServletRequestAttributes request
-                ? request.getRequest().getHeader("X-QData-Project") : null;
-        if (project == null || !project.matches("[0-9]{1,18}")) throw ObservationScope.denied();
-        scope.require(reqVO.getUserId(), Long.valueOf(project), reqVO.getDatasourceId(),
-                reqVO.getFactTableName(), reqVO.getDimensionTable());
-        reqVO.setAssociations("[]");
+        scope.prepare(reqVO);
         reqVO.setJoinConditionMatchFlag(true);
         reqVO.setJoinConditionMatchType("1");
         return AiChatConversationSaveRespVO.builder()

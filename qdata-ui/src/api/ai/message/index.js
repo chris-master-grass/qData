@@ -65,6 +65,7 @@ export const ChatMessageApi = {
             method: 'post',
             headers: {
                 'Content-Type': 'application/json',
+                'X-QData-Project': useUserStore().projectId,
                 Authorization: `Bearer ${token}`
             },
             openWhenHidden: true,

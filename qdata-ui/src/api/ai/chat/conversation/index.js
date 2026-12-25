@@ -21,6 +21,7 @@ import request from "@/utils/requestAi.js";
 
 // AI Chat Conversation API
 export const ChatConversationApi = {
+  catalog: () => request({url: "/chat/conversation/catalog", method: "get"}),
   tables: datasourceId => request({url: '/chat/conversation/tables', method: 'get', params: {datasourceId}}),
   // Get [my] chat conversation
   getChatConversationMy: (id) => {

@@ -167,11 +167,15 @@ def run(work,cleanup,approved=None):
         VALUES (76,'{model_name}','OpenAI','{url}','{encrypt(key)}',1,1,0);
         INSERT INTO ai_chat_conversation(id,user_id,title,datasource_id,fact_table_name,dimension_table,datasource_type)
         VALUES (76,1,'青溪断面水位查询',7,'water_observation','[{{"tableName":"station_registry"}}]','MySql')""")
-    start('ai',QDATA_AI_APPROVED_URL=url,QDATA_AI_MODEL_ID='76',QDATA_AI_USERS='1',
+    ai=start('ai',QDATA_AI_APPROVED_URL=url,QDATA_AI_MODEL_ID='76',QDATA_AI_USERS='1',
           QDATA_AI_DISTRICT_USERS='1',QDATA_AI_PROJECT_ID='1',QDATA_AI_SOURCE_ID='7',
           QDATA_AI_READER='basin_scope',QDATA_AI_READ_PASSWORD=password,
           QDATA_AI_READ_URL=f'jdbc:mysql://127.0.0.1:{port}/basin?useSSL=false&allowPublicKeyRetrieval=true')
     final_checks.check_model(stack,sql,admin,guest,url)
+    if not approved:
+        import analysis_checks
+        stop(ai)
+        analysis_checks.run(sql,stack,admin,guest,server,start,port,password,url)
     for path in work.glob('*.log'):
         require(b'55580126' not in path.read_bytes() and key.encode() not in path.read_bytes(),'Restricted data in '+path.name)
     print('Model route:', 'external HTTPS' if approved else 'local SSE')

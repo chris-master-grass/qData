@@ -65,12 +65,17 @@ public class ChatConversationController extends BaseController {
     @Resource
     private tech.qiantong.qdata.ai.core.service.impl.ObservationScope scope;
 
+    @GetMapping("/catalog")
+    public CommonResult<?> catalog() {
+        return CommonResult.success(scope.datasets(getUserId()));
+    }
+
     @GetMapping("/tables")
     public CommonResult<List<java.util.Map<String,String>>> tables(@RequestParam("datasourceId") Long datasourceId) {
-        scope.requireSource(getUserId(), datasourceId);
-        var tables = new java.util.ArrayList<java.util.Map<String,String>>();
-        tables.add(java.util.Map.of("tableName","water_observation","tableComment","水位观测"));
-        if (scope.canJoin(getUserId())) tables.add(java.util.Map.of("tableName","station_registry","tableComment","站点分区"));
+        var tables=scope.datasets(getUserId()).stream().filter(d->d.source().equals(datasourceId.toString()))
+                .flatMap(d->d.definition().tables().stream())
+                .map(t->java.util.Map.of("tableName",t.name(),"tableComment",t.label())).distinct().toList();
+        if (tables.isEmpty()) throw new ServiceException("ai.scope.denied","数据源不可用");
         return CommonResult.success(tables);
     }
 
@@ -122,6 +127,9 @@ public class ChatConversationController extends BaseController {
         appChatConversation.setDatasourceId(original.getDatasourceId());
         appChatConversation.setFactTableName(original.getFactTableName());
         appChatConversation.setDimensionTable(original.getDimensionTable());
+        appChatConversation.setFactTableComment(original.getFactTableComment());
+        appChatConversation.setAssociations(original.getAssociations());
+        appChatConversation.setDatasourceType(original.getDatasourceType());
         appChatConversation.setUpdatorId(getUserId());
         appChatConversation.setUpdateBy(getNickName());
         appChatConversation.setUpdateTime(DateUtil.date());
@@ -142,14 +150,8 @@ public class ChatConversationController extends BaseController {
             throw new ServiceException("ai.error.relation.required", "Please configure the relationship.");
         }
         AiChatConversationDO original = owned(appChatConversation.getId());
-        appChatConversation.setUserId(getUserId());
-        appChatConversation.setDatasourceId(original.getDatasourceId());
-        appChatConversation.setFactTableName(original.getFactTableName());
-        appChatConversation.setDimensionTable(original.getDimensionTable());
-        appChatConversation.setUpdatorId(getUserId());
-        appChatConversation.setUpdateBy(getNickName());
-        appChatConversation.setUpdateTime(DateUtil.date());
-        appChatConversation.setJoinConditionMatchFlag(true);
-        return CommonResult.toAjax(aiChatConversationService.updateAiChatConversation(appChatConversation));
+        if (!java.util.Objects.equals(original.getAssociations(),appChatConversation.getAssociations()))
+            throw new ServiceException("ai.scope.denied","修改数据范围请新建对话");
+        return CommonResult.toAjax(1);
     }
 }
