@@ -45,6 +45,32 @@ public class CheckErrorData implements Serializable {
      */
     private String reportId;
 
+    @Field("reason_code")
+    private String reasonCode;
+
+    @Field("repair_state")
+    private String repairState;
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @Field("repair_attempt")
+    private String repairAttempt;
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @Field("repair_target")
+    private String repairTarget;
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @Field("repair_source")
+    private Long repairSource;
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @Field("repair_table")
+    private String repairTable;
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @Field("repair_checked")
+    private Date repairChecked;
+
 
     /**
      * Number of erroneous data

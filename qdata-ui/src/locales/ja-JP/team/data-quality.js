@@ -17,6 +17,17 @@
  */
 
 export default {
+  reasons: {
+    "MISMATCH": "日平均の差が許容値を超過",
+    "NO_COUNTERPART": "同じ観測所・日付の参照先なし",
+    "DUPLICATE_COUNTERPART": "同じ観測所・日付の参照先が重複",
+    "INVALID_VALUE": "数値が未入力または不正",
+    "INVALID_REFERENCE": "参照先なしまたは無効",
+    "MISSING_KEY": "参照キーなし",
+    "OUTLIER": "中央値からの偏差が上限を超過",
+    "pending": "修復を照合中",
+    "conflict": "元データの競合を確認してください"
+  },
   reference: {"MEDIAN_DISTANCE": "数値項目と中央値からの許容偏差を指定", "ACTIVE_REFERENCE": "有効な観測所コードを確認", "DAILY_RECONCILE": "観測所、日付、日平均水位の順で選択し許容差を指定", "PARENT_EXISTS": "参照先の観測所コードの存在を確認", "optional": "空キーを許可", "invalid": "項目の順序と許容差を確認してください"},
   record: {"MUTUALLY_EXCLUSIVE": "2～64 項目を選択し、入力は 1 項目以内です。", "EMPTY_RECORD": "業務項目がすべて空の場合はエラーです。", "CONDITIONAL_REQUIRED": "状態、必須項目の順に選択します。", "ORDERED_NUMBERS": "最小値、平均値、最大値の順に選択します。欠損や数値以外はエラーです。", "when": "条件値", "invalid": "項目と条件値を確認してください"},
   format: "日付形式",

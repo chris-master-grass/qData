@@ -46,6 +46,7 @@ UPDATE system_user SET status='1' WHERE user_id<>1;`, 'wx')
 if (process.platform !== 'win32') chmodSync(home + '/02-local.sql', 0o644)
 save('application.properties', `server.address=127.0.0.1
 spring.quartz.auto-startup=false
+qdata.mask.multiple=true
 qdata.embedded-redis.enabled=false
 user.password.universalPassword=
 token.secret=${id.token}

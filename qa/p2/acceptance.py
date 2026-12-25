@@ -92,6 +92,12 @@ def run():
             GRANT ALL ON basin.* TO 'coordinator'@'%';
             CREATE USER 'basin_report'@'%' IDENTIFIED BY '{env["P2_READER_PASS"]}';
             GRANT SELECT (station_code,obs_date,water_level_m) ON basin.water_observation TO 'basin_report'@'%';""")
+        if os.getenv('P1_REPAIR_RUN'):
+            import sys
+            sys.path.insert(0,str(Path('qa/p4').resolve()))
+            from repair import verify_repair
+            verify_repair(stack,tmp,env,probe)
+            return
         contracts(sql)
         daily = trends(sql)
         if os.environ.get("P2_TRENDS"):

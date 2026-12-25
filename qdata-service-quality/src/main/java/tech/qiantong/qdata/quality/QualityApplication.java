@@ -39,6 +39,7 @@ import tech.qiantong.qdata.common.httpClient.DsRequestUtils;
  * @author: FXB
  * @create: 2025-07-15 15:02
  **/
+@org.springframework.scheduling.annotation.EnableScheduling
 @EnableFileStorage
 @ComponentScan(basePackages = {"tech.qiantong"}, excludeFilters = {
         @ComponentScan.Filter(type = FilterType.ASSIGNABLE_TYPE, classes = {DsRequestUtils.class})

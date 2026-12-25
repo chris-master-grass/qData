@@ -83,6 +83,22 @@ public class SnapshotProbe {
         setField(collector,"redisService",mock(IRedisService.class));
         setField(collector,"mcTableService",tables);setField(collector,"mcColumnService",fields);
         setField(collector,"mcTableLogService",history);setField(collector,"mcColumnLogService",logs);
+        var catalog=mock(tech.qiantong.qdata.common.database.DbQuery.class);
+        var connection=new tech.qiantong.qdata.module.mc.controller.admin.task.vo.DbQueryContext(catalog,null);
+        var scope=new McDbSaveReqVO(); scope.setDbName("basin");
+        var task=new McTaskRespVO(); task.setId(700L);
+        var run=new McTaskInstanceDO(); run.setId(8500L);
+        when(catalog.getTables((tech.qiantong.qdata.common.database.constants.DbQueryProperty)null)).thenThrow(new IllegalStateException("offline")).thenReturn(null).thenReturn(List.of());
+        for(int i=0;i<2;i++) {
+            try {
+                invokeMethod(collector,"executeSingleDatabase",connection,task,run,scope,null);
+                throw new AssertionError("failed catalog read marked successful");
+            } catch(IllegalStateException expected) {assert expected.getMessage().contains("表清单读取失败");}
+        }
+        var empty=(tech.qiantong.qdata.module.mc.controller.admin.task.vo.TableProcessResult)
+            invokeMethod(collector,"executeSingleDatabase",connection,task,run,scope,null);
+        assert empty.getTotalCount()==0 && empty.getDelCount()==0;
+        System.out.println("P4 OK FIX-02 catalog failure, null and empty catalog distinguished");
         String[] first={"station_code","observed_at","water_level_m"};
         String[] changed={"station_code","observed_at","water_level_m","quality_flag"};
         setField(tables,"snapshotMapper",session.getMapper(McTableLogMapper.class));
@@ -138,6 +154,19 @@ public class SnapshotProbe {
         try { controller.compare(9101L,71001L,71002L); throw new AssertionError(); }
         catch(tech.qiantong.qdata.common.exception.ServiceException expected) {}
         jdbc.update("UPDATE mc_table_log SET snapshot_size=4 WHERE id=71002");
+        jdbc.update("UPDATE mc_table_log SET snapshot_size=NULL WHERE id=71002");
+        String ids=jdbc.queryForObject("SELECT GROUP_CONCAT(id ORDER BY id) FROM mc_column WHERE del_flag=0",String.class);
+        jdbc.execute("CREATE TRIGGER fail_baseline BEFORE INSERT ON mc_column_log FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='field failure'");
+        try {collect(8610,changed);throw new AssertionError("Expected field failure");} catch(RuntimeException expected) {}
+        jdbc.execute("DROP TRIGGER fail_baseline");
+        assert count("mc_table_log")==2;
+        collect(8610,changed); collect(8610,changed); collect(8611,changed);
+        assert count("mc_table_log")==3 && count("mc_column_log")==11 && count("mc_column")==4;
+        assert ids.equals(jdbc.queryForObject("SELECT GROUP_CONCAT(id ORDER BY id) FROM mc_column WHERE del_flag=0",String.class));
+        assert jdbc.queryForObject("SELECT released_log_id FROM mc_table",Long.class)==71002L;
+        transaction.execute(status -> tables.toggle(9101L,"1"));
+        assert jdbc.queryForObject("SELECT COUNT(*) FROM mc_table t JOIN mc_table_log l ON t.released_log_id=l.id WHERE l.instance_id=8610 AND l.snapshot_size=4 AND t.version=2 AND t.released_version=2",Integer.class)==1;
+        System.out.println("P4 OK FIX-03 legacy baseline, rollback, replay, stable ids and repin");
         System.out.println("Release A preserved during B, repin B, incomplete rejected");
         System.out.println("Snapshots OK "+jdbc.queryForList("SELECT table_id,id,instance_id,snapshot_size FROM mc_table_log"));
     }

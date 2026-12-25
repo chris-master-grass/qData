@@ -67,7 +67,7 @@ docker compose --env-file dev/.local/compose.env -f dev/compose.yaml ps
 docker compose --env-file dev/.local/compose.env -f dev/compose.yaml logs --tail 40 mysql
 ```
 
-MySQL 仅在全新数据卷中按顺序执行临时导入参数、[已有初始化 SQL](../sql/mysql/initialization/latest初始化.sql) 和本地账号设置。原始 SQL 包含删表语句，切勿向已有库手动重放。开发环境只启用示例管理员，停用其他预置用户。初始化不复制任何人的运行数据库。不要把本地 Docker 项目名改成共享环境的名称。
+MySQL 仅在全新数据卷中按顺序执行临时导入参数、[已有初始化 SQL](../sql/mysql/initialization/latest初始化.sql)、本地账号设置及[第一阶段增量脚本](../qa/release/FIX-01-06.md)。原始 SQL 包含删表语句，切勿向已有库手动重放。开发环境只启用示例管理员，停用其他预置用户。初始化不复制任何人的运行数据库。不要把本地 Docker 项目名改成共享环境的名称。
 
 ## 4. 安装前端依赖并编译主服务
 

@@ -19,6 +19,9 @@
 <template>
     <el-dialog v-model="visible" :title="td('da.qualityTaskLog.problemDataDetail.title')" class="medium-dialog" @close="handleClose" destroy-on-close>
         <el-descriptions v-if="parsedFields.length" :column="1" border label-class-name="desc-label">
+            <el-descriptions-item v-if="detailData?.reasonCode" :label="td('da.qualityTaskLog.problemData.errorDesc')">
+                {{ labels.reasons[detailData.reasonCode] || detailData.reasonCode }}
+            </el-descriptions-item>
             <el-descriptions-item v-for="(item, index) in parsedFields" :key="index" :label="item.name">
                 {{ item.value }}
             </el-descriptions-item>
@@ -31,15 +34,16 @@
 
 <script setup>
 import useDefaultLang from "@/composables/useDefaultLang"
-import { ref, defineExpose, watch } from 'vue'
+import { ref, computed } from 'vue'
 
-const { td } = useDefaultLang();
+import { qualityLabels } from '../../labels.js'
+const { td, locale } = useDefaultLang()
+const labels = computed(() => qualityLabels(locale.value))
 const visible = ref(false)
 const detailData = ref(null)
 const parsedFields = ref([])
 
 function open(data, value) {
-    console.log("🚀 ~ open ~ value:", value)
     detailData.value = data
     visible.value = true
     try {

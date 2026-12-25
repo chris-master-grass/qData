@@ -447,6 +447,8 @@ public class QualityTaskExecutorServiceImpl implements QualityTaskExecutorServic
                     for (String col : rule.getShowErrorColumns()) {
                         row.put(col, rs.getObject(col));
                     }
+                    String reason = generator.errorReason(rs);
+                    if (reason != null) row.put("DQ_REASON", reason);
                     errorList.add(row);
                 }
             }
@@ -547,16 +549,10 @@ public class QualityTaskExecutorServiceImpl implements QualityTaskExecutorServic
                     return false;
                 }
                 JSONObject original = JSONObject.parseObject(stored.getDataJsonStr());
-                if (original == null || original.isEmpty() || !original.keySet().containsAll(changes.keySet())
-                        || !updatePhysicalTable(dto, original)) {
+                if (original == null || original.isEmpty() || !original.keySet().containsAll(changes.keySet())) {
                     return false;
                 }
-                JSONObject updated = new JSONObject(original);
-                updated.putAll(changes);
-                update.set("data_json", updated.toJSONString(com.alibaba.fastjson2.JSONWriter.Feature.WriteNulls)).set("json_data", updated)
-                        .set("data_json_old", stored.getDataJsonStr()).set("json_data_old", original)
-                        .set("repair", 1);
-                break;
+                return updatePhysicalTable(dto, stored, RepairJournal.target(original, changes));
 
             case "2": // Modify remarks
                 if (dto.getId() == null) {
@@ -575,7 +571,7 @@ public class QualityTaskExecutorServiceImpl implements QualityTaskExecutorServic
                     return false;
                 }
                 query.addCriteria(Criteria.where("id").in(ids));
-                query.addCriteria(Criteria.where("repair").nin(1, 2));
+                query.addCriteria(Criteria.where("repair").nin(1, 2).and("repair_state").nin("PENDING", "CONFLICT"));
                 if (mongoTemplate.count(query, CheckErrorData.class) != ids.size()) {
                     return false;
                 }
@@ -593,7 +589,7 @@ public class QualityTaskExecutorServiceImpl implements QualityTaskExecutorServic
         return result.getMatchedCount() == expected && result.getModifiedCount() == expected;
     }
 
-    private boolean updatePhysicalTable(CheckErrorDataReqDTO dto, Map<String, Object> original) {
+    private boolean updatePhysicalTable(CheckErrorDataReqDTO dto, CheckErrorData stored, String target) {
         // Resolve the target from the saved evaluation, not just the browser payload.
         DppEvaluateLogDO report = iDppEvaluateLogService.getDppEvaluateLogById(JSONUtils.convertToLong(dto.getReportId()));
         if (report == null || StringUtils.isBlank(report.getEvaluateId()) || StringUtils.isBlank(report.getColumnName())
@@ -618,44 +614,55 @@ public class QualityTaskExecutorServiceImpl implements QualityTaskExecutorServic
         if (datasource == null) {
             return false;
         }
-        DbQueryProperty property = new DbQueryProperty(datasource.getDatasourceType(), datasource.getIp(),
-                datasource.getPort(), datasource.getDatasourceConfig());
-        String type = property.getDbType();
-        List<Object> values = new ArrayList<>();
-        StringJoiner assignments = new StringJoiner(", ");
-        dto.getKeyWordData().forEach((key, value) -> {
-            assignments.add(quoteIdentifier(type, key) + " = ?");
-            values.add(value);
-        });
-        StringJoiner conditions = new StringJoiner(" AND ");
-        original.forEach((key, value) -> {
-            conditions.add(quoteIdentifier(type, key) + (value == null ? " IS NULL" : " = ?"));
-            if (value != null) {
-                values.add(value);
-            }
-        });
-        String sql = "UPDATE " + buildFullTableName(property, object.getTableName())
-                + " SET " + assignments + " WHERE " + conditions;
-        DbQuery dbQuery = dataSourceFactory.createDbQuery(property);
-        try (Connection connection = dbQuery.getConnection()) {
-            connection.setAutoCommit(false);
-            try (PreparedStatement statement = connection.prepareStatement(sql)) {
-                for (int i = 0; i < values.size(); i++) {
-                    statement.setObject(i + 1, values.get(i));
-                }
-                if (statement.executeUpdate() != 1) {
-                    connection.rollback();
-                    return false;
-                }
-                connection.commit();
-                return true;
-            } catch (SQLException e) {
-                connection.rollback();
-                throw e;
-            }
-        } catch (SQLException e) {
-            log.warn("Failed to repair quality report {}, SQL state {}", report.getId(), e.getSQLState());
+        DbQueryProperty property = repairProperty(datasource);
+        String attempt = UUID.randomUUID().toString();
+        RepairJournal journal = new RepairJournal(mongoTemplate, dto.getReportId(),
+                stored.getId(), attempt, buildFullTableName(property, object.getTableName()),
+                property.getDbType(), stored.getDataJsonStr(), target);
+        try (Connection connection = dataSourceFactory.createDbQuery(property).getConnection()) {
+            return journal.write(connection, dto.getKeyWordData(), object.getDatasourceId(), object.getTableName());
+        } catch (SQLException | RuntimeException e) {
+            // An ambiguous commit remains PENDING until a fresh connection observes the row.
+            log.warn("Quality repair {} for report {} requires verification ({})",
+                    attempt, report.getId(), e.getClass().getSimpleName());
             return false;
+        }
+    }
+
+    private DbQueryProperty repairProperty(DaDatasourceDO source) {
+        return new DbQueryProperty(source.getDatasourceType(), source.getIp(),
+                source.getPort(), source.getDatasourceConfig());
+    }
+
+    @org.springframework.scheduling.annotation.Scheduled(
+            fixedDelayString = "${qdata.quality.repair.interval-ms:60000}",
+            initialDelayString = "${qdata.quality.repair.interval-ms:60000}")
+    public void reconcileRepairs() {
+        if (mongoTemplate == null) return;
+        Date cutoff = new Date(System.currentTimeMillis() - 60000);
+        Query due = Query.query(Criteria.where("repair_state").is("PENDING").and("repair_checked").lt(cutoff))
+                .with(Sort.by("repair_checked").ascending()).limit(50);
+        for (CheckErrorData doc : mongoTemplate.find(due, CheckErrorData.class)) {
+            Query claim = Query.query(Criteria.where("id").is(doc.getId()).and("repair_state").is("PENDING")
+                    .and("repair_attempt").is(doc.getRepairAttempt()).and("repair_checked").lt(cutoff));
+            try {
+                if (mongoTemplate.updateFirst(claim, new Update().set("repair_checked", new Date()),
+                        CheckErrorData.class).getModifiedCount() != 1) continue;
+                DaDatasourceDO source = iDaDatasourceQualityService.getDaDatasourceById(doc.getRepairSource());
+                if (source == null) {
+                    log.warn("Missing source for repair {}", doc.getRepairAttempt());
+                    continue;
+                }
+                DbQueryProperty property = repairProperty(source);
+                RepairJournal journal = new RepairJournal(mongoTemplate, doc.getReportId(), doc.getId(),
+                        doc.getRepairAttempt(), buildFullTableName(property, doc.getRepairTable()),
+                        property.getDbType(), doc.getDataJsonStr(), doc.getRepairTarget());
+                try (Connection connection = dataSourceFactory.createDbQuery(property).getConnection()) {
+                    journal.reconcile(connection);
+                }
+            } catch (SQLException | RuntimeException e) {
+                log.warn("Quality repair {} pending retry ({})", doc.getRepairAttempt(), e.getClass().getSimpleName());
+            }
         }
     }
 
@@ -673,7 +680,7 @@ public class QualityTaskExecutorServiceImpl implements QualityTaskExecutorServic
         return database + "." + table;
     }
 
-    private static String quoteIdentifier(String type, String name) {
+    static String quoteIdentifier(String type, String name) {
         if (DbType.SQL_SERVER.getDb().equalsIgnoreCase(type)) {
             return "[" + name.replace("]", "]]") + "]";
         }

@@ -77,6 +77,11 @@ public class ReferenceChecks {
             }
             return "SELECT src.*, CASE "+reason+" ELSE 'OK' END AS DQ_REASON FROM "+input+join;
         }
+        @Override
+        public String errorReason(java.sql.ResultSet row) throws java.sql.SQLException {
+            return row.getString("DQ_REASON");
+        }
+
         public String generateSql(QualityRuleEntity rule) {
             return "SELECT COUNT(*) AS totalCount, COUNT(CASE WHEN DQ_REASON<>'OK' THEN 1 END) AS errorCount FROM ("+query(rule)+") checked_rows";
         }

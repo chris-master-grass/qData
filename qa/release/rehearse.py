@@ -4,6 +4,7 @@ import secrets
 import subprocess
 import time
 from migrations import BASELINE, ROOT, STEPS, Path, preflight, require, rollback, upgrade, verify
+from schema import ensure
 
 def rehearse(cid):
     def run(command, data=b''):
@@ -30,6 +31,14 @@ def rehearse(cid):
     sql(Path('sql/mysql/initialization/latest初始化.sql').read_text())
     for name in BASELINE: sql((ROOT/name).read_text())
     verify(sql,False)
+    require(not ensure(sql) and ensure(sql, True) and ensure(sql, True), 'Baseline upgrade and replay')
+    sql("UPDATE att_audit_rule SET strategy_key='UNAVAILABLE' WHERE code='403' AND del_flag=0")
+    try: ensure(sql, True)
+    except RuntimeError as e: require('Incorrect bindings' in str(e), 'Expected strategy drift')
+    else: raise AssertionError('Strategy drift was accepted')
+    sql("UPDATE att_audit_rule SET strategy_key='DAILY_RECONCILE' WHERE code='403' AND del_flag=0")
+    rollback(sql)
+    print('FIX-01 check, upgrade, replay, drift refusal OK')
     preflight(sql)
     require(upgrade(sql)==list(STEPS) and not upgrade(sql),'Fresh deployment replay failed')
     rollback(sql)

@@ -15,6 +15,7 @@ import tech.qiantong.qdata.quality.service.datasource.IDaDatasourceQualityServic
 import tech.qiantong.qdata.quality.service.qa.*;
 import tech.qiantong.qdata.quality.service.quality.impl.QualityTaskExecutorServiceImpl;
 import static org.mockito.Mockito.*;
+import static org.mockito.AdditionalAnswers.delegatesTo;
 import static org.springframework.test.util.ReflectionTestUtils.setField;
 
 class RepairProbe {
@@ -51,7 +52,7 @@ class RepairProbe {
         when(sources.getDaDatasourceById(3L)).thenReturn(source);
         when(db.createDbQuery(any())).thenReturn(query);
         when(query.getConnection()).thenAnswer(a->ds.getConnection());
-        var error=new CheckErrorData();
+        var error=new CheckErrorData(); error.setId("c");
         when(mongo.findOne(any(Query.class),eq(CheckErrorData.class))).thenReturn(error);
         when(mongo.updateFirst(any(Query.class),any(Update.class),eq(CheckErrorData.class))).thenReturn(UpdateResult.acknowledged(1,1L,null));
         when(mongo.updateMulti(any(Query.class),any(Update.class),eq(CheckErrorData.class))).thenReturn(UpdateResult.acknowledged(2,2L,null));
@@ -78,7 +79,57 @@ class RepairProbe {
         }
         assert jdbc.queryForObject("SELECT COUNT(*) FROM gauge_review WHERE site=2 AND depth_m=12",Integer.class)==2;
         assert jdbc.queryForObject("SELECT depth_m FROM gauge_review WHERE site=1",Integer.class)==4;
-        verify(mongo,times(2)).updateFirst(any(Query.class),any(Update.class),eq(CheckErrorData.class));
+        verify(mongo,times(3)).updateFirst(any(Query.class),any(Update.class),eq(CheckErrorData.class));
+        if (System.getenv("P1_MONGO") != null) {
+            try (var client = com.mongodb.client.MongoClients.create(System.getenv("P1_MONGO"))) {
+                MongoTemplate actual = new MongoTemplate(client, "quality_check");
+                for (int i : new int[]{3,4,5,6}) {
+                    String issue = "gauge-" + i;
+                    jdbc.update("INSERT INTO gauge_review VALUES (?,13)", i);
+                    String original = "{\"site\":" + i + ",\"depth_m\":13}";
+                    actual.save(CheckErrorData.builder().id(issue).reportId("9").dataJsonStr(original)
+                        .repair(0).reasonCode("OUTLIER").build());
+                    req.setOldData(Map.of("id",issue,"dataJsonStr",original));
+                    var interrupted = mock(MongoTemplate.class, delegatesTo(actual));
+                    doAnswer(call -> {
+                        Query selector = call.getArgument(0);
+                        Update change = call.getArgument(1);
+                        if (i==6) throw new IllegalStateException("intent unavailable");
+                        if (change.getUpdateObject().toString().contains("APPLIED"))
+                            throw new IllegalStateException("post-commit outage");
+                        var result = actual.updateFirst(selector,change,CheckErrorData.class);
+                        if (i==4) throw new IllegalStateException("lost acknowledgement");
+                        return result;
+                    }).when(interrupted).updateFirst(any(Query.class),any(Update.class),eq(CheckErrorData.class));
+                    setField(executor,"mongoTemplate",interrupted);
+                    assert !executor.updateErrorData(req);
+                    setField(executor,"mongoTemplate",actual);
+                    var doc = actual.findById(issue,CheckErrorData.class);
+                    if (i==6) {
+                        assert doc.getRepairState()==null;
+                        assert jdbc.queryForObject("SELECT depth_m FROM gauge_review WHERE site=6",Integer.class)==13;
+                        continue;
+                    }
+                    assert "PENDING".equals(doc.getRepairState());
+                    req.setUpdateType("3");req.setErrorDataId(List.of(issue));
+                    assert !executor.updateErrorData(req);
+                    req.setUpdateType("1");
+                    if (i==5) jdbc.update("UPDATE gauge_review SET depth_m=7 WHERE site=5");
+                    actual.updateFirst(Query.query(Criteria.where("id").is(issue)),new Update()
+                        .set("repair_checked",new Date(0)),CheckErrorData.class);
+                    executor.reconcileRepairs();
+                    executor.reconcileRepairs();
+                    doc=actual.findById(issue,CheckErrorData.class);
+                    assert "OUTLIER".equals(doc.getReasonCode());
+                    assert doc.getRepairState().equals(i==3?"APPLIED":i==4?"ROLLED_BACK":"CONFLICT");
+                    assert jdbc.queryForObject("SELECT depth_m FROM gauge_review WHERE site=?",Integer.class,i)
+                        ==(i==3?4:i==4?13:7);
+                    if(i==4) assert executor.updateErrorData(req);
+                    assert !executor.updateErrorData(req);
+                }
+            }
+            System.out.println("P4 OK FIX-06 intent failure, lost acknowledgement, commit recovery, conflict, replay and ignore guard");
+        }
         System.out.println("P4 OK remark, ignore two, repair one, duplicate rollback, constraint rollback, stale rejection");
     }
 }

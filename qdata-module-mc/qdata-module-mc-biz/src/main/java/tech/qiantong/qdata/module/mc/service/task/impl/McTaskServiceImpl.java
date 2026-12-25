@@ -616,23 +616,22 @@ public class McTaskServiceImpl extends ServiceImpl<McTaskMapper, McTaskDO> imple
         try {
             TableProcessResult tableProcessResult = executeTaskSafely(task, instance);
 
-            if (tableProcessResult != null) {
-                Long addCount = tableProcessResult.getAddCount();
-                Long delCount = tableProcessResult.getDelCount();
-                Long updateCount = tableProcessResult.getUpdateCount();
-                instance.setAddCount(addCount);
-                instance.setDelCount(delCount);
-                instance.setUpdateCount(updateCount);
-                instance.setTotalCount(tableProcessResult.getTotalCount());
-                instance.setSuccessCount(tableProcessResult.getSuccessCount());
-                instance.setFailCount(tableProcessResult.getTotalCount() - tableProcessResult.getSuccessCount());
+            if (tableProcessResult == null) throw new IllegalStateException("采集未返回运行结果");
+            Long addCount = tableProcessResult.getAddCount();
+            Long delCount = tableProcessResult.getDelCount();
+            Long updateCount = tableProcessResult.getUpdateCount();
+            instance.setAddCount(addCount);
+            instance.setDelCount(delCount);
+            instance.setUpdateCount(updateCount);
+            instance.setTotalCount(tableProcessResult.getTotalCount());
+            instance.setSuccessCount(tableProcessResult.getSuccessCount());
+            instance.setFailCount(tableProcessResult.getTotalCount() - tableProcessResult.getSuccessCount());
 
-                if (StringUtils.equals("2", task.getCollectType())) {
-                    if ((addCount != null && addCount != 0L)
-                            || (delCount != null && delCount != 0L)
-                            || (updateCount != null && updateCount != 0L)) {
-                        instance.setValidFlag(Boolean.TRUE);
-                    }
+            if (StringUtils.equals("2", task.getCollectType())) {
+                if ((addCount != null && addCount != 0L)
+                        || (delCount != null && delCount != 0L)
+                        || (updateCount != null && updateCount != 0L)) {
+                    instance.setValidFlag(Boolean.TRUE);
                 }
             }
             if (instance.getFailCount() != null && instance.getFailCount() > 0) {
@@ -838,7 +837,7 @@ public class McTaskServiceImpl extends ServiceImpl<McTaskMapper, McTaskDO> imple
 
         if (CollectionUtils.isEmpty(databaseScopes)) {
             safeLog(instanceId, taskId, MessageUtils.messageEn("mc.log.scope.empty"));
-            return null;
+            throw new IllegalStateException("采集范围为空，请检查库范围及读取权限");
         }
 
         // 2. Library-level comparison (whether to add/change/delete)
@@ -1059,8 +1058,9 @@ public class McTaskServiceImpl extends ServiceImpl<McTaskMapper, McTaskDO> imple
         // 1. Table list (no connection will be established)
         List<DbTable> tables = loadTablesByDatabase(dbQuery, task, instance, dbScope);
         safeLog(instanceId, taskId, MessageUtils.messageEn("mc.log.db.tables.loaded", dbScope.getDbName(), tables.size()));
-        if (CollectionUtils.isEmpty(tables)) {
-            return null;
+        if (tables.isEmpty()) {
+            // A confirmed empty catalog must not trigger removal of the previous catalog.
+            return new TableProcessResult(0L, 0L, 0L, 0L, 0L, new ArrayList<>());
         }
         int size = tables.size();
         safeLog(instanceId, taskId, MessageUtils.messageEn("mc.log.db.tables.detail", dbScope.getDbName(), (StringUtils.isNotBlank(dbScope.getSchemaName()) ? ", schema=" + dbScope.getSchemaName() : ""), size));
@@ -1240,6 +1240,19 @@ public class McTaskServiceImpl extends ServiceImpl<McTaskMapper, McTaskDO> imple
 
                 removeMcColumn(table, instance, dbScope);
             } else {
+                // Old releases had no expected field count. Re-observe once under the table lock,
+                // preserving live column IDs, structural version and any existing release pointer.
+                if (mcTableLogService.needsBaseline(table)) {
+                    table.setVersion(matched.getVersion());
+                    table.setUpdateType("0");
+                    table.setUpdateMsg("首次核验存量表结构");
+                    Long baseline = mcTableLogService.createSnapshot(table, instanceId, columnReqDTOS.size());
+                    List<McColumnDO> fields = BeanUtils.toBean(mcColumnRespDTOList, McColumnDO.class);
+                    fields.forEach(field -> field.setMcTableLogId(baseline));
+                    mcColumnLogService.createMcColumnLog(fields);
+                    mcTableLogService.verifySnapshot(baseline);
+                    safeLog(instanceId, taskId, "Verified baseline " + baseline);
+                }
                 safeLog(instanceId, taskId, MessageUtils.messageEn("mc.log.table.unchanged", table.getTableName()));
                 successCount++;
                 return new TableProcessResult(addCount, updateCount, successCount, new ArrayList<>());
@@ -1574,10 +1587,11 @@ public class McTaskServiceImpl extends ServiceImpl<McTaskMapper, McTaskDO> imple
 
         try {
             List<DbTable> tables = dbQuery.getDbQuery().getTables(dbQuery.getProperty());
-            return tables == null ? new ArrayList<>() : tables;
+            return Objects.requireNonNull(tables, "Missing metadata result");
         } catch (Exception e) {
-            safeLog(instance.getId(), task.getId(), MessageUtils.messageEn("mc.log.load.table.exception", dbScope.getDbName(), e.getMessage()));
-            return new ArrayList<>();
+            String failure = dbScope.getDbName() + " 表清单读取失败";
+            safeLog(instance.getId(), task.getId(), failure);
+            throw new IllegalStateException(failure, e);
         }
     }
 
@@ -1585,10 +1599,11 @@ public class McTaskServiceImpl extends ServiceImpl<McTaskMapper, McTaskDO> imple
 
         try {
             List<DbColumn> tableColumns = dbQuery.getDbQuery().getDbColumns(dbQuery.getProperty());
-            return tableColumns == null ? new ArrayList<>() : tableColumns;
+            return Objects.requireNonNull(tableColumns, "Missing metadata result");
         } catch (Exception e) {
-            safeLog(instance.getId(), task.getId(), MessageUtils.messageEn("mc.log.load.column.exception", dbScope.getDbName(), e.getMessage()));
-            return new ArrayList<>();
+            String failure = dbScope.getDbName() + " 字段清单读取失败";
+            safeLog(instance.getId(), task.getId(), failure);
+            throw new IllegalStateException(failure, e);
         }
     }
 

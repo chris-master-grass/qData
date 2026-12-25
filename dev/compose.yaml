@@ -16,8 +16,10 @@ services:
       - ./00-import.sql:/docker-entrypoint-initdb.d/00-import.sql:ro
       - ../sql/mysql/initialization/latest初始化.sql:/docker-entrypoint-initdb.d/01-qdata.sql:ro
       - ./.local/02-local.sql:/docker-entrypoint-initdb.d/02-local.sql:ro
+      - ../sql/changes:/opt/qdata:ro
+      - ./03-phase1.sql:/docker-entrypoint-initdb.d/03-phase1.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_PASSWORD mysql --protocol=tcp -h 127.0.0.1 -u qdev qdata -Nse 'SELECT COUNT(*) FROM system_user WHERE user_id=1' | grep -qx 1"]
+      test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_PASSWORD mysql --protocol=tcp -h 127.0.0.1 -u qdev qdata -Nse 'SELECT COUNT(*) FROM system_user WHERE user_id=1 AND (SELECT COUNT(DISTINCT strategy_key) FROM att_audit_rule WHERE valid_flag=1 AND del_flag=0)=20 AND (SELECT COUNT(*) FROM ds_output_review) >= 0' | grep -qx 1"]
       interval: 5s
       timeout: 8s
       retries: 24

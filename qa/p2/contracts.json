@@ -163,7 +163,12 @@
     "onFailure": "record failure and retry with same key"
   },
   "reference": {
-    "station": "station_registry",
+    "station": "dq_station_registry",
+    "stationSource": "station_registry",
+    "daily": "dq_water_daily",
+    "dailySource": "water_observation",
+    "date": "stat_date",
+    "average": "avg_level",
     "key": "station_code",
     "active": "active_flag",
     "missingKey": "reject",

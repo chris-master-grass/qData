@@ -22,6 +22,11 @@ package tech.qiantong.qdata.quality.utils.quality;
 import tech.qiantong.qdata.quality.dal.dataobject.quality.QualityRuleEntity;
 
 public interface QualitySqlGenerator {
+    /** Diagnostic columns must never participate in source row updates. */
+    default String errorReason(java.sql.ResultSet row) throws java.sql.SQLException {
+        return null;
+    }
+
     String generateSql(QualityRuleEntity rule);
     String generateErrorSql(QualityRuleEntity rule);
     String generateValidDataSql(QualityRuleEntity rule, int limit, int offset);

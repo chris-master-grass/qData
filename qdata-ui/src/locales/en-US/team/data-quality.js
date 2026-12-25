@@ -17,6 +17,17 @@
  */
 
 export default {
+  reasons: {
+    "MISMATCH": "Daily difference exceeds tolerance",
+    "NO_COUNTERPART": "No matching station and day",
+    "DUPLICATE_COUNTERPART": "Duplicate station and day",
+    "INVALID_VALUE": "Missing or invalid value",
+    "INVALID_REFERENCE": "Missing or ineligible reference",
+    "MISSING_KEY": "Missing reference key",
+    "OUTLIER": "Median deviation exceeds threshold",
+    "pending": "Reconciling repair",
+    "conflict": "Source conflict, review required"
+  },
   reference: {"MEDIAN_DISTANCE": "Select a numeric field and the maximum distance from the median", "ACTIVE_REFERENCE": "Station code must exist and be active", "DAILY_RECONCILE": "Select station, day and mean level in order. Set absolute tolerance", "PARENT_EXISTS": "Station code must exist in the registry", "optional": "Allow null keys", "invalid": "Check the field order and nonnegative tolerance"},
   record: {"MUTUALLY_EXCLUSIVE": "Select 2–64 fields. At most one can be filled.", "EMPTY_RECORD": "Select business fields only. An empty row fails.", "CONDITIONAL_REQUIRED": "Select status, then the required field.", "ORDERED_NUMBERS": "Select minimum, average, maximum in order. Missing or invalid numbers fail.", "when": "Trigger value", "invalid": "Check the fields and trigger value"},
   format: "Date format",

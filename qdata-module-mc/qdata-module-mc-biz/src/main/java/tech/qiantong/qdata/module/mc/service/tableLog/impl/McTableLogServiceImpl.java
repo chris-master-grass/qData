@@ -83,6 +83,17 @@ public class McTableLogServiceImpl  extends ServiceImpl<McTableLogMapper,McTable
      * @return metadata version change log id
      */
     @Override
+    public boolean needsBaseline(McTableSaveReqVO table) {
+        Long id = mcTableLogMapper.latest(table.getId(), table.getDbId(), table.getDatasourceId(), table.getTaskId());
+        if (id == null) return true;
+        McTableLogDO header = mcTableLogMapper.selectById(id);
+        if (header == null) throw new IllegalStateException("Missing snapshot header");
+        if (header.getSnapshotSize() == null) return true;
+        verifySnapshot(id);
+        return false;
+    }
+
+    @Override
     public boolean hasSnapshot(Long instanceId, McTableSaveReqVO table) {
         if (instanceId == null) throw new IllegalArgumentException("Missing collection instance");
         McTableLogDO previous = mcTableLogMapper.selectOne(com.baomidou.mybatisplus.core.toolkit.Wrappers.lambdaQuery(McTableLogDO.class)

@@ -17,6 +17,17 @@
  */
 
 export default {
+  reasons: {
+    "MISMATCH": "与对端日均值的差异超过容差",
+    "NO_COUNTERPART": "未找到同站同日对端记录",
+    "DUPLICATE_COUNTERPART": "同站同日存在多条对端记录",
+    "INVALID_VALUE": "数值缺失或格式无效",
+    "INVALID_REFERENCE": "引用对象不存在或不符合启用条件",
+    "MISSING_KEY": "缺少引用键",
+    "OUTLIER": "偏离中位数超过阈值",
+    "pending": "修复对账中",
+    "conflict": "源数据有冲突，需复核"
+  },
   reference: {"MEDIAN_DISTANCE": "选择数值字段，偏离中位数超过阈值时报告异常", "ACTIVE_REFERENCE": "选择站码，参考站点必须存在且启用", "DAILY_RECONCILE": "依次选择站码、业务日期、日均水位。超过容差、缺少对端或重复分别报告", "PARENT_EXISTS": "选择引用站码，检查父记录是否存在", "optional": "允许空键", "invalid": "请按顺序选择字段并填写非负阈值"},
   record: {"MUTUALLY_EXCLUSIVE": "选择 2 至 64 个字段，最多填写一项。", "EMPTY_RECORD": "仅选择业务字段，全部为空时判为缺失。", "CONDITIONAL_REQUIRED": "依次选择状态字段和必填字段。", "ORDERED_NUMBERS": "依次选择最小值、均值、最大值。缺值或非数值为异常。", "when": "触发值", "invalid": "字段数量、顺序或触发值无效"},
   format: "日期格式",

@@ -103,14 +103,17 @@ public class RuleExecutorTask implements Callable<QualityCheckResult> {
                 logger.log(MessageUtils.messageEn("quality.log.sql.executed", errorCount, totalCount));
                 // Query exception details
                 logger.log(MessageUtils.messageEn("quality.log.error.query"));
-                List<JSONObject> errorList = new ArrayList<>();
+                List<CheckErrorData> errorList = new ArrayList<>();
                 try (ResultSet rs = stmt.executeQuery(errorSql)) {
                     while (rs.next()) {
                         JSONObject row = new JSONObject();
                         for (String col : rule.getShowErrorColumns()) {
                             row.put(col, rs.getObject(col));
                         }
-                        errorList.add(row);
+                        errorList.add(CheckErrorData.builder()
+                                .reasonCode(generator.errorReason(rs))
+                                .jsonData(row)
+                                .build());
                     }
                 }
 
@@ -131,8 +134,10 @@ public class RuleExecutorTask implements Callable<QualityCheckResult> {
                 }
                 // Save Mongo errors
                 logger.log(MessageUtils.messageEn("quality.log.mongo.writing"));
-                for (JSONObject obj : errorList) {
+                for (CheckErrorData error : errorList) {
+                    JSONObject obj = error.getJsonData();
                     CheckErrorData doc = CheckErrorData.builder()
+                            .reasonCode(error.getReasonCode())
                             .reportId(String.valueOf(dppEvaluateLog))
                             .dataJsonStr(obj.toJSONString(com.alibaba.fastjson2.JSONWriter.Feature.WriteNulls))
                             .dataJsonStrOLd(obj.toJSONString(com.alibaba.fastjson2.JSONWriter.Feature.WriteNulls))

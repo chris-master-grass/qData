@@ -19,8 +19,13 @@ def contracts(sql):
     assert len(keys) == 14
     assert spec["dashboard"]["visitor"] == []
     assert len(set(spec["dashboard"]["all"])) == 9
-    assert sql("SELECT GROUP_CONCAT(station_code ORDER BY station_code) FROM station_registry WHERE active_flag='1'") == "A,B"
-    rows = sql("SELECT station_code,AVG(water_level_m) FROM water_observation WHERE obs_date='2026-12-01' GROUP BY station_code ORDER BY station_code")
+    reference = Path('sql/changes/data-quality/reference')
+    assert spec['reference']['station'] == 'dq_station_registry' and spec['reference']['daily'] == 'dq_water_daily'
+    sql((reference/'20261225_P1_FIX_04.sql').read_text())
+    assert sql((reference/'check.sql').read_text()).split() == ['0']*4
+    assert sql("SELECT active_flag FROM dq_station_registry WHERE station_code='C'") == '0'
+    assert sql("SELECT GROUP_CONCAT(station_code ORDER BY station_code) FROM dq_station_registry WHERE active_flag='1'") == "A,B"
+    rows = sql("SELECT station_code,avg_level FROM dq_water_daily WHERE stat_date='2026-12-01' ORDER BY station_code")
     assert [(line.split()[0],float(line.split()[1])) for line in rows.splitlines()] == [('A',3),('B',8)]
     print("Contracts OK, 14 versioned fields and independent water level check")
 

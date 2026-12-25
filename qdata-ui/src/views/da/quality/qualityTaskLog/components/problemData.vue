@@ -78,7 +78,7 @@
 
         <el-table :data="filteredData" border style="width: 100%; " @selection-change="handleSelectionChange"
             height="55vh" v-loading="loading">
-            <el-table-column type="selection" width="50" align="center" />
+            <el-table-column type="selection" :selectable="canRepair" width="50" align="center" />
             <el-table-column :label="td('da.qualityTaskLog.problemData.problemData')" align="center" width="300" :show-overflow-tooltip="{effect: 'light'}">
                 <template #default="scope">
                     <div class="data-field" :title="td('da.qualityTaskLog.problemData.viewAll')" @click="openDetails(scope.row)">
@@ -106,12 +106,15 @@
             </el-table-column>
             <el-table-column :label="td('da.qualityTaskLog.problemData.isFixed')" align="center" prop="repair" :show-overflow-tooltip="{effect: 'light'}">
                 <template #default="scope">
-                    <dict-tag :options="quality_log_data_repair" :value="scope.row.repair" /></template>
+                    <el-tag v-if="scope.row.repairState === 'PENDING'" type="warning">{{ labels.reasons.pending }}</el-tag>
+                    <el-tag v-else-if="scope.row.repairState === 'CONFLICT'" type="danger">{{ labels.reasons.conflict }}</el-tag>
+                    <dict-tag v-else :options="quality_log_data_repair" :value="scope.row.repair" /></template>
             </el-table-column>
             <el-table-column :label="td('da.qualityTaskLog.problemData.errorDesc')" align="center" prop="errDescription" :show-overflow-tooltip="{effect: 'light'}" width="300">
                 <template #default="scope">
 
-                    {{ obj.rule.errDescription || '-' }}
+                    <div v-if="scope.row.reasonCode">{{ labels.reasons[scope.row.reasonCode] || scope.row.reasonCode }}</div>
+                    <span>{{ obj.rule.errDescription || '-' }}</span>
                 </template>
             </el-table-column>
 
@@ -133,7 +136,7 @@
             </el-table-column>
             <el-table-column :label="td('common.texts.operation')" align="center" width="240" fixed="right">
                 <template #default="scope">
-                    <el-button link type="primary" v-if="scope.row.repair != 2" @click="addIgnore(scope.row)"
+                    <el-button link type="primary" v-if="canRepair(scope.row)" @click="addIgnore(scope.row)"
                         icon="CircleClose">
                         {{ td('da.qualityTaskLog.problemData.ignore') }}
                     </el-button>
@@ -143,7 +146,7 @@
                     </el-button>
 
                     <el-button link type="primary" @click="openupDetails(scope.row)" icon="Tools"
-                        v-if="scope.row.repair == 0">
+                        v-if="canRepair(scope.row)">
                         {{ td('da.qualityTaskLog.problemData.handle') }}
                     </el-button>
                 </template>
@@ -188,7 +191,9 @@ import updateDataDialog from './problemDataEdit.vue'
 import ProblemDataDetailDialog from './problemDataDetail.vue'
 import { pageErrorData, updateErrorData } from "@/api/da/quality/qualityTaskLog"
 
-const { td } = useDefaultLang();
+import { qualityLabels } from '../../labels.js'
+const { td, locale } = useDefaultLang()
+const labels = computed(() => qualityLabels(locale.value))
 const { proxy } = getCurrentInstance()
 const { quality_warning_status, quality_log_data_repair } = proxy.useDict(
     'quality_warning_status',
@@ -226,6 +231,7 @@ async function handleUpdateErrorData(params) {
         const res = await updateErrorData(params)
         if (!res?.data) {
             ElMessage.error(td('common.message.msgOpFailed'))
+            await getList()
             return false
         }
         await getList()
@@ -255,6 +261,7 @@ const filters = ref({
     severity: '',
 })
 const tableData = ref([])
+const canRepair = row => row.repair == 0 && !['PENDING', 'CONFLICT'].includes(row.repairState)
 
 // Query parameters
 let queryParams = ref({
