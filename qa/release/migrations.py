@@ -18,6 +18,7 @@ STEPS['FIX_07']=ROOT/'data-service/mysql/20261225_P1_FIX_07.sql'
 
 STEPS['FIX_26']=ROOT/'asset-security/mysql/20261225_P1_FIX_26.sql'
 STEPS['FIX_28']=ROOT/'metadata/mysql/20261225_P1_FIX_28.sql'
+STEPS['FIX_29']=ROOT/'metadata/mysql/20261225_P1_FIX_29.sql'
 
 def field_policy_ready(sql):
     fields=sql("""SELECT GROUP_CONCAT(column_name ORDER BY ordinal_position)
@@ -52,7 +53,14 @@ def workflow_ready(sql):
     require(shape in [['0','0','0','0'],['12','2','1','2']], 'Partial API workflow migration')
     return shape[0]=='12'
 
-EXTENSIONS={'FIX_07':workflow_ready,'FIX_26':field_policy_ready,'FIX_28':callback_ready}
+def collection_ready(sql):
+    count=sql("""SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND
+        ((table_name='mc_task' AND column_name IN ('object_types','sync_actions','missing_action'))
+         OR (table_name='mc_table' AND column_name IN ('object_kind','missing_status')))""")
+    require(count in ('0','5'),'Partial collection policy migration')
+    return count=='5'
+
+EXTENSIONS={'FIX_07':workflow_ready,'FIX_26':field_policy_ready,'FIX_28':callback_ready,'FIX_29':collection_ready}
 
 def require(condition, message):
     if not condition: raise RuntimeError(message)
@@ -107,6 +115,10 @@ def upgrade(sql):
 
 def rollback(sql):
     verify(sql,True)
+    if collection_ready(sql):
+        require(sql("SELECT COUNT(*) FROM mc_task WHERE object_types IS NOT NULL OR sync_actions IS NOT NULL OR missing_action IS NOT NULL")=='0'
+                and sql("SELECT COUNT(*) FROM mc_table WHERE missing_status<>0 OR object_kind IS NOT NULL")=='0',
+                "Archive new data and stop writers before rollback")
     # DDL implicitly commits. Refuse destructive downgrade before the first change.
     for statement in [
         "SELECT COUNT(*) FROM mc_task_instance WHERE workflow_instance_id IS NOT NULL",

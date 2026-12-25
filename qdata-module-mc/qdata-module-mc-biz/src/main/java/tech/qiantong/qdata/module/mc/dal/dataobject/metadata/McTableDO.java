@@ -54,6 +54,15 @@ public class McTableDO extends BaseEntity {
 
     /** Database name */
     private String dbName;
+    private String objectKind;
+    private Integer missingStatus;
+    @TableField(exist=false)
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private String physicalEndpoint;
+    @TableField(exist=false)
+    private Integer sourceCount;
+    @TableField(exist=false)
+    private String sourceTasks;
 
     /** Pattern name; can be empty */
     private String schemaName;

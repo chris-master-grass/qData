@@ -28,7 +28,7 @@ import java.util.Set;
 public interface McTableMapper extends BaseMapperX<McTableDO> {
 
     // Resolve ownership from the current table and an active project membership, never request IDs.
-    @Select("SELECT t.id, t.datasource_id AS datasourceId, t.db_id AS dbId, t.status, t.released_log_id AS releasedLogId " +
+    @Select("SELECT t.id,t.table_name AS tableName,t.db_name AS dbName,t.schema_name AS schemaName,t.datasource_id AS datasourceId, t.db_id AS dbId, t.status, t.released_log_id AS releasedLogId " +
             "FROM mc_table t JOIN mc_db d ON d.id=t.db_id AND d.datasource_id=t.datasource_id " +
             "JOIN da_datasource s ON s.id=t.datasource_id " +
             "WHERE t.id=#{id} AND t.del_flag='0' AND d.del_flag='0' AND s.del_flag='0' " +
@@ -60,6 +60,10 @@ public interface McTableMapper extends BaseMapperX<McTableDO> {
                 .leftJoin("SYSTEM_USER u2 on t.UPDATER_ID = u2.USER_ID AND u2.DEL_FLAG = '0'")
                 .leftJoin("DA_ASSET da ON da.TABLE_ID = t.ID AND da.DEL_FLAG = '0'")
                 .leftJoin("DA_DATASOURCE t4 ON t.datasource_id = t4.id AND t4.DEL_FLAG = '0'");
+        if (Boolean.TRUE.equals(reqVO.getPhysical())) {
+            lambdaWrapperX.select("CASE WHEN NULLIF(TRIM(t4.ip),'') IS NULL OR t4.port IS NULL THEN CONCAT('source:',t.datasource_id) "+
+                    "ELSE SHA2(JSON_ARRAY(LOWER(t4.datasource_type),LOWER(TRIM(t4.ip)),t4.port),256) END AS physicalEndpoint");
+        }
         lambdaWrapperX.eqIfPresent(McTableDO::getTaskId, reqVO.getTaskId())
                 .eqIfPresent(McTableDO::getDbId, reqVO.getDbId())
                 .eqIfPresent(McTableDO::getDatasourceId, reqVO.getDatasourceId())

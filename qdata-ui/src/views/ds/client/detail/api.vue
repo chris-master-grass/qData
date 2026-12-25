@@ -21,7 +21,7 @@
     <div class="justify-between mb15">
       <el-row :gutter="15" class="btn-style">
         <el-col :span="1.5">
-          <el-button type="primary" plain v-hasPermi="['att:clientApiRel:add']" @click="handleAdd" @mousedown="(e) => e.preventDefault()">
+          <el-button type="primary" plain v-hasPermi="['att:clientApiRel:add']" :disabled="!clientId || loading" @click="handleAdd" @mousedown="(e) => e.preventDefault()">
             <i class="iconfont-mini icon-xinzeng mr5"></i>{{ td('common.button.add') }}
           </el-button>
         </el-col>

@@ -50,6 +50,9 @@ public class McTaskDO extends BaseEntity {
 
     /** Collection mode */
     private String collectionMode;
+    private String objectTypes;
+    private String syncActions;
+    private String missingAction;
 
     /** Collection range */
     private String collectionScope;

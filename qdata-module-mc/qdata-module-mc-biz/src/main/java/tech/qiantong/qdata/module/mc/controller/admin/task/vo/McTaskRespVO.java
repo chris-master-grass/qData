@@ -59,6 +59,9 @@ public class McTaskRespVO implements Serializable {
     @Excel(name = "采集模式")
     @Schema(description = "采集模式", example = "")
     private String collectionMode;
+    private String objectTypes;
+    private String syncActions;
+    private String missingAction;
 
     @Excel(name = "采集范围")
     @Schema(description = "采集范围", example = "")

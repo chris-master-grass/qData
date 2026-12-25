@@ -182,6 +182,7 @@ public class McTaskServiceImpl extends ServiceImpl<McTaskMapper, McTaskDO> imple
 
     @Override
     public Long createMcTask(McTaskSaveReqVO createReqVO) {
+        new CollectionPolicy(createReqVO.getCollectionMode(),createReqVO.getObjectTypes(),createReqVO.getSyncActions(),createReqVO.getMissingAction());
         daDatasourceApiService.getDatabaseListByDatasourceId(createReqVO.getDatasourceId());
         // Verify whether tasks are repeated
         validateDuplicateTask(createReqVO, null);
@@ -229,6 +230,7 @@ public class McTaskServiceImpl extends ServiceImpl<McTaskMapper, McTaskDO> imple
 
     @Override
     public int updateMcTask(McTaskSaveReqVO updateReqVO) {
+        new CollectionPolicy(updateReqVO.getCollectionMode(),updateReqVO.getObjectTypes(),updateReqVO.getSyncActions(),updateReqVO.getMissingAction());
         // Verify whether the task is repeated (excluding the current task itself)
         validateDuplicateTask(updateReqVO, updateReqVO.getId());
 
@@ -941,34 +943,7 @@ public class McTaskServiceImpl extends ServiceImpl<McTaskMapper, McTaskDO> imple
         mcTableTxService.runInNewTx(() -> this.updateResponsibleInfoForMetadata(task));
 
         //
-        List<McDbRespVO> dbsOnlyInResp = findDbsOnlyInResp(databaseScopes, datasource, mcDbByTaskId);
-        if (CollectionUtils.isNotEmpty(dbsOnlyInResp)) {
-
-            if (StringUtils.isNotEmpty(blacklist)) {
-                dbsOnlyInResp.removeIf(db -> {
-                    String dbName = db.getDbName();
-                    boolean hit = isInBlacklist(dbName, blacklist);
-                    if (hit) {
-                        safeLog(instanceId, taskId,
-                                MessageUtils.messageEn("mc.log.db.resp.delete", dbName,
-                                        StringUtils.defaultIfBlank(blacklist, MessageUtils.messageEn("mc.log.blacklist.empty"))));
-                    }
-                    return hit;
-                });
-            }
-
-            List<Long> collect = dbsOnlyInResp.stream().map(a -> a.getId()).collect(Collectors.toList());
-
-            List<McTableRespVO> mcTableByDbId = mcTableService.getMcTableByDbId(collect);
-            if (CollectionUtils.isNotEmpty(mcTableByDbId)) {
-                delCount = delCount + mcTableByDbId.size();
-            }
-
-            List<Long> tableIds = mcTableByDbId.stream().map(a -> a.getId()).collect(Collectors.toList());
-            mcTableService.removeMcTable(tableIds);
-
-            mcDbService.removeMcDb(collect);
-        }
+        // A removed scope or lost database privilege is not proof of a dropped table.
         return new TableProcessResult(addCount, delCount, updateCount, totalCount, successCount, updateTableIds);
 
     }
@@ -1089,7 +1064,11 @@ public class McTaskServiceImpl extends ServiceImpl<McTaskMapper, McTaskDO> imple
         safeLog(instanceId, taskId, MessageUtils.messageEn("mc.log.db.snapshot", addCount, updateCount, delCount));
 
         // 1. Table list (no connection will be established)
-        List<DbTable> tables = loadTablesByDatabase(dbQuery, task, instance, dbScope);
+        CollectionPolicy policy = policy(task);
+        Map<String,String> kinds = new HashMap<>();
+        List<DbTable> tables = policy.configured
+                ? policy.catalog(dbQuery,dbScope.getDbName(),dbScope.getSchemaName(),kinds)
+                : loadTablesByDatabase(dbQuery, task, instance, dbScope);
         safeLog(instanceId, taskId, MessageUtils.messageEn("mc.log.db.tables.loaded", dbScope.getDbName(), tables.size()));
         if (tables.isEmpty()) {
             // A confirmed empty catalog must not trigger removal of the previous catalog.
@@ -1107,7 +1086,8 @@ public class McTaskServiceImpl extends ServiceImpl<McTaskMapper, McTaskDO> imple
         safeLog(instanceId, taskId, MessageUtils.messageEn("mc.log.db.tables.start", mcTables.size()));
 
 
-        List<DbColumn> columns = loadColumnsByTable(dbQuery, task, instance, dbScope);
+        mcTables.forEach(table -> table.setObjectKind(kinds.get(table.getTableName())));
+        List<DbColumn> columns = policy.fields ? loadColumnsByTable(dbQuery, task, instance, dbScope) : Collections.emptyList();
 
 
         safeLog(instanceId, taskId, MessageUtils.messageEn("mc.log.db.columns.loaded", dbScope.getDbName(), columns.size()));
@@ -1140,13 +1120,16 @@ public class McTaskServiceImpl extends ServiceImpl<McTaskMapper, McTaskDO> imple
 
             List<DbColumn> dbColumns = tableColumnMap.get(table.getTableName());
             final List<DbColumn> finalDbColumns;
-            if (DbType.HIVE.getDb().equals(dbQuery.getProperty().getDbType())) {
+            if (!policy.fields) {
+                finalDbColumns = Collections.emptyList();
+            } else if (DbType.HIVE.getDb().equals(dbQuery.getProperty().getDbType()) ||
+                    ("VIEW".equals(table.getObjectKind()) && CollectionUtils.isEmpty(dbColumns))) {
                 finalDbColumns = dbQuery.getDbQuery().getTableColumns(dbQuery.getProperty(), table.getTableName());
             } else {
                 finalDbColumns = dbColumns;
             }
 
-            if (CollectionUtils.isEmpty(finalDbColumns)) {
+            if (policy.fields && CollectionUtils.isEmpty(finalDbColumns)) {
                 safeLog(instanceId, taskId, MessageUtils.messageEn("mc.log.db.table.fail", table.getTableName(), MessageUtils.messageEn("mc.log.fields.not.obtained")));
                 continue;
             }
@@ -1199,6 +1182,21 @@ public class McTaskServiceImpl extends ServiceImpl<McTaskMapper, McTaskDO> imple
             }
         }
 
+        // Incomplete collection must not authorize any removal.
+        if (!successCount.equals(totalCount)) tablesOnlyInResp.clear();
+        Iterator<McTableRespVO> missing = tablesOnlyInResp.iterator();
+        while (missing.hasNext()) {
+            McTableRespVO old=missing.next();
+            if (!"0".equals(old.getStatus()) || !policy.covers(old.getObjectKind()) || "KEEP".equals(policy.missing)) {
+                clearMissing(old.getId());
+                missing.remove();
+            } else if ("CONFIRM".equals(policy.missing) && !Integer.valueOf(2).equals(old.getMissingStatus())) {
+                mcTableMapper.update(null, com.baomidou.mybatisplus.core.toolkit.Wrappers.lambdaUpdate(McTableDO.class)
+                        .eq(McTableDO::getId,old.getId()).eq(McTableDO::getMissingStatus,0).set(McTableDO::getMissingStatus,1));
+                safeLog(instanceId,taskId,"待确认移除元数据 "+old.getTableName());
+                missing.remove();
+            }
+        }
         delCount = delCount + tablesOnlyInResp.size();
         if (CollectionUtils.isNotEmpty(tablesOnlyInResp)) {
             safeLog(instanceId, taskId, MessageUtils.messageEn("mc.log.db.delete.tables", tablesOnlyInResp.size()));
@@ -1214,6 +1212,15 @@ public class McTaskServiceImpl extends ServiceImpl<McTaskMapper, McTaskDO> imple
         return new TableProcessResult(addCount, delCount, updateCount, totalCount, successCount, updateTableIds);
     }
 
+    private CollectionPolicy policy(McTaskRespVO task) {
+        return new CollectionPolicy(task.getCollectionMode(),task.getObjectTypes(),task.getSyncActions(),task.getMissingAction());
+    }
+
+    private void clearMissing(Long id) {
+        mcTableMapper.update(null, com.baomidou.mybatisplus.core.toolkit.Wrappers.lambdaUpdate(McTableDO.class)
+                .eq(McTableDO::getId,id).ne(McTableDO::getMissingStatus,0).set(McTableDO::getMissingStatus,0));
+    }
+
     private TableProcessResult doProcessSingleTable(McTaskRespVO task, McTaskInstanceDO instance, McDbSaveReqVO dbScope, McTableSaveReqVO table, List<DbColumn> columns) {
         Long taskId = task.getId();
         Long instanceId = instance.getId();
@@ -1225,11 +1232,12 @@ public class McTaskServiceImpl extends ServiceImpl<McTaskMapper, McTaskDO> imple
 
         safeLog(instanceId, taskId, MessageUtils.messageEn("mc.log.table.columns", table.getTableName(), columns.size()));
 
-        if (CollectionUtils.isEmpty(columns)) {
+        CollectionPolicy policy = policy(task);
+        if (policy.fields && CollectionUtils.isEmpty(columns)) {
             return null;
         }
 
-        List<McColumnSaveReqVO> columnReqDTOS = compareAndRecordColumns(task, instance, dbScope, table, columns);
+        List<McColumnSaveReqVO> columnReqDTOS = policy.fields ? compareAndRecordColumns(task, instance, dbScope, table, columns) : Collections.emptyList();
 
         safeLog(instanceId, taskId, MessageUtils.messageEn("mc.log.table.columns.detail", table.getTableName(), columns.size()));
 
@@ -1239,6 +1247,25 @@ public class McTaskServiceImpl extends ServiceImpl<McTaskMapper, McTaskDO> imple
                 .eq(McTableDO::getTaskId, taskId).eq(McTableDO::getTableName, table.getTableName())
                 .last("FOR UPDATE"));
         McTableRespVO matched = current == null ? null : BeanUtils.toBean(current, McTableRespVO.class);
+        if (current!=null && current.getMissingStatus()!=null && current.getMissingStatus()!=0) clearMissing(current.getId());
+        if ((current==null && !policy.add) || (current!=null && !policy.update))
+            return new TableProcessResult(0L,0L,1L,new ArrayList<>());
+        if (!policy.fields) {
+            // A table-only scan may refresh the header, never clear previously collected columns.
+            if (current==null) {
+                table.setColumnCount(0L);
+                table.setId(mcTableService.createMcTable(table));
+                addCount++;
+            } else if (!Objects.equals(current.getTableComment(),table.getTableComment()) ||
+                    !Objects.equals(current.getObjectKind(),table.getObjectKind())) {
+                table.setId(current.getId());
+                if(mcTableMapper.update(null, com.baomidou.mybatisplus.core.toolkit.Wrappers.lambdaUpdate(McTableDO.class)
+                        .eq(McTableDO::getId,current.getId()).set(McTableDO::getTableComment,table.getTableComment())
+                        .set(McTableDO::getObjectKind,table.getObjectKind()))!=1) throw new IllegalStateException("Table changed");
+                updateCount++;
+            }
+            return new TableProcessResult(addCount,updateCount,1L,new ArrayList<>());
+        }
         if (mcTableLogService.hasSnapshot(instanceId, table)) {
             safeLog(instanceId, taskId, "Snapshot already committed: " + table.getTableName());
             return new TableProcessResult(0L, 0L, 1L, new ArrayList<>());
@@ -1254,6 +1281,11 @@ public class McTaskServiceImpl extends ServiceImpl<McTaskMapper, McTaskDO> imple
             List<McColumnRespVO> mcColumnRespDTOList = getMcColumnByTaskId(table, instance, dbScope);
 
             boolean updated = isTableUpdated(table, matched, columnReqDTOS, mcColumnRespDTOList);
+            if (table.getObjectKind()!=null && !table.getObjectKind().equals(current.getObjectKind())) {
+                if (current.getObjectKind()!=null) updated=true;
+                else mcTableMapper.update(null,com.baomidou.mybatisplus.core.toolkit.Wrappers.lambdaUpdate(McTableDO.class)
+                        .eq(McTableDO::getId,current.getId()).set(McTableDO::getObjectKind,table.getObjectKind()));
+            }
             String indexes = readIndexes(current);
             boolean indexChanged = indexes != null && !StringUtils.defaultString(current.getTbIndex()).equals(indexes);
             if (indexChanged) {
@@ -1275,10 +1307,10 @@ public class McTaskServiceImpl extends ServiceImpl<McTaskMapper, McTaskDO> imple
             } else {
                 // Old releases had no expected field count. Re-observe once under the table lock,
                 // preserving live column IDs, structural version and any existing release pointer.
-                if (mcTableLogService.needsBaseline(table)) {
+                if (mcTableLogService.needsBaseline(table) || policy.full) {
                     table.setVersion(matched.getVersion());
                     table.setUpdateType("0");
-                    table.setUpdateMsg("首次核验存量表结构");
+                    table.setUpdateMsg(policy.full ? "全量复核表结构" : "首次核验存量表结构");
                     Long baseline = mcTableLogService.createSnapshot(table, instanceId, columnReqDTOS.size());
                     List<McColumnDO> fields = BeanUtils.toBean(mcColumnRespDTOList, McColumnDO.class);
                     fields.forEach(field -> field.setMcTableLogId(baseline));

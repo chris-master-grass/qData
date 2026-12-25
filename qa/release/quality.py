@@ -50,9 +50,26 @@ def check(sql, request, token, port):
                 'Missing diagnostic codes')
         require(all('DQ_REASON' not in doc['dataJsonStr'].upper() for doc in errors), 'Diagnostic in physical image')
         print('FIX-04/05 reference views, quality executor, Mongo and DPP diagnostics OK')
+        sql("""UPDATE basin.readings SET site='B' WHERE id=2;
+          CREATE TABLE basin.sensor_checkpoints(station VARCHAR(8),day_key DATE,approved_depth DECIMAL(6,2),state_code VARCHAR(10));
+          INSERT INTO basin.sensor_checkpoints VALUES ('A','2026-12-01',2.10,'VALID'),('A','2026-12-01',2,'RETIRED'),
+             ('B','2026-12-01',4,'VALID'),('B','2026-12-01',4.2,'VALID')""")
+        config=dict(referenceTable='sensor_checkpoints',referenceKeys='station,day_key',referenceValue='approved_depth',
+                    activeColumn='state_code',activeValue='VALID',threshold='0.05')
+        for expected,options,codes in [
+            (50,{},['DUPLICATE_COUNTERPART','MISMATCH','NO_COUNTERPART']),
+            (70,dict(onDuplicate='ANY',onMissing='IGNORE'),['MISMATCH'])]:
+            rule=json.dumps(dict(config,**options))
+            sql(f"UPDATE dpp_quality_task_evaluate SET rule='{rule}' WHERE id=7402")
+            run=execute(False,expected)
+            report=sql(f"SELECT id FROM dpp_evaluate_log WHERE task_log_id={run} AND evaluate_id=7402")
+            errors=get('evaluateLog/pageErrorData?reportId='+report+'&pageNum=1&pageSize=10')['content']
+            require(sorted(doc['reasonCode'] for doc in errors)==codes,'Reference mapping mismatch')
+        print('P1-FIX-31 OK composite keys, status, duplicate policy, missing policy, numeric tolerance and Mongo details')
     finally:
         sql("""UPDATE dpp_quality_task_evaluate SET rule_type='REQUIRED_VALIDATION',rule_code='203',
             eva_column='site',rule='{}' WHERE id=7402;
+            UPDATE basin.readings SET site='A' WHERE id=2;
             ALTER TABLE basin.readings DROP COLUMN stat_date""")
     run=execute(False,80)
     pages=[get(f'evaluateLog/list?taskLogId={run}&pageNum={p}&pageSize=2') for p in (1,2)]

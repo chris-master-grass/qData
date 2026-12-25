@@ -51,7 +51,17 @@ export async function fill({page,button,dialog,field,choose},from=0,until=rules.
       for (const col of cols.split(',')) {
         await page.locator('.el-select-dropdown__item:visible').getByText(col,{exact:true}).first().click()
       }
-      if (cols.includes(',')) await page.keyboard.press('Escape')
+      if (cols.includes(',') || [112,404].includes(code)) await page.keyboard.press('Escape')
+    }
+    if ([112,403,404].includes(code)) {
+      await dialog.locator('.el-checkbox').filter({hasText:'自定义同源参考表'}).click()
+      const options=code===403 ? ['qx_review','site_id','obs_day','review_level','record_status']
+        : code===112 ? ['station_registry','station_code','active_flag'] : ['station_registry','station_code']
+      for (const [index,name] of options.entries()) {
+        await choose(dialog.locator('.mapping .el-select').nth(index),name)
+        await page.locator('.el-select-dropdown:visible').first().waitFor({state:'hidden'})
+      }
+      if (code!==404) await dialog.locator('.mapping input[maxlength="64"]').fill(code===403?'VALID':'1')
     }
     if (code===107) {
       await dialog.locator('.el-checkbox').filter({hasText:'使用正则'}).click()
@@ -164,6 +174,10 @@ export async function verify(driver,sql) {
   const data=await driver.api('/dpp/qualityTask/85')
   assert.deepEqual(data.dppQualityTaskEvaluateRespVOS.map(x=>[Number(x.ruleCode),x.evaColumn]).sort(),
                    rules.map(([code,,cols])=>[code,cols]).sort())
+  for (const rule of data.dppQualityTaskEvaluateRespVOS.filter(r=>[112,403,404].includes(Number(r.ruleCode)))) {
+    const config=JSON.parse(rule.rule)
+    assert.equal(config.referenceKeys,Number(rule.ruleCode)===403?'site_id,obs_day':'station_code')
+  }
   await preview(driver)
   const before=await run(driver,sql)
   await report(driver,before)

@@ -4,6 +4,7 @@ import com.alibaba.fastjson2.JSON;
 import com.alibaba.fastjson2.JSONArray;
 import com.alibaba.fastjson2.JSONObject;
 import java.util.*;
+import tech.qiantong.qdata.module.ds.service.api.impl.SqlOrigins;
 import java.util.function.UnaryOperator;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -66,6 +67,13 @@ public class ReviewedQueryPolicy implements QueryResultPolicy {
         Map<String,Long> categories=new LinkedHashMap<>();
         JSONArray mapping=JSON.parseArray(row[3]);
         if(mapping==null) return null;
+        if("2".equals(config.getApiServiceType())) {
+            try {
+                if(!SqlOrigins.matches(SqlOrigins.inspect(db,config),mapping))return null;
+            } catch(IllegalArgumentException unsupported) {
+                return null;
+            }
+        }
         for(int i=0;i<mapping.size();i++) {
             JSONObject m=mapping.getJSONObject(i);
             if(m==null || !mapped.add(m.getString("alias"))) return null;

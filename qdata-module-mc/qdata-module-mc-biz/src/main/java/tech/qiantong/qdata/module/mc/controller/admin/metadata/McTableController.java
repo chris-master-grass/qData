@@ -49,6 +49,17 @@ public class McTableController extends BaseController {
     @Resource
     private McTableMapper tableMapper;
 
+    @PostMapping("/{id}/approveMissing")
+    @PreAuthorize("@ss.hasPermi('mc:metadata:table:remove')")
+    public CommonResult<Boolean> approveMissing(@PathVariable("id") Long id) {
+        if (tableMapper.visibleTable(id, getUserId(), SecurityUtils.isAdmin(getUserId())) == null)
+            throw new AccessDeniedException("Table unavailable");
+        int rows=tableMapper.update(null,com.baomidou.mybatisplus.core.toolkit.Wrappers.lambdaUpdate(McTableDO.class)
+                .eq(McTableDO::getId,id).eq(McTableDO::getStatus,"0")
+                .eq(McTableDO::getMissingStatus,1).set(McTableDO::getMissingStatus,2));
+        return rows==1 ? CommonResult.success(true) : CommonResult.error(409,"对象状态已变化，请重新核对");
+    }
+
     @Operation(summary = "查询元数据信息列表")
     @PreAuthorize("@ss.hasPermi('mc:metadata:table:list')")
     @BizDataScope(code = "mc_metadata_list", userField = "businessLeader", deptField = "responsibleDept")

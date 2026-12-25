@@ -12,6 +12,7 @@ modules = ('att', 'dpp', 'ds', 'mc', 'system')
 targets = {f'qdata-module-{name}-biz': 'TEST_'+name for name in modules}
 targets['qdata-service-quality'] = 'QUALITY_CP'
 compiler.TARGETS.update(targets)
+compiler.TARGETS['qdata-server']='SERVER_CP'
 compiler.build(['-pl', 'qdata-server,qdata-service-quality', '-am'])
 compiler.build(['-f', 'qdata-service-ai/pom.xml'])
 
@@ -26,6 +27,9 @@ for module, key in targets.items():
     subprocess.run(['java', '-ea', '-cp', sys.argv[1]+os.pathsep+cp,
                     'org.junit.platform.console.ConsoleLauncher', 'execute', '--fail-if-no-tests',
                     '--disable-ansi-colors', '--details=summary', *tests], check=True)
+
+for probe,key in [('OriginsProbe','SERVER_CP'),('ReferenceMappingProbe','QUALITY_CP')]:
+    subprocess.run(['java','-ea','-cp',os.environ[key],'qa/release/'+probe+'.java'],check=True)
 
 with tempfile.TemporaryDirectory() as tmp:
     cp = os.environ['AI_CP']

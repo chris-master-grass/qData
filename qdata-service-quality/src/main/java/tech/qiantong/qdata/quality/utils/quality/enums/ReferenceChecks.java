@@ -10,7 +10,7 @@ import tech.qiantong.qdata.quality.utils.quality.QualitySqlGenerator;
 import tech.qiantong.qdata.quality.utils.qualityDB.ComponentRegistry;
 import tech.qiantong.qdata.quality.utils.qualityDB.ComponentItem;
 
-/** Reference views are provisioned by the data owner on the same connection. No table or SQL from UI. */
+/** Legacy reference views and explicit key mappings on the task connection. */
 @Configuration
 public class ReferenceChecks {
     @Bean("MEDIAN_DISTANCE") public QualitySqlGenerator median() { return new Check(Kind.MEDIAN); }
@@ -39,11 +39,62 @@ public class ReferenceChecks {
             return "(CASE WHEN "+db.regex(col,"^[+-]?[0-9]{1,20}([.][0-9]{1,12})?$")+
                     " THEN CAST("+col+" AS DECIMAL(32,12)) END)";
         }
+        private String identifier(Object name) {
+            if (!(name instanceof String) || !name.toString().matches("[a-zA-Z_\\p{L}][a-zA-Z0-9_\\p{L}]{0,127}"))
+                throw new IllegalArgumentException("Invalid reference identifier");
+            return name.toString();
+        }
+
+        // Count eligible peers before comparing. A duplicate must never multiply an input row.
+        private String reference(QualityRuleEntity rule, ComponentItem db, String[] fields) {
+            Map<String,Object> options=rule.getConfig();
+            String table=identifier(options.get("referenceTable"));
+            int count=fields.length-(kind==Kind.DAILY?1:0);
+            String[] keys=String.valueOf(options.getOrDefault("referenceKeys","")).split(",",-1);
+            if (count<1 || keys.length!=count) throw new IllegalArgumentException("Incomplete reference keys");
+            Set<String> used=new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+            StringJoiner join=new StringJoiner(" AND "), missing=new StringJoiner(" OR ");
+            for(int i=0;i<count;i++) {
+                if(!used.add(identifier(keys[i]))) throw new IllegalArgumentException("Duplicate reference key");
+                join.add("peer_data."+keys[i]+"="+fields[i]);
+                missing.add(fields[i]+" IS NULL");
+            }
+            if(options.containsKey("activeColumn") || options.containsKey("activeValue")) {
+                String active=identifier(options.get("activeColumn"));
+                Object value=options.get("activeValue");
+                if(!(value instanceof String) || !value.toString().matches("[\\p{L}0-9_ .-]{1,64}"))
+                    throw new IllegalArgumentException("Invalid active value");
+                join.add("peer_data."+active+"='"+value+"'");
+            }
+            String absent=String.valueOf(options.getOrDefault("onMissing","ERROR"));
+            String duplicates=String.valueOf(options.getOrDefault("onDuplicate","ERROR"));
+            if(!Arrays.asList("ERROR","IGNORE").contains(absent) || !Arrays.asList("ERROR","ANY").contains(duplicates))
+                throw new IllegalArgumentException("Invalid reference policy");
+            String peer=" FROM "+table+" peer_data WHERE "+join;
+            String result="WHEN "+missing+" THEN '"+(kind==Kind.PARENT && Boolean.TRUE.equals(options.get("allowNull"))?
+                    "OK":"MISSING_KEY")+"' WHEN NOT EXISTS (SELECT 1"+peer+") THEN '"+
+                    ("IGNORE".equals(absent)?"OK":"NO_COUNTERPART")+"' ";
+            if("ERROR".equals(duplicates)) result+="WHEN (SELECT COUNT(*)"+peer+")>1 THEN 'DUPLICATE_COUNTERPART' ";
+            if(kind==Kind.DAILY) {
+                String source=fields[count], target="peer_data."+identifier(options.get("referenceValue"));
+                String comparison=String.valueOf(options.getOrDefault("comparison","NUMBER"));
+                if("NUMBER".equals(comparison)) {
+                    source=number(db,source);
+                    target=number(db,target);
+                } else if(!"EXACT".equals(comparison)) throw new IllegalArgumentException("Invalid comparison");
+                String same="NUMBER".equals(comparison)?"ABS("+source+"-"+target+")<="+threshold(rule):source+"="+target;
+                result+="WHEN "+source+" IS NULL OR NOT EXISTS (SELECT 1"+peer+" AND "+target+" IS NOT NULL) THEN 'INVALID_VALUE' "+
+                        "WHEN NOT EXISTS (SELECT 1"+peer+" AND "+same+") THEN 'MISMATCH' ";
+            }
+            return result;
+        }
+
         private String query(QualityRuleEntity rule) {
             ComponentItem db=dialect(rule);
             if(rule.getConfig()==null || rule.getRuleColumn()==null) throw new IllegalArgumentException("Missing rule configuration");
             String[] fields=rule.getRuleColumn().split(",",-1);
-            if(fields.length!=(kind==Kind.DAILY?3:1)) throw new IllegalArgumentException("Wrong field count");
+            boolean configured=kind!=Kind.MEDIAN && rule.getConfig().containsKey("referenceTable");
+            if(configured ? fields.length>(kind==Kind.DAILY?9:8) : fields.length!=(kind==Kind.DAILY?3:1)) throw new IllegalArgumentException("Wrong field count");
             Set<String> seen=new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
             for(int i=0;i<fields.length;i++) {
                 String field=fields[i].trim();
@@ -61,6 +112,8 @@ public class ReferenceChecks {
                         "WHERE 2*rn BETWEEN cnt AND cnt+2) med";
                 reason="WHEN "+value+" IS NULL THEN 'INVALID_VALUE' WHEN ABS("+value+"-med.center_val)>"+
                         threshold(rule)+" THEN 'OUTLIER'";
+            } else if(configured) {
+                reason=reference(rule, db, fields);
             } else if(kind==Kind.DAILY) {
                 String value=number(db,fields[2]);
                 join=" LEFT JOIN (SELECT station_code,stat_date,MAX(avg_level) AS ref_level,COUNT(*) AS matches_n "+

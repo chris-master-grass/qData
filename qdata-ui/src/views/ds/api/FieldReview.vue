@@ -8,6 +8,7 @@
         <el-descriptions-item label="审核">{{ states[state] || '待配置' }}</el-descriptions-item>
       </el-descriptions>
       <pre style="white-space:pre-wrap;overflow-wrap:anywhere">{{ info.config.sqlText || info.config.tableName }}</pre>
+      <el-alert v-if="info.originError" type="error" :title="info.originError" :closable="false" />
       <el-alert v-if="online" title="修改或撤销审核前请先将服务下线" :closable="false" />
       <el-table :data="rows" border>
         <el-table-column label="返回字段" prop="alias" />
@@ -32,7 +33,7 @@
       <div style="margin:16px 0">
         <template v-if="!locked">
           <el-button v-hasPermi="['ds:api:edit']" @click="save(false)" :disabled="busy">保存映射</el-button>
-          <el-button v-hasPermi="['ds:api:edit']" type="primary" @click="save(true)" :disabled="busy">提交审核</el-button>
+          <el-button v-hasPermi="['ds:api:edit']" type="primary" @click="save(true)" :disabled="busy || !!info.originError">提交审核</el-button>
         </template>
         <template v-if="!online && ['SUBMITTED','APPROVED'].includes(state)">
           <el-button v-if="state==='SUBMITTED'" v-hasPermi="['ds:api:review']" type="success" @click="decide(true)" :disabled="busy">审核生效</el-button>
@@ -74,7 +75,7 @@ async function open(row) {
   rows.value = data.fields.map(({fieldName:alias}) => {
     const prior = state.value==='INVALIDATED' ? null : previous.find(m => m.alias===alias)
     return {alias, schema:data.config.dbName, table:data.config.tableName, column:alias,
-      ...prior, categoryId:prior?.categoryId ? String(prior.categoryId) : undefined}
+      ...prior, ...(locked.value ? {} : data.origins?.[alias]), categoryId:prior?.categoryId ? String(prior.categoryId) : undefined}
   })
   visible.value = true
 }

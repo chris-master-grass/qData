@@ -49,6 +49,7 @@ public class McTableSaveReqVO extends BaseEntity {
     @Schema(description = "数据库名", example = "")
     @Size(max = 256, message = "数据库名长度不能超过256个字符")
     private String dbName;
+    private String objectKind;
 
     @Schema(description = "模式名;可空", example = "")
     @Size(max = 256, message = "模式名;可空长度不能超过256个字符")

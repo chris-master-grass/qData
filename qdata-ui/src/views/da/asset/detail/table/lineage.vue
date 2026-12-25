@@ -33,10 +33,12 @@ import DataProcessingDagNode from "../components/lineageItem.vue";
 import { Graph, Path, Edge, Platform } from "@antv/x6";
 import { Selection } from "@antv/x6-plugin-selection";
 import { register, getTeleport } from "@antv/x6-vue-shape";
+import request from "@/utils/request";
 import { dataLineage } from "@/api/da/asset/asset";
 import { DagreLayout } from '@antv/layout';
 const { proxy } = getCurrentInstance();
 const props = defineProps({
+  metadataId: [String, Number],
   form1: {
     type: Object,
     default: () => ({}),
@@ -171,7 +173,9 @@ const stopAnimate = () => {
 let noData = ref(false);
 const loading = ref(false);
 const getData = async () => {
-  const defaultData = await dataLineage(props.form1.id);
+  const defaultData = props.metadataId
+    ? await request({url: "/mc/table/" + props.metadataId + "/lineage"})
+    : await dataLineage(props.form1.id);
 
   const nodes = [];
   const edges = [];

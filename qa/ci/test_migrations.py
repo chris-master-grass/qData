@@ -23,7 +23,7 @@ class MigrationTest(unittest.TestCase):
             try:
                 os.chdir(directory)
                 check_files()
-                migration = STEPS['FIX_28']
+                migration = STEPS['FIX_29']
                 for path, message in [(migration,'Migration changed'),
                      (migration.parent/'rollback'/migration.name,'Rollback changed'),
                      (Path('dev/03-phase1.sql'),'Dev SQL order drift')]:

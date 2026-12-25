@@ -4,6 +4,9 @@ SELECT 'D0.release_columns',COUNT(*) FROM information_schema.columns WHERE table
   AND (table_name,column_name) IN (('mc_table_log','snapshot_size'),('mc_table','released_log_id'),
   ('mc_table','released_version'),('ai_chat_message','question_key'),('dg_desensitize_rule','effective_from'),
   ('dg_desensitize_rule','effective_until'),('dg_desensitize_whitelist','preview_approved'))
+UNION ALL SELECT 'D2.collection_columns',COUNT(*) FROM information_schema.columns WHERE table_schema=database()
+  AND (table_name,column_name) IN (('mc_task','object_types'),('mc_task','sync_actions'),('mc_task','missing_action'),
+  ('mc_table','object_kind'),('mc_table','missing_status'))
 UNION ALL SELECT 'D0.strategy_keys',COUNT(DISTINCT strategy_key) FROM att_audit_rule WHERE del_flag='0' AND valid_flag='1'
 UNION ALL SELECT 'D0.review_table',COUNT(*) FROM information_schema.tables WHERE table_schema=database() AND table_name='ds_output_review'
 UNION ALL SELECT 'D5.registered',COUNT(*) FROM ai_model WHERE del_flag='0'

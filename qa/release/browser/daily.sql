@@ -1,3 +1,6 @@
+CREATE TABLE basin.qx_review(site_id VARCHAR(8),obs_day DATE,review_level DECIMAL(6,2),record_status VARCHAR(8));
+INSERT INTO basin.qx_review VALUES
+('A','2026-12-01',3,'VALID'),('B','2026-12-01',8,'VALID'),('A','2026-12-01',2.95,'ARCHIVE');
 CREATE TABLE basin.qx_daily(
  rid INT PRIMARY KEY, station_ref VARCHAR(8), zone_ref VARCHAR(8), obs_text VARCHAR(16),
  depth_m DECIMAL(8,3), gate_state VARCHAR(15), site VARCHAR(8), start_at DATETIME,end_at DATETIME,

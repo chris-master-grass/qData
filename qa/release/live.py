@@ -202,6 +202,8 @@ def run(work,cleanup,approved=None,browser=False):
         import analysis_checks
         stop(ai)
         analysis_checks.run(sql,stack,admin,guest,server,start,port,password,url)
+    import policy_checks
+    policy_checks.run(sql,stack,admin,guest)
     if browser:
         subprocess.run(['node','qa/release/browser/run.mjs'],check=True,text=True,
             input=json.dumps(dict(main=stack.main,ai=stack.ai,admin=admin,cid=cid)))

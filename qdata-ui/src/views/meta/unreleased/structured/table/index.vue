@@ -19,6 +19,8 @@
             />
           </template>
           <template #actions-data>
+            <el-switch v-model="tableStroe.params.physical" active-text="按物理表合并" @change="handleQueryClick" />
+
             <el-button
               type="danger"
               plain
@@ -46,6 +48,9 @@
             </template>
 
             <template #handle="{ row }">
+              <el-button v-if="row.missingStatus == 1" v-hasPermi="['mc:metadata:table:remove']"
+                link type="danger" @click="approveMissing(row)">确认移除</el-button>
+              <el-tag v-else-if="row.missingStatus == 2">待复核</el-tag>
               <el-button
                 link
                 type="primary"
@@ -104,6 +109,7 @@
 </template>
 
 <script setup name="UnreleasedStructuredTable">
+import request from "@/utils/request";
 import useDefaultLang from "@/composables/useDefaultLang";
 import { reactive, ref, getCurrentInstance, computed } from "vue";
 import { listDomain } from "@/api/att/domain/domain.js";
@@ -149,6 +155,9 @@ const tableStroe = reactive({
     },
   },
   columns: [
+    {label: "对象", prop: "objectKind", width: 90, formatter: row => row.objectKind === "VIEW" ? "视图" : row.objectKind === "TABLE" ? "表" : "未区分"},
+    {label: "来源数", prop: "sourceCount", width: 90, formatter: row => row.sourceCount || 1},
+    {label: "采集任务编号", prop: "sourceTasks", width: 140, formatter: row => row.sourceTasks || row.taskId},
     {
       type: "selection",
       width: 55,
@@ -265,6 +274,7 @@ const tableStroe = reactive({
   func: listTable,
   params: {
     dataType: 1,
+    physical: false,
   },
   events: {
     formatParams: params => versionFilter(params, "version"),
@@ -346,6 +356,11 @@ function handleNodeClick(data) {
 }
 
 // Search button action
+async function approveMissing(row) {
+  await ElMessageBox.confirm("下次采集仍找不到 " + row.tableName + " 时将移除未发布元数据，确认继续？", "确认缺失对象")
+  await request({url: "/mc/table/" + row.id + "/approveMissing", method: "post"})
+  handleQueryClick()
+}
 function handleQueryClick() {
   tableRef.value?.getList();
 }

@@ -1,0 +1,59 @@
+2026-12-25 · 第一阶段第六批 · 基线 2d5449e2a
+独立工作副本，未变更项目业务库、正式授权或部署签收。
+
+JDK 17 / Maven · 40 项 JUnit 成功，0 项失败
+att 3 · dpp 2 · ds 9 · mc 4 · system 3 · quality 19
+物理表合并用例共 41 条记录，按端点、库、模式、表名合并为 30 张。
+增加异端点、异模式及同一编号重复行后共 32 张，第 4 页 2 张。
+Node 22 · 生产构建通过。常规 17 项通过，2 套需登录的测试另以临时会话运行，20/20 通过。
+Python · 4 项范围检查、1 项迁移漂移检查、8 项签收材料检查通过。固定文件摘要 4/4 一致。
+只读部署检查 · D2.collection_columns = 5。
+
+SQL 来源和参考规则检查
+P1-FIX-32 OK projections, joins, nested aliases, aggregates, mismatched sources and 9 refused cases
+MySql reference mapping, exact comparison, null handling and validation OK
+DM8 reference mapping, exact comparison, null handling and validation OK
+DM8 exact total=6 errors=4 OK
+DM8 numeric total=6 errors=4 OK
+DM8 tolerant total=6 errors=2 OK
+DM8 master total=6 errors=3 OK
+DM8 parent total=6 errors=2 OK
+MySql exact total=6 errors=4 OK
+MySql numeric total=6 errors=4 OK
+MySql tolerant total=6 errors=2 OK
+MySql master total=6 errors=3 OK
+MySql parent total=6 errors=2 OK
+
+隔离服务与 Chromium · 本地模型路由
+P1-FIX-31 OK composite keys, status, duplicate policy, missing policy, numeric tolerance and Mongo details
+P1-FIX-32 OK SQL source and mismatched schema, table and field rejected
+P1-FIX-29 OK automatic removal, empty catalog, published and out-of-scope protection
+P1-FIX-29 OK tables, views, columns, add/update, incremental/full, retention and confirmed removal
+P1-FIX-30 OK physical total, task filters, provenance, graph root and denied guest
+FIX-20 112 site normal and exception IDs OK
+FIX-20 403 site,station_day,measured_m normal and exception IDs OK
+FIX-20 404 parent_code normal and exception IDs OK
+FIX-20 quality run 722 0 72.5
+FIX-20 verified report, stored exceptions and workbook 722 58/80
+FIX-20 quality run 723 0 100
+FIX-20 verified report, stored exceptions and workbook 723 80/80
+FIX-20 verified report, stored exceptions and workbook 722 58/80
+FIX-21 published 青溪闸门状态查询 78
+FIX-21 published 青溪闸门分区查询 79
+FIX-21 old credential and token rejected, new credential accepted
+FIX-21 9 docs, debug, OAuth and log verified
+FIX-21 10 docs, debug, OAuth and log verified
+FIX-21 11 docs, debug, OAuth and log verified
+FIX-21 78 docs, debug, OAuth and log verified
+FIX-21 79 docs, debug, OAuth and log verified
+FIX-21 revoked service rejected; other grants unaffected
+P1-FIX-29/30 UI collection options, merged inventory and metadata graph OK
+All six service checks passed
+
+迁移重放与回退
+FIX-26/28/29 existing P1 upgrade and replay OK
+FIX-07 existing P1 database upgrade and replay OK
+FIX-01 check, upgrade, replay, drift refusal OK
+fresh installation, fourteen steps, replay and downgrade OK
+historical upgrade, replay, stop before destructive rollback and eight-table comparison OK
+restore into separate schema, eight-table comparison and re-upgrade OK

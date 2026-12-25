@@ -45,6 +45,9 @@ public class McTaskSaveReqVO extends BaseEntity {
 
     @Schema(description = "采集模式", example = "")
     private String collectionMode;
+    private String objectTypes;
+    private String syncActions;
+    private String missingAction;
 
     @Schema(description = "采集范围", example = "")
     private String collectionScope;

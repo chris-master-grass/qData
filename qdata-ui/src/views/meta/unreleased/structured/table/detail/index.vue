@@ -109,6 +109,7 @@
         v-if="!store.loading"
         :is="tabComponent[released ? 'VersionManagement' : store.tab]"
         :detail="store.form"
+        :metadata-id="store.tab === 'LineageAnalysis' ? store.form.id : undefined"
         :released="released"
         type="tab"
       />
@@ -147,24 +148,14 @@ const tabData = [
     key: "ColumnList",
     label: td("meta.unreleased.structured.table.detail.columnList"),
   },
-  // {
-  //   key: "DataGovern",
-  //   label: "data governance",
-  // },
-  // {
-  //   key: "LineageAnalysis",
-  //   label: "ancestry analysis",
-  // },
-  // {
-  //   key: "ImpactAnalysis",
-  //   label: "Impact Analysis",
-  // },
+  { key: "LineageAnalysis", label: "表级血缘" },
   {
     key: "VersionManagement",
     label: td("meta.unreleased.structured.table.detail.versionManagement"),
   },
 ];
 const tabComponent = {
+  LineageAnalysis: defineAsyncComponent(() => import("@/views/da/asset/detail/table/lineage.vue")),
   BaseInfo: defineAsyncComponent(() => import("./BaseInfo.vue")),
   ColumnList: defineAsyncComponent(() => import("./ColumnList.vue")),
   VersionManagement: defineAsyncComponent(() =>

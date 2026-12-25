@@ -294,6 +294,7 @@
           :key="form.ruleType"
           :rule-type="form.ruleType"
           :selected-fields="form.evaColumn"
+          :source-id="form.datasourceId || selectedRef?.datasourceId"
           ref="ruleComponentRef"
           :form="form.rule"
           :dppQualityTaskObjSaveReqVO="dppQualityTaskObjSaveReqVO"
@@ -431,7 +432,7 @@ let form = reactive({
 const isMultipleRuleType = computed(
   () =>
     form.ruleType == "COMPOSITE_UNIQUENESS_VALIDATION" ||
-    ["GROUP_FIELD_COMPLETENESS", "MUTUALLY_EXCLUSIVE", "EMPTY_RECORD", "CONDITIONAL_REQUIRED", "ORDERED_NUMBERS", "DAILY_RECONCILE"].includes(form.ruleType)
+    ["GROUP_FIELD_COMPLETENESS", "MUTUALLY_EXCLUSIVE", "EMPTY_RECORD", "CONDITIONAL_REQUIRED", "ORDERED_NUMBERS", "DAILY_RECONCILE", "ACTIVE_REFERENCE", "PARENT_EXISTS"].includes(form.ruleType)
 );
 const selectedRef = computed(() => {
   return (
@@ -527,7 +528,7 @@ function handleTargetObjectChange(key) {
     form.datasourceId = selected.datasourceId;
     if (
       form.ruleType == "COMPOSITE_UNIQUENESS_VALIDATION" ||
-      ["GROUP_FIELD_COMPLETENESS", "MUTUALLY_EXCLUSIVE", "EMPTY_RECORD", "CONDITIONAL_REQUIRED", "ORDERED_NUMBERS", "DAILY_RECONCILE"].includes(form.ruleType)
+      ["GROUP_FIELD_COMPLETENESS", "MUTUALLY_EXCLUSIVE", "EMPTY_RECORD", "CONDITIONAL_REQUIRED", "ORDERED_NUMBERS", "DAILY_RECONCILE", "ACTIVE_REFERENCE", "PARENT_EXISTS"].includes(form.ruleType)
     ) {
       console.log("2222");
 
@@ -544,7 +545,7 @@ function handleTargetObjectChange(key) {
     form.tableName = "";
     if (
       form.ruleType == "COMPOSITE_UNIQUENESS_VALIDATION" ||
-      ["GROUP_FIELD_COMPLETENESS", "MUTUALLY_EXCLUSIVE", "EMPTY_RECORD", "CONDITIONAL_REQUIRED", "ORDERED_NUMBERS", "DAILY_RECONCILE"].includes(form.ruleType)
+      ["GROUP_FIELD_COMPLETENESS", "MUTUALLY_EXCLUSIVE", "EMPTY_RECORD", "CONDITIONAL_REQUIRED", "ORDERED_NUMBERS", "DAILY_RECONCILE", "ACTIVE_REFERENCE", "PARENT_EXISTS"].includes(form.ruleType)
     ) {
       form.evaColumn = [];
     } else {
@@ -716,7 +717,7 @@ async function openDialog(record, index, fg) {
     }
     if (
       form.ruleType == "COMPOSITE_UNIQUENESS_VALIDATION" ||
-      ["GROUP_FIELD_COMPLETENESS", "MUTUALLY_EXCLUSIVE", "EMPTY_RECORD", "CONDITIONAL_REQUIRED", "ORDERED_NUMBERS", "DAILY_RECONCILE"].includes(form.ruleType)
+      ["GROUP_FIELD_COMPLETENESS", "MUTUALLY_EXCLUSIVE", "EMPTY_RECORD", "CONDITIONAL_REQUIRED", "ORDERED_NUMBERS", "DAILY_RECONCILE", "ACTIVE_REFERENCE", "PARENT_EXISTS"].includes(form.ruleType)
     ) {
       form.evaColumn = evaColumn ? evaColumn.split(",") : [];
     } else {

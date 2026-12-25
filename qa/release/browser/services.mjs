@@ -71,7 +71,11 @@ async function publish(driver,spec) {
   assert.ok(id>0)
   const row=rowOf(page,spec.name)
   await request(page,'/ds/api/'+id+'/review',text(row,'字段审核'))
-  if(spec.script)await dialog.locator('input').nth(1).fill('gates')
+  if (spec.script) {
+    const sources=dialog.locator('tr.el-table__row').first().locator('input')
+    assert.equal(await sources.nth(1).inputValue(),'gates')
+    assert.equal(await sources.nth(2).inputValue(),'district')
+  }
   for(const item of await dialog.locator('.el-select').all()) {
     await choose(item,'公开')
     await page.locator('.el-select-dropdown:visible').first().waitFor({state:'hidden'})
@@ -103,12 +107,16 @@ export async function createApp({page,goto,dialog,button,choose}) {
   await choose(dialog.locator('.el-select'),'Web')
   await dialog.getByPlaceholder('请输入描述').fill('核对雨水情和沿河闸门运行状态')
   await request(page,'/att/client',button('确定',dialog),'POST')
+  const grants=page.waitForResponse(r=>r.url().includes('/att/clientApiRel/list?'))
   await text(rowOf(page,app),'详情').click()
   await page.waitForURL('**/clientDetail?id=*')
   await page.getByText('API授权',{exact:true}).first().waitFor()
   await page.locator('.el-loading-mask:visible').first().waitFor({state:'hidden'})
   const id=Number(new URL(page.url()).searchParams.get('id'))
   assert.ok(id>0)
+  const loaded=await grants
+  assert.equal(new URL(loaded.url()).searchParams.get('clientId'),String(id))
+  assert.equal((await loaded.json()).code,200)
   return id
 }
 

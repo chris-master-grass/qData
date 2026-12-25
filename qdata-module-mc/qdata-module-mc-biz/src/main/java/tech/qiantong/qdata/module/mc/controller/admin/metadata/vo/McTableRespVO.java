@@ -58,6 +58,10 @@ public class McTableRespVO implements Serializable {
     @Excel(name = "数据库名")
     @Schema(description = "数据库名", example = "")
     private String dbName;
+    private String objectKind;
+    private Integer missingStatus;
+    private Integer sourceCount;
+    private String sourceTasks;
 
     @Excel(name = "模式名")
     @Schema(description = "模式名;可空", example = "")

@@ -84,6 +84,11 @@ public class ApiReviews {
         data.put("history",history(id));
         data.put("fields",api.getResParamsList());
         data.put("config",api.getExecuteConfig());
+        try {
+            data.put("origins",SqlOrigins.inspect(db,api.getExecuteConfig()));
+        } catch (IllegalArgumentException unsupported) {
+            data.put("originError",unsupported.getMessage());
+        }
         data.put("status",api.getStatus());
         data.put("apiVersion",api.getApiVersion());
         data.put("revision",revision(id));
@@ -128,6 +133,13 @@ public class ApiReviews {
     private void validate(DsApiDO api, JSONArray mapping) {
         ExecuteConfig config=api.getExecuteConfig();
         check(config.getSourceId()!=null && config.getSourceId().matches("[1-9][0-9]{0,17}"),"无效数据源");
+        if ("2".equals(api.getApiServiceType())) {
+            try {
+                check(SqlOrigins.matches(SqlOrigins.inspect(db,config),mapping),"审核映射与 SQL 实际来源不一致");
+            } catch (IllegalArgumentException unsupported) {
+                throw new ServiceException("ds.error.review",unsupported.getMessage());
+            }
+        }
         Set<String> fields=new HashSet<>();
         for (ResParam p:api.getResParamsList()) check(fields.add(p.getFieldName()),"返回字段重复");
         check(mapping!=null && mapping.size()==fields.size(),"请逐项确认全部返回字段");

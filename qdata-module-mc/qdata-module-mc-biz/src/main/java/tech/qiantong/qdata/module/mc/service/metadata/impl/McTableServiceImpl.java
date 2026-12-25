@@ -68,8 +68,15 @@ public class McTableServiceImpl extends ServiceImpl<McTableMapper,McTableDO> imp
 
     @Override
     public PageResult<McTableDO> getMcTablePage(McTablePageReqVO pageReqVO) {
-        PageResult<McTableDO> mcTablelist = mcTableMapper.selectPage(pageReqVO);
-        return mcTablelist;
+        if (!Boolean.TRUE.equals(pageReqVO.getPhysical())) return mcTableMapper.selectPage(pageReqVO);
+        // Apply exactly the same business scope and search filters before grouping and paging.
+        int size=pageReqVO.getPageSize();
+        pageReqVO.setPageSize(-1);
+        try {
+            return PhysicalInventory.page(mcTableMapper.selectPage(pageReqVO).getRows(),pageReqVO.getPageNum(),size);
+        } finally {
+            pageReqVO.setPageSize(size);
+        }
     }
 
     @Override

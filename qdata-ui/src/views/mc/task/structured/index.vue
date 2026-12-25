@@ -278,20 +278,32 @@
         <el-form-item
             :label="td('mc.task.structured.collectionMode')"
             class="row-full"
-            prop="collectionMode"
-            v-if="false"
-            :label-position="labelPosition">
+            prop="collectionMode" :label-position="labelPosition">
           <el-radio-group v-model="dialog.form.collectionMode">
-            <el-radio
-                v-for="dict in toValue(dicts.mc_collect_mode)"
-                :key="dict.value"
-                :label="dict.value"
-            >
-              {{ dict.label }}
-            </el-radio>
+            <el-radio value="1">增量 · 仅记录结构变化</el-radio>
+            <el-radio value="2">全量 · 每次复核字段快照</el-radio>
           </el-radio-group>
         </el-form-item>
-
+        <el-form-item label="采集对象" class="row-full" prop="objectTypes" :rules="{required:true,message:'请选择表或视图'}">
+          <el-checkbox-group v-model="objects">
+            <el-checkbox value="TABLE">表</el-checkbox>
+            <el-checkbox value="VIEW">视图</el-checkbox>
+            <el-checkbox value="COLUMN">包含字段</el-checkbox>
+          </el-checkbox-group>
+        </el-form-item>
+        <el-form-item label="同步策略" class="row-full" prop="syncActions" :rules="{required:true,message:'请选择同步动作'}">
+          <el-checkbox-group v-model="actions">
+            <el-checkbox value="ADD">新增</el-checkbox>
+            <el-checkbox value="UPDATE">变更</el-checkbox>
+          </el-checkbox-group>
+        </el-form-item>
+        <el-form-item label="对象消失时" class="row-full">
+          <el-radio-group v-model="dialog.form.missingAction">
+            <el-radio value="KEEP">保留</el-radio>
+            <el-radio value="CONFIRM">人工确认后复核</el-radio>
+            <el-radio value="DELETE">自动移除未发布元数据</el-radio>
+          </el-radio-group>
+        </el-form-item>
         <el-form-item
                 :label="td('mc.task.structured.scheduler')"
                 prop="scheduler"
@@ -765,13 +777,10 @@ const tableStore = reactive({
       width: 150,
       formatter: (row) => getSchedulerLabel(row.scheduler),
     },
-    // {
-    //   label: td("mc.task.structured.collectionMode"),
-    //   prop: "collectionMode",
-    //   width: 100,
-    //   dict: "mc_collect_mode",
-    // },
-
+    {
+      label: td("mc.task.structured.collectionMode"),
+      prop: "collectionMode", width: 100, dict: "mc_collect_mode",
+    },
     {
       label: td("mc.task.structured.taskStatus"),
       prop: "status",
@@ -867,6 +876,7 @@ const searchStore = reactive({
 // Add/modify pop-up window
 const DEFAULT_FORM = {
   collectionMode: "1",
+  objectTypes: "TABLE,COLUMN", syncActions: "ADD,UPDATE", missingAction: "KEEP",
   collectionScope: "2",
   // Preserve DS as the default for legacy behavior and new tasks without a selection.
   scheduler: "QUARTZ",
@@ -881,6 +891,13 @@ const dialog = reactive({
     ...DEFAULT_FORM,
   },
 });
+
+const checks = key => computed({
+  get: () => dialog.form[key]?.split(",").filter(Boolean) || [],
+  set: values => { dialog.form[key] = values.join(",") }
+})
+const objects = checks("objectTypes")
+const actions = checks("syncActions")
 
 // Scheduling cycle pop-up window
 const cronDialog = reactive({
@@ -1046,6 +1063,10 @@ async function handleConfirmClick() {
     return;
   }
 
+  if (!objects.value.some(t => t === "TABLE" || t === "VIEW")) {
+    proxy.$message.warning("请选择表或视图")
+    return
+  }
   dialog.loading = true;
   const { tables, ...params } = dialog.form;
   if (params.collectionScope == "1") {
@@ -1087,6 +1108,9 @@ function handleEditClick(row) {
     }
     dialog.form = {
       ...res.data,
+      objectTypes: res.data.objectTypes || DEFAULT_FORM.objectTypes,
+      syncActions: res.data.syncActions || DEFAULT_FORM.syncActions,
+      missingAction: res.data.missingAction || DEFAULT_FORM.missingAction,
       // Display DS for legacy tasks without a scheduler field.
       scheduler: res.data.scheduler || "DOLPHINSCHEDULER",
     };

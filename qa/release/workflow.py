@@ -30,6 +30,13 @@ def reviews(sql, stack, admin, guest):
     info = call(prefix+'review')
     body = dict(revision=info['revision'],mapping=doc['review'],submit=False)
     call(prefix+'mapping',dict(body,mapping=[]),ok=False)
+    require(info['origins']['water_level_m']==dict(schema='basin',table='water_observation',column='water_level_m'),
+            'Wrong SQL source')
+    for field in ('schema','table','column'):
+        wrong=dict(doc['review'][0])
+        wrong[field]='unrelated'
+        call(prefix+'mapping',dict(body,mapping=[wrong],submit=True),ok=False)
+    print('P1-FIX-32 OK SQL source and mismatched schema, table and field rejected')
     call(prefix+'mapping',body)
     info = call(prefix+'review')
     body.update(submit=True,revision=info['revision'])
