@@ -2,7 +2,7 @@
 import argparse
 import re
 import subprocess
-from migrations import BASELINE, ROOT, STEPS, require, sha256, verify, preflight, upgrade
+from migrations import BASELINE, ROOT, STEPS, require, sha256, verify, preflight, upgrade, workflow_ready
 
 
 def check_files():
@@ -26,6 +26,8 @@ def inspect(sql):
     installed = sql("""SELECT COUNT(*) FROM information_schema.tables
         WHERE table_schema=DATABASE() AND table_name='ds_output_review'""") == '1'
     verify(sql, installed)
+    workflow = workflow_ready(sql)
+    require(not workflow or installed, "Missing review schema")
     if installed:
         # Validate the bindings as well as their total. A swapped key can silently run a different check.
         for key, path in STEPS.items():
@@ -43,7 +45,7 @@ def inspect(sql):
                AND table_name='qa_release_ledger'""") == '1':
         for key, path in STEPS.items():
             record = sql(f"SELECT digest,state FROM qa_release_ledger WHERE step='{key}'")
-            expected = [sha256(path.read_bytes()).hexdigest(), 'applied'] if installed else []
+            expected = [sha256(path.read_bytes()).hexdigest(), 'applied'] if installed and (key!="FIX_07" or workflow) else []
             require(record.split() == expected, 'Incomplete or changed migration ' + key)
     return installed
 
@@ -51,7 +53,18 @@ def inspect(sql):
 def ensure(sql, apply=False):
     check_files()
     if inspect(sql):
-        return True
+        if workflow_ready(sql):
+            return True
+        if not apply:
+            raise RuntimeError("FIX_07 pending. Back up and stop writers before --apply")
+        path = STEPS["FIX_07"]
+        ledger = sql("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='qa_release_ledger'") == "1"
+        if ledger:
+            sql(f"INSERT INTO qa_release_ledger VALUES('FIX_07','{sha256(path.read_bytes()).hexdigest()}','running')")
+        sql(path.read_text())
+        if ledger:
+            sql("UPDATE qa_release_ledger SET state='applied' WHERE step='FIX_07'")
+        return inspect(sql) and workflow_ready(sql)
     if not apply:
         return False
     preflight(sql)

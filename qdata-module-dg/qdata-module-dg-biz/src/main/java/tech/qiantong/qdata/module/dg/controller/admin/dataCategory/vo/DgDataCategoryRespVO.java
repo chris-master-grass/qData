@@ -129,4 +129,6 @@ public class DgDataCategoryRespVO implements Serializable {
 
     @Schema(description = "脱敏规则id")
     private Long desensitizationRulesId;
+
+    private Long effectiveFieldCount;
 }

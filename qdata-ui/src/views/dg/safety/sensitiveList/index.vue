@@ -287,6 +287,8 @@ import {
   delDgDesensitizeList,
 } from "@/api/dg/safety/DgDesensitizeList";
 import AssetColumnSelect from "./components/AssetColumnSelect.vue";
+import { useRoute, useRouter } from 'vue-router'
+import { watch } from 'vue'
 import { selectTreeDataCategory } from "@/api/dg/safety/dataCategory/dataCategory";
 import LevelBadge from "@/views/dg/safety/dataLevel/components/LevelBadge.vue";
 import { getCurrentInstance, onMounted, reactive, ref, toRefs } from "vue";
@@ -301,6 +303,12 @@ const store = reactive({
 });
 
 const dataCategoryList = ref([]);
+const levelOptions = ['L1','L2','L3','L4'].map(value=>({label:value,value}))
+const route = useRoute(), router = useRouter()
+function filtersFromRoute() {
+  const id = Number(route.query.dataCategoryId)
+  return Number.isSafeInteger(id) && id>0 ? {dataCategoryId:id,effectiveOnly:route.query.effectiveOnly==='true'} : {}
+}
 
 function getStatusLabel(v) {
   if (v === true) return td('dg.sensitiveList.enabled');
@@ -331,6 +339,7 @@ function initDataCategoryOptions() {
 
 onMounted(() => {
   initDataCategoryOptions();
+
 });
 
 const tableRef = ref(null);
@@ -413,7 +422,7 @@ const tableStore = reactive({
     },
   ],
   func: listDgDesensitizeList,
-  params: {},
+  params: filtersFromRoute(),
   events: {
     formatParams(params) {
       if (params.isAsc === "ascending") params.isAsc = "asc";
@@ -426,8 +435,15 @@ const validFlagOptions = [
   { label: td('dg.sensitiveList.disabled'), value: false },
   { label: td('dg.sensitiveList.enabled'), value: true },
 ];
+watch(() => route.fullPath, () => {
+  if (!route.path.endsWith('/sensitiveList')) return
+  tableStore.params=filtersFromRoute()
+  tableRef.value?.resetQuery()
+})
 const searchStore = reactive({
   items: [
+    { label:'数据分级', prop:'levelCode', component:{is:'select',options:levelOptions} },
+    { label:'生效范围', prop:'effectiveOnly', component:{is:'select',options:[{label:'仅生效字段',value:true}]} },
     {
       label: td('dg.sensitiveList.assetName'),
       prop: "assetName",
@@ -462,7 +478,9 @@ function handleQueryClick() {
   tableRef.value.getList();
 }
 function handleResetQueryClick() {
-  tableRef.value.resetQuery();
+  tableStore.params = {}
+  if (route.query.dataCategoryId) router.replace({path:route.path})
+  else tableRef.value.resetQuery();
 }
 
 /** Enable disable switch */

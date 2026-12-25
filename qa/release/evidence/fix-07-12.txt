@@ -1,0 +1,43 @@
+2026-12-25 · 第一阶段第二批 · 独立副本复测摘要
+
+数据库迁移与恢复
+FIX-07 existing P1 database upgrade and replay OK
+FIX-01 check, upgrade, replay, drift refusal OK
+fresh installation, eleven steps, replay and downgrade OK
+historical upgrade, replay, stop before destructive rollback and eight-table comparison OK
+restore into separate schema, eight-table comparison and re-upgrade OK
+
+构建及组件
+[INFO] BUILD SUCCESS
+✓ built in 1m 33s
+ok 1 - 提交公开映射时去掉原分类，已提交的版本锁定编辑
+ok 2 - 历史分页保留基准，比较摘要显示两侧字段数、执行方式和可空性
+ok 3 - 分类数字跳转仅生效字段，敏感清单支持 L1 至 L4 和路由切换
+
+双库规则及既有业务回归
+Quality OK 20 x 2
+Inventory OK 41 source rows, 30 physical tables, 14 assets, 9 columns, 3 pages, positive months
+Output OK 9/10/11/12, 400 rows, 8 resolutions for 8 requests, user exemptions, workbook and denial
+P4 OK callbacks 1-4, Quartz 5 manual, paused, timed failure, retry
+P4 OK 2 objects x 2 rules, manual and Quartz 80.00, warning count 0 to 1
+Access OK 62 successes, 6 forbidden, 1 unavailable, 1 throttled, 186 shared rows
+Report OK 7402, 10 checks, 2 exceptions, 80.00, failed state cleared
+
+六模块联调
+# pass 20
+# fail 0
+# skipped 0
+A4 OAuth and async dashboard OK, 60 successes, 403 and 429, 180 rows
+FIX-11 both headers, instance times, execution and old version search OK
+FIX-10 JDBC jobs saved ['TASK_CLASS_NAME_QUARTZ_JOB_5', 'TASK_CLASS_NAME_QUARTZ_JOB_6']
+FIX-04/05 reference views, quality executor, Mongo and DPP diagnostics OK
+D4 OAuth 9/10/11/13 OK, pages 20/20/20/0, 30-day averages 3 and 3.25
+FIX-07 mapping, missing field, permission and history OK
+FIX-09 actual request, policy version and filtered log OK
+FIX-08 draft, validation, review, release, call, cancel, revoke, new masked version OK
+FIX-12 effective fields, L3, excluded L2 and 3 scene matches OK
+FIX-10 restored JDBC schedules, automatic collection, 90-point report and pause OK 8 719
+D6 13 bindings preserved, four restricted assets, guest, level/category/rule revocation and recovery OK
+Model route: local SSE
+All six service checks passed
+API 77 的请求标识和策略版本在应用审计、异步写入及过滤查询中一致。

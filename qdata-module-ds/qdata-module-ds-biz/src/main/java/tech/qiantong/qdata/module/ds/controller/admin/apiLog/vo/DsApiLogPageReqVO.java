@@ -49,6 +49,8 @@ public class DsApiLogPageReqVO extends PageParam {
 
     @Schema(description = "调用API服务名称", example = "")
     private String apiName;
+    private String requestId;
+    private String policyVersion;
 
 
     @Schema(description = "调用者id", example = "")

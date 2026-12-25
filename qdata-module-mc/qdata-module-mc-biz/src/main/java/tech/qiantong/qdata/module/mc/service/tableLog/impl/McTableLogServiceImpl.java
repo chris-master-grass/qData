@@ -109,6 +109,7 @@ public class McTableLogServiceImpl  extends ServiceImpl<McTableLogMapper,McTable
         if (instanceId == null || size < 1) throw new IllegalArgumentException("Missing snapshot fields");
         McTableLogDO row = BeanUtils.toBean(convertMcTableLogSaveReqVO(table), McTableLogDO.class);
         row.setInstanceId(instanceId);
+        row.setDataType("2");
         row.setSnapshotSize(size);
         row.setVersion(getVersion());
         row.setValidFlag(true);

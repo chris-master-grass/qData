@@ -26,6 +26,12 @@
         <div class="pagecont-top" v-show="showSearch">
           <el-form class="btn-style" :model="queryParams" ref="queryRef" :inline="true"
             v-show="showSearch" @submit.prevent>
+            <el-form-item label="请求标识" prop="requestId">
+              <el-input v-model.trim="queryParams.requestId" clearable @keyup.enter="handleQuery" />
+            </el-form-item>
+            <el-form-item label="策略版本" prop="policyVersion">
+              <el-input v-model.trim="queryParams.policyVersion" clearable @keyup.enter="handleQuery" />
+            </el-form-item>
             <el-form-item :label="td('ds.apiLog.apiServiceName')" prop="apiName">
               <el-input class="el-form-input-width" v-model="queryParams.apiName" :placeholder="td('ds.apiLog.apiServiceNamePlaceholder')" clearable
                 @keyup.enter="handleQuery" />
@@ -67,6 +73,8 @@
                 {{ scope.row.apiName || "-" }}
               </template>
             </el-table-column>
+            <el-table-column label="请求标识" prop="requestId" min-width="300" />
+            <el-table-column label="策略版本" prop="policyVersion" min-width="300" />
             <el-table-column v-if="getColumnVisibility(3)" :show-overflow-tooltip="{ effect: 'light' }" :label="td('ds.apiLog.apiServiceCategory')"
               align="left" prop="catName" width="160">
               <template #default="scope">

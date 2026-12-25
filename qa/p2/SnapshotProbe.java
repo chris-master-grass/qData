@@ -138,6 +138,7 @@ public class SnapshotProbe {
         when(visibility.visibleTable(9101L,301L,false)).thenReturn(visible);
         setField(controller,"mcTableLogService",history);
         setField(controller,"tableMapper",visibility);
+        setField(controller,"instances",mock(tech.qiantong.qdata.module.mc.service.task.IMcTaskInstanceService.class));
         setField(controller,"columnLogs",session.getMapper(McColumnLogMapper.class));
         assert controller.columns(71001L,9101L).getData().size()==3;
         assert controller.columns(71002L,9101L).getData().size()==4;

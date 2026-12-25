@@ -24,6 +24,15 @@ def collect(sql, stack, admin):
     require(size=='5' and sql(f"SELECT version,released_log_id,released_version FROM mc_table WHERE id={table}").split()
             ==['2',first,'1'],'Released version drift')
     stack.metadata(admin,table,first,second)
+    result=stack.request(f'/mc/mcTableLog/compare?tableId={table}&baseLogId={first}&targetLogId={second}',admin)['data']
+    for key,size in [('base',4),('target',5)]:
+        row=result[key]
+        require(row['snapshotSize']==size and row['completedAt'] and row['collectionMode']=='1'
+                and row['executionMode']=='CALLBACK' and row['dataType']=='2','Snapshot summary missing')
+        query=f"/mc/mcTableLog/list?tableId={table}&pageNum=1&pageSize=1&version="+row['version']
+        matches=stack.request(query,admin)['data']
+        require(matches['total']==1 and matches['rows'][0]['id']==row['id'],'Version lookup failed')
+    print('FIX-11 both headers, instance times, execution and old version search OK')
     return table,first,second
 
 def calls(sql,stack,admin):

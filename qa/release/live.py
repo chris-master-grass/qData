@@ -31,15 +31,22 @@ def run(work,cleanup,approved=None):
     for key,_,_ in APPS.values():
         require(os.environ.get(key) and all(Path(p).is_absolute() for p in os.environ[key].split(os.pathsep)),
                 'Provide absolute classpath '+key)
-    offset=18000+secrets.randbelow(10000)
-    for _,_,base in APPS.values():
-        with socket.socket() as probe: probe.bind(('127.0.0.1',base+offset))
+    for _ in range(30):
+        offset=18000+secrets.randbelow(10000)
+        try:
+            for base in (8080,8083,8087,13306,16379,15673,17687,27018):
+                with socket.socket() as probe: probe.bind(('127.0.0.1',base+offset))
+            break
+        except OSError:
+            continue
+    else:
+        raise RuntimeError('No available test ports')
     dev=work/'dev'
     dev.mkdir()
     for name in ['compose.yaml','init.mjs','java.args','package.json','package-lock.json']:
         shutil.copyfile(Path('dev',name),dev/name)
     subprocess.run(['npm','ci','--ignore-scripts','--prefer-offline','--no-audit','--no-fund'],cwd=dev,check=True)
-    subprocess.run(['node','init.mjs',str(offset)],cwd=dev,check=True,stdout=subprocess.DEVNULL)
+    subprocess.run(['node','init.mjs',str(offset)],cwd=dev,env=dict(os.environ,QDATA_DEV_QUARTZ='1'),check=True,stdout=subprocess.DEVNULL)
     local=dev/'.local'
     identity=json.loads((local/'identity.json').read_text())
     compose=['docker','compose','-p','qdata-dev-'+identity['instance'],'--env-file','dev/.local/compose.env',
@@ -126,6 +133,8 @@ def run(work,cleanup,approved=None):
     integration.calls(sql,stack,admin)
     quota_reset=time.monotonic()+61
     table,first,second=integration.collect(sql,stack,admin)
+    import workflow
+    schedule=workflow.prepare_schedules(sql,stack,admin)
     stop(main)
     fixtures.contact(sql,table)
     start('main')
@@ -137,6 +146,9 @@ def run(work,cleanup,approved=None):
     time.sleep(max(0,quota_reset-time.monotonic()))
     stack.legacy(client)
     stack.contact(admin,client)
+    workflow.reviews(sql,stack,admin,guest)
+    workflow.classification(stack,admin)
+    workflow.schedules(sql,stack,admin,*schedule)
     final_checks.check_grades(stack,sql,admin,guest,client)
     if approved:
         url,model_name,key=approved

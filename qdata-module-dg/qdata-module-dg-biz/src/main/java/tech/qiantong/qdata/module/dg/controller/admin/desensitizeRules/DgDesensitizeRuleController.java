@@ -61,6 +61,17 @@ public class DgDesensitizeRuleController extends BaseController {
     @Resource
     private IDgDesensitizeRuleService dgDesensitizeRuleService;
 
+    @PreAuthorize("@ss.hasPermi('dg:desensitizerules:list')")
+    @GetMapping("/matches/{categoryId}")
+    public CommonResult<java.util.Map<String,Long>> matches(@PathVariable("categoryId") Long categoryId) {
+        java.util.Map<String,Long> result=new java.util.LinkedHashMap<>();
+        for (String scene:java.util.Arrays.asList("1","3","4")) {
+            DgDesensitizeRuleDO winner=dgDesensitizeRuleService.resolveRule(categoryId,scene);
+            if (winner!=null) result.put(scene,winner.getId());
+        }
+        return CommonResult.success(result);
+    }
+
     @Operation(summary = "Query desensitize rule list")
     @PreAuthorize("@ss.hasPermi('dg:desensitizerules:list')")
     @GetMapping("/list")

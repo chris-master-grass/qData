@@ -54,8 +54,13 @@ public interface DgDataCategoryMapper extends BaseMapperX<DgDataCategoryDO> {
         MPJLambdaWrapperX<DgDataCategoryDO> lambdaWrapper = new MPJLambdaWrapperX<>();
 
         String subQuery = "(CASE WHEN r.id IS NOT NULL THEN '1' ELSE '0' END) AS desensitizationRulesFlag";
+        String effectiveFields = "(SELECT COUNT(*) FROM DG_DESENSITIZE_ASSETCOLUMN b " +
+                "JOIN DA_ASSET a ON b.asset_id=a.id AND a.del_flag='0' " +
+                "JOIN DA_ASSET_COLUMN f ON b.assetcolumn_id=f.id AND f.asset_id=a.id AND f.del_flag='0' " +
+                "WHERE b.data_category_id=t.id AND b.valid_flag='1' AND b.del_flag='0' AND t.valid_flag='1' " +
+                "AND t3.valid_flag='1' AND t3.short_name IN ('L1','L2','L3','L4')) AS effectiveFieldCount";
         lambdaWrapper.selectAll(DgDataCategoryDO.class)
-                .select("t2.NAME AS catName", "t3.SHORT_NAME AS dataLevelShortName","r.id AS desensitizationRulesId", subQuery)
+                .select("t2.NAME AS catName", "t3.SHORT_NAME AS dataLevelShortName","r.id AS desensitizationRulesId", subQuery, effectiveFields)
                 .leftJoin("DG_DATA_CATEGORY_CAT t2 on t.CAT_CODE = t2.CODE AND t2.DEL_FLAG = '0'")
                 .leftJoin("DG_DATA_LEVEL t3 on t.DATA_LEVEL_ID = t3.ID AND t3.DEL_FLAG = '0'")
                 .leftJoin(DgDataCategoryMapper.CONFIGURED_RULE)

@@ -24,6 +24,10 @@ public class McTableLogRespVO implements Serializable {
     @Schema(description = "ID")
     private Long id;
     private Long instanceId;
+    private String collectionMode;
+    private String executionMode;
+    @com.fasterxml.jackson.annotation.JsonFormat(pattern="yyyy-MM-dd HH:mm:ss", timezone="GMT+8")
+    private Date completedAt;
     private Integer snapshotSize;
     private boolean complete;
 

@@ -11,6 +11,7 @@ final class QueryAudit {
     private static final Logger LOG=LoggerFactory.getLogger(QueryAudit.class);
     private QueryAudit() {}
     static Object execute(DsApiDO api,Long client,Long user,Supplier<Object> action) {
+        if (api.getAuditRequestId()==null) api.setAuditRequestId(UUID.randomUUID().toString());
         long start=System.nanoTime();
         int count=0;
         boolean success=false;
@@ -24,7 +25,7 @@ final class QueryAudit {
             return result;
         } finally {
             LOG.info("query request={} client={} user={} api={} durationMs={} rows={} success={} policy={}",
-                    UUID.randomUUID(),client,user,api.getId(),(System.nanoTime()-start)/1000000,count,success,api.getOutputPolicyVersion());
+                    api.getAuditRequestId(),client,user,api.getId(),(System.nanoTime()-start)/1000000,count,success,api.getOutputPolicyVersion());
         }
     }
 }

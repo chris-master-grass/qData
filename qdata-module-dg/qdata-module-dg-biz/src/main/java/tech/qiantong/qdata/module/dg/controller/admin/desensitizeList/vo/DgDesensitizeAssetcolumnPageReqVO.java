@@ -46,6 +46,8 @@ public class DgDesensitizeAssetcolumnPageReqVO extends PageParam {
 
     @Schema(description = "数据分类ID", example = "")
     private Long dataCategoryId;
+    private String levelCode;
+    private Boolean effectiveOnly;
 
     @Schema(description = "排序", example = "")
     private Long sortOrder;

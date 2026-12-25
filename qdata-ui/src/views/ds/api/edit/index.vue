@@ -66,7 +66,7 @@
                         :rules="rules2" :configTypeOptions="configTypeOptions" :sourceOptions="sourceOptions"
                         :paramTypeOptions="paramTypeOptions" :whereTypeOptions="whereTypeOptions" :splReult="splReult"
                         :activeReult="activeReult" />
-                    <Test ref="test" v-if="activeReult == 2 && form1.apiServiceType != 3" :form="form1"
+                    <Test draft ref="test" v-if="activeReult == 2 && form1.apiServiceType != 3" :form="form1"
                         :resTypeOptions="resTypeOptions" :whetherOptions="whetherOptions"
                         :statusOptions="statusOptions" />
                     <testapi ref="test" v-if="activeReult == 2 && form1.apiServiceType == 3" :data="form1"
@@ -80,7 +80,7 @@
                     <el-button v-if="activeReult !== 2" @click="handleNextStep">{{ td('common.button.nextStep') }}
                     </el-button>
                     <el-button type="primary" v-if="activeReult === 2" @click="submitForm"
-                        :loading="loadingOptions.loading">{{ td('ds.apiEdit.confirmAndExit') }}
+                        :loading="loadingOptions.loading">{{ form1.apiServiceType == 3 ? td('ds.apiEdit.confirmAndExit') : '保存草稿并退出' }}
                     </el-button>
                 </div>
             </div>
@@ -300,11 +300,8 @@ function handleNextStep() {
                 ...form1.value,
                 apiId: form2.value?.apiId,
                 transmitType: form2.value?.transmitType,
-                sourceId: form2.sourceId,
-                dbType: form2.sourceId,
-                dbName: form2.sourceId,
-                sid: form2.sourceId,
-                executeConfig: form2,
+                sourceId: form2.value.sourceId,
+                executeConfig: form2.value,
                 isIntegrate: '0',
                 reqParams: form2.value.reqParams,
                 resParams: form2.value.resParams,
@@ -452,8 +449,8 @@ function getDataApiById(id) {
             form1.value.resParams = JSON.parse(form1.value.resParams);
             form1.value.headerJson = JSON.parse(form1.value.headerJson);
             form2.value = form1.value.executeConfig;
-            form2.reqParams = form1.value.reqParams;
-            form2.resParams = form1.value.resParams;
+            form2.value.reqParams = form1.value.reqParams ?? [];
+            form2.value.resParams = form1.value.resParams ?? [];
             form2.value.headerJson = form1.value.headerJson;
             if (form2.value.apiServiceType != '3') {
                 await getTablesByDataSourceId({

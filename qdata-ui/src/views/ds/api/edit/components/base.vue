@@ -112,7 +112,8 @@
             </el-col>
             <el-col :span="12">
                 <el-form-item :label="td('common.texts.status')" prop="status">
-                    <el-radio-group v-model="form1.status">
+                    <span v-if="['1','2'].includes(String(form1.apiServiceType))">草稿 · 保存后需审核发布</span>
+                    <el-radio-group v-else v-model="form1.status">
                         <el-radio v-for="dict in ds_api_status" :key="dict.value" :value="dict.value">{{
                             dict.label
                         }}</el-radio>

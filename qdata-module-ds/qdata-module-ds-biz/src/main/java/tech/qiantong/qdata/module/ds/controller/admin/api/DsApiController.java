@@ -74,6 +74,38 @@ public class DsApiController extends BaseController {
     @Resource
     private IDsApiService dsApiService;
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private tech.qiantong.qdata.module.ds.service.api.impl.ApiReviews reviews;
+
+    @GetMapping("/{id}/review")
+    @PreAuthorize("@ss.hasPermi('ds:api:edit') or @ss.hasPermi('ds:api:review')")
+    public AjaxResult review(@PathVariable long id) {
+        return AjaxResult.success(reviews.read(id));
+    }
+
+    @PostMapping("/{id}/mapping")
+    @PreAuthorize("@ss.hasPermi('ds:api:edit')")
+    public AjaxResult mapping(@PathVariable long id, @RequestBody JSONObject body) {
+        reviews.change(id, Boolean.TRUE.equals(body.getBoolean("submit"))?"SUBMITTED":"DRAFT",
+                body.getString("revision"),body.getJSONArray("mapping"),getUserId());
+        return AjaxResult.success();
+    }
+
+    @PostMapping("/{id}/decision")
+    @PreAuthorize("@ss.hasPermi('ds:api:review')")
+    public AjaxResult decision(@PathVariable long id, @RequestBody JSONObject body) {
+        if (!(body.get("approve") instanceof Boolean)) return AjaxResult.error("请明确审核决定");
+        reviews.change(id,Boolean.TRUE.equals(body.getBoolean("approve"))?"APPROVED":"REVOKED",
+                body.getString("revision"),null,getUserId());
+        return AjaxResult.success();
+    }
+
+    @PostMapping("/validateDraft")
+    @PreAuthorize("@ss.hasPermi('ds:api:add') or @ss.hasPermi('ds:api:edit')")
+    public AjaxResult validateDraft(@RequestBody DsApiDO draft) {
+        return AjaxResult.success(tech.qiantong.qdata.module.ds.service.api.impl.DsApiServiceImpl.validateDraft(draft));
+    }
+
     @Value("${ds.base_url:}")
     private String dsBaseUrl;
 
@@ -182,7 +214,7 @@ public class DsApiController extends BaseController {
     }
 
     @Operation(summary = "接口调试")
-    @PreAuthorize("@ss.hasPermi('da:asset:edit')")
+    @PreAuthorize("@ss.hasPermi('ds:api:edit')")
     @PostMapping("/serviceTesting")
     public AjaxResult serviceTesting(@RequestBody DsApiDO dataApi) {
         if (dataApi.getExecuteConfig() != null) {
@@ -223,7 +255,7 @@ public class DsApiController extends BaseController {
      * @return
      */
     @Operation(summary = "保存Api信息")
-    @PreAuthorize("@ss.hasPermi('da:asset:edit')")
+    @PreAuthorize("@ss.hasPermi('ds:api:add')")
     @PostMapping()
     public AjaxResult saveDataApi(@RequestBody DsApiDO dataApi) {
 //        if (dataApi.getExecuteConfig() != null && StringUtils.isNotBlank(dataApi.getExecuteConfig().getSqlText())) {
@@ -247,6 +279,7 @@ public class DsApiController extends BaseController {
      * @return
      */
     @Operation(summary = "修改Api信息")
+    @PreAuthorize("@ss.hasPermi('ds:api:edit')")
     @PutMapping
     public AjaxResult updateDataApi(@RequestBody DsApiDO dataApi) {
 //        if (dataApi.getExecuteConfig() != null && StringUtils.isNotBlank(dataApi.getExecuteConfig().getSqlText())) {
@@ -271,7 +304,7 @@ public class DsApiController extends BaseController {
      */
 
     @GetMapping(value = "/release/{id}")
-    @PreAuthorize("@ss.hasPermi('da:asset:edit')")
+    @PreAuthorize("@ss.hasPermi('ds:api:edit')")
     public AjaxResult releaseDataApi(@PathVariable String id) {
         dsApiService.releaseDataApi(id, getUserId(), getUsername());
         return AjaxResult.success();
@@ -283,7 +316,7 @@ public class DsApiController extends BaseController {
      * @param id
      * @return
      */
-    @PreAuthorize("@ss.hasPermi('da:asset:edit')")
+    @PreAuthorize("@ss.hasPermi('ds:api:edit')")
     @GetMapping(value = "/cancel/{id}")
     public AjaxResult cancelDataApi(@PathVariable String id) {
         dsApiService.cancelDataApi(id, getUserId(), getUsername());

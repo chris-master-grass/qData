@@ -17,6 +17,8 @@
 -->
 
 <template>
+    <el-alert v-if="draft" type="info" :closable="false"
+        title="草稿调试只校验参数与返回字段，不读取业务记录。保存后从列表进入字段审核，审核通过后可在详情中执行查询。" />
     <div class="app-container">
         <div slot="header" class="header-container">
             <div class="header-left">
@@ -167,6 +169,7 @@ import en from '@/locales/en-US/team/data-service'
 import ja from '@/locales/ja-JP/team/data-service'
 const { td, locale } = useDefaultLang();
 const labels = computed(() => ({ 'zh-CN': zh, 'en-US': en, 'ja-JP': ja }[locale.value] || zh));
+import request from '@/utils/request';
 import { serviceTesting } from '@/api/ds/api/api.js';
 const { proxy } = getCurrentInstance();
 const { ds_api_bas_info_api_method_type, ds_api_param_type, ds_api_bas_info_res_data_type,  da_api_param_operator } =
@@ -178,6 +181,7 @@ const { ds_api_bas_info_api_method_type, ds_api_param_type, ds_api_bas_info_res_
     );
 
 const props = defineProps({
+    draft: Boolean,
     data: {
         type: Object,
         default: function () {
@@ -329,7 +333,9 @@ async function handleCall(page = 1) {
     // GET and POST both use the same test endpoint.
     let response;
     try {
-        response = await serviceTesting(params);
+        response = props.draft
+            ? await request({url:'/ds/api/validateDraft',method:'post',data:params})
+            : await serviceTesting(params);
     } catch {
         // The request interceptor displays the server error.
         if (callId === latestCall) clearResult();
@@ -339,6 +345,13 @@ async function handleCall(page = 1) {
     if (response.code !== 200) {
         clearResult();
         proxy.$message.warning(td('ds.apiEdit.simulation.callFailed'));
+        return;
+    }
+    if (props.draft) {
+        clearResult();
+        callData.value.columnList = response.data;
+        apiExecuting.value = true;
+        proxy.$message.success('参数校验通过，返回字段共 ' + response.data.length + ' 个');
         return;
     }
     const result = response.data;

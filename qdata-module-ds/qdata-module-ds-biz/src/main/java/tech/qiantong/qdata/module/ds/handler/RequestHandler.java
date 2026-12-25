@@ -96,6 +96,8 @@ public class RequestHandler {
 
         long start = System.nanoTime();
         DsApiLogDO entry = new DsApiLogDO();
+        entry.setRequestId(java.util.UUID.randomUUID().toString());
+        response.setHeader("X-Request-Id",entry.getRequestId());
         entry.setCallerStartDate(new Date());
         entry.setCallerUrl(request.getRequestURI());
         entry.setCallerIp(IPUtil.getIpAddr(request));
@@ -138,7 +140,13 @@ public class RequestHandler {
                 return null;
             }
 
-            Object value = apiMappingEngine.execute(api, params, Long.valueOf(clientId));
+            api.setAuditRequestId(entry.getRequestId());
+            Object value;
+            try {
+                value = apiMappingEngine.execute(api, params, Long.valueOf(clientId));
+            } finally {
+                entry.setPolicyVersion(api.getOutputPolicyVersion());
+            }
             requestInterceptor.postHandle(request, response, api, params, value);
             Object rows = value instanceof PageResult ? ((PageResult<?>) value).getData() : value;
             entry.setCallerSize(rows instanceof List ? ((List<?>) rows).size() : rows == null ? 0 : 1);

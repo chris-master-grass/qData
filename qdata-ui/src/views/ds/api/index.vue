@@ -17,6 +17,7 @@
 -->
 
 <template>
+  <FieldReview ref="review" @changed="getList" />
   <div class="app-container" ref="app-container">
 
     <GuideTip tip-id="ds/dsApi.list" />
@@ -138,7 +139,7 @@
                 </div>
               </template>
               <template #default="scope">
-                <el-switch v-model="scope.row.status" active-color="#13ce66" inactive-color="#ff4949" active-value="1"
+                <el-switch v-hasPermi="['ds:api:edit']" v-model="scope.row.status" active-color="#13ce66" inactive-color="#ff4949" active-value="1"
                   inactive-value="0" @change="handleStatusChange(scope.row)" />
               </template>
             </el-table-column>
@@ -149,9 +150,12 @@
               </template>
             </el-table-column>
             <el-table-column v-if="getColumnVisibility(12)" :label="td('common.texts.operation')" align="center"
-              class-name="small-padding fixed-width" fixed="right" width="220">
+              class-name="small-padding fixed-width" fixed="right" width="300">
               <template #default="scope">
-                <el-button link type="primary" icon="Edit" @click="routeTo('/ds/api/edit', scope.row)"
+                <el-button v-if="['1','2'].includes(String(scope.row.apiServiceType))"
+                  v-hasPermi="['ds:api:edit','ds:api:review']" link type="primary" @click="review.open(scope.row)">字段审核</el-button>
+                <el-button link type="primary" icon="Edit" :disabled="String(scope.row.status)==='1' && ['1','2'].includes(String(scope.row.apiServiceType))"
+                  @click="routeTo('/ds/api/edit', scope.row)"
                   v-hasPermi="['ds:api:edit']">{{td('common.button.update')}}</el-button>
                 <el-button link type="primary" icon="view" @click="routeTo('/ds/api/detail', scope.row)"
                   v-hasPermi="['ds:api:edit']">{{td('common.button.details')}}</el-button>
@@ -437,6 +441,9 @@
 </template>
 
 <script setup name="DaApi">
+import FieldReview from './FieldReview.vue'
+const review = ref()
+
 import {
   listDsApi,
   getDsApi,
@@ -604,12 +611,12 @@ function handleStatusChange(row) {
     .then(function () {
       loading.value = true;
       if (row.status === "1") {
-        releaseDataApi(row.id).then((response) => {
+        return releaseDataApi(row.id).then((response) => {
           proxy.$modal.msgSuccess(text + td('common.message.success'));
           getList();
         });
       } else {
-        cancelDataApi(row.id).then((response) => {
+        return cancelDataApi(row.id).then((response) => {
           proxy.$modal.msgSuccess(text + td('common.message.success'));
           getList();
         });

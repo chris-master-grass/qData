@@ -160,9 +160,11 @@ public class MySqlDialect implements DatabaseDialect {
             // Get connection from connection pool
             try (Connection conn = getConnection(mcDbDO)) {
                 String dbName = mcDbDO.getDbName();
+                // The reader's default catalog can differ from the database being collected.
+                String qualified = "`" + dbName.replace("`", "``") + "`.`" + tableName.replace("`", "``") + "`";
                 // Get the number of table rows
                 try (Statement stmt = conn.createStatement()) {
-                    String sql = "SELECT COUNT(*) FROM " + tableName;
+                    String sql = "SELECT COUNT(*) FROM " + qualified;
                     ResultSet rs = stmt.executeQuery(sql);
                     if (rs.next()) {
                         metadata.setRowCount(rs.getLong(1));
@@ -171,7 +173,7 @@ public class MySqlDialect implements DatabaseDialect {
 
                 // Get table index information
                 try (Statement stmt = conn.createStatement()) {
-                    String sql = "SHOW INDEX FROM " + tableName;
+                    String sql = "SHOW INDEX FROM " + qualified;
                     ResultSet rs = stmt.executeQuery(sql);
                     StringBuilder indexes = new StringBuilder();
                     while (rs.next()) {
@@ -242,7 +244,7 @@ public class MySqlDialect implements DatabaseDialect {
 
                 // Get table primary key field
                 try (Statement stmt = conn.createStatement()) {
-                    String sql = "SHOW INDEX FROM " + tableName + " WHERE Key_name = 'PRIMARY'";
+                    String sql = "SHOW INDEX FROM " + qualified + " WHERE Key_name = 'PRIMARY'";
                     ResultSet rs = stmt.executeQuery(sql);
                     StringBuilder primaryKeys = new StringBuilder();
                     while (rs.next()) {

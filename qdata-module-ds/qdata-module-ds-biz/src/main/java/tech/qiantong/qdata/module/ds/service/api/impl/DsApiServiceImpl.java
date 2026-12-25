@@ -117,69 +117,39 @@ public class DsApiServiceImpl extends ServiceImpl<DsApiMapper, DsApiDO> implemen
     @Resource
     private IDaAssetGisOutService iDaAssetGisOutService;
 
+    @Resource
+    private ApiReviews reviews;
+
     @Override
+    @Transactional
     public void releaseDataApi(String id, Long updateId, String updateBy) {
-        // Get detailed information.
-        DsApiDO dataApiEntity = dsApiMapper.selectById(id);
-        DsApiLogDO apiLogEntity = null;
-        try {
-            invokeReleaseOrCancelApi(id, "1");
+        DsApiDO api = reviews.locked(Long.valueOf(id));
+        reviews.publish(api, updateId);
+        changeStatus(api, updateBy, "1");
+    }
 
-            LambdaUpdateWrapper<DsApiDO> updateWrapper = new LambdaUpdateWrapper<>();
-            updateWrapper.set(DsApiDO::getStatus, DataConstant.EnableState.ENABLE.getKey());
-            updateWrapper.set(DsApiDO::getUpdateBy, updateBy);
-            updateWrapper.set(DsApiDO::getUpdateTime, LocalDateTime.now());
-            updateWrapper.eq(DsApiDO::getId, id);
-            dsApiMapper.update(null, updateWrapper);
+    @Override
+    @Transactional
+    public void cancelDataApi(String id, Long updateId, String updateBy) {
+        changeStatus(reviews.locked(Long.valueOf(id)), updateBy, "0");
+    }
 
-            // Build the information.
-            apiLogEntity = packApiLogEntity(
-                    dataApiEntity, updateId, updateBy, id, 1, "", "1", 5);
-        } catch (Exception e) {
-            // Build the information.
-            apiLogEntity = packApiLogEntity(
-                    dataApiEntity, updateId, updateBy, id, 0, e.getMessage().toString(), "0", 5);
-        } finally {
-            // Build the information and persist the log asynchronously.
-            // asyncTask.doTask(apiLogEntity);
-        }
-
+    private void changeStatus(DsApiDO api, String operator, String status) {
+        LambdaUpdateWrapper<DsApiDO> change = new LambdaUpdateWrapper<>();
+        change.set(DsApiDO::getStatus,status).set(DsApiDO::getUpdateBy,operator)
+                .set(DsApiDO::getUpdateTime,LocalDateTime.now()).eq(DsApiDO::getId,api.getId());
+        dsApiMapper.update(null, change);
+        invokeReleaseOrCancelApi(api.getId().toString(), "1".equals(status) ? "1" : "2");
     }
 
     private void invokeReleaseOrCancelApi(String id, String type) {
-        Map<String, Object> map = new HashMap<>(2);
-        map.put("id", id);
-        map.put("type", type);
-        asyncTask.releaseOrCancelDataApi(map);
-    }
-
-    @Override
-    public void cancelDataApi(String id, Long updateId, String updateBy) {
-        // Get detailed information.
-        DsApiDO dataApiEntity = dsApiMapper.selectById(id);
-        DsApiLogDO apiLogEntity = null;
-        try {
-            invokeReleaseOrCancelApi(id, "2");
-
-            LambdaUpdateWrapper<DsApiDO> updateWrapper = new LambdaUpdateWrapper<>();
-            updateWrapper.set(DsApiDO::getStatus, DataConstant.EnableState.DISABLE.getKey());
-            updateWrapper.set(DsApiDO::getUpdateBy, updateBy);
-            updateWrapper.set(DsApiDO::getUpdateTime, LocalDateTime.now());
-            updateWrapper.eq(DsApiDO::getId, id);
-            dsApiMapper.update(null, updateWrapper);
-
-            // Build the information.
-            apiLogEntity = packApiLogEntity(
-                    dataApiEntity, updateId, updateBy, id, 1, "", "1", 6);
-        } catch (Exception e) {
-            // Build the information.
-            apiLogEntity = packApiLogEntity(
-                    dataApiEntity, updateId, updateBy, id, 0, e.getMessage().toString(), "0", 6);
-        } finally {
-            // Build the information and persist the log asynchronously.
-            // asyncTask.doTask(apiLogEntity);
-        }
-
+        Map<String,Object> payload = new HashMap<>();
+        payload.put("id",id);
+        payload.put("type",type);
+        org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                new org.springframework.transaction.support.TransactionSynchronization() {
+                    @Override public void afterCommit() { asyncTask.releaseOrCancelDataApi(payload); }
+                });
     }
 
     @Override
@@ -211,6 +181,13 @@ public class DsApiServiceImpl extends ServiceImpl<DsApiMapper, DsApiDO> implemen
     @Override
     @Transactional(rollbackFor = Exception.class)
     public AjaxResult updateDataApi(DsApiDO dataApi) {
+        DsApiDO stored = reviews.locked(dataApi.getId());
+        if (ApiReviews.query(stored) || ApiReviews.query(dataApi)) {
+            if ("1".equals(stored.getStatus()) || !ApiReviews.query(dataApi) || !ApiReviews.query(stored))
+                throw new ServiceException("ds.error.draft", "请先下线，查询服务不能与转发服务互换");
+            reviews.invalidate(dataApi.getId(),dataApi.getUpdatorId());
+            dataApi.setStatus("0");
+        }
         ApiAccessGuard.parseLimit(dataApi.getLimitJson());
         String apiServiceType = dataApi.getApiServiceType();
         if (StringUtils.equals("3", apiServiceType)) {
@@ -218,6 +195,13 @@ public class DsApiServiceImpl extends ServiceImpl<DsApiMapper, DsApiDO> implemen
             return AjaxResult.success();
         }
         DsApiDO apiDO = shareCode(dataApi);
+        if (ApiReviews.query(apiDO)) {
+            if (apiDO.getExecuteConfig()==null || !apiServiceType.equals(apiDO.getExecuteConfig().getApiServiceType()))
+                throw new ServiceException("ds.error.draft","请核对服务类型");
+            apiDO.setConfigJson(JSON.toJSONString(apiDO.getExecuteConfig()));
+            apiDO.setReqParams(apiDO.getReqParamsList()==null?"[]":JSON.toJSONString(apiDO.getReqParamsList()));
+            apiDO.setResParams(JSON.toJSONString(apiDO.getResParamsList()));
+        }
         dataApiDaoUpdateById(apiDO);
         return AjaxResult.success();
     }
@@ -231,6 +215,8 @@ public class DsApiServiceImpl extends ServiceImpl<DsApiMapper, DsApiDO> implemen
     @Override
     @Transactional(rollbackFor = Exception.class)
     public AjaxResult saveDataApi(DsApiDO dataApi) {
+        dataApi.setId(null);
+        if (ApiReviews.query(dataApi)) dataApi.setStatus("0");
         ApiAccessGuard.parseLimit(dataApi.getLimitJson());
         String apiServiceType = dataApi.getApiServiceType();
         if (StringUtils.equals("3", apiServiceType)) {
@@ -238,8 +224,30 @@ public class DsApiServiceImpl extends ServiceImpl<DsApiMapper, DsApiDO> implemen
             return AjaxResult.success();
         }
         DsApiDO apiDO = shareCode(dataApi);
+        if (ApiReviews.query(apiDO)) {
+            if (apiDO.getExecuteConfig()==null || !apiServiceType.equals(apiDO.getExecuteConfig().getApiServiceType()))
+                throw new ServiceException("ds.error.draft","请核对服务类型");
+            apiDO.setConfigJson(JSON.toJSONString(apiDO.getExecuteConfig()));
+            apiDO.setReqParams(apiDO.getReqParamsList()==null?"[]":JSON.toJSONString(apiDO.getReqParamsList()));
+            apiDO.setResParams(JSON.toJSONString(apiDO.getResParamsList()));
+        }
         dataApiDaoInsert(apiDO);
-        return AjaxResult.success();
+        return AjaxResult.success(apiDO.getId());
+    }
+
+    public static List<String> validateDraft(DsApiDO draft) {
+        Map<String,Object> params = new HashMap<>(draft.getParams());
+        validateTestParams(draft.getReqParamsList(),params);
+        if (testPageParam(params,"pageSize",20)>100 || testPageParam(params,"pageNum",1)<1)
+            throw new ServiceException("ds.error.test.page","Invalid pagination");
+        Set<String> fields=new LinkedHashSet<>();
+        if (draft.getResParamsList()!=null) for (ResParam field:draft.getResParamsList()) {
+            if (field==null || StringUtils.isBlank(field.getFieldName()) || !fields.add(field.getFieldName()))
+                throw new ServiceException("ds.error.draft","请检查重复或空返回字段");
+        }
+        if (fields.isEmpty() || draft.getExecuteConfig()==null || StringUtils.isBlank(draft.getExecuteConfig().getSourceId()))
+            throw new ServiceException("ds.error.draft","请配置数据源和返回字段");
+        return new ArrayList<>(fields);
     }
 
     static int testPageParam(Map<String, Object> params, String key, int fallback) {
@@ -540,7 +548,7 @@ public class DsApiServiceImpl extends ServiceImpl<DsApiMapper, DsApiDO> implemen
                     dataApi, dataApi.getUpdatorId(), dataApi.getUpdateBy(), dataApi.toString(), 1, "", "1", 3);
             if (StringUtils.equals("1",dataApi.getStatus())) {
                 invokeReleaseOrCancelApi(String.valueOf(dataApi.getId()), "1");
-            } else {
+            } else if (!ApiReviews.query(dataApi)) {
                 invokeReleaseOrCancelApi(String.valueOf(dataApi.getId()), "2");
             }
         } catch (Exception e) {
@@ -949,19 +957,32 @@ public class DsApiServiceImpl extends ServiceImpl<DsApiMapper, DsApiDO> implemen
         return dsApiMapper.selectPage(pageReqVO);
     }
 
+    private void prepareImportedDraft(DsApiDO incoming) {
+        DsApiDO old=reviews.locked(incoming.getId());
+        if (incoming.getApiServiceType()==null) incoming.setApiServiceType(old.getApiServiceType());
+        if (!ApiReviews.query(old) && !ApiReviews.query(incoming)) return;
+        if ("1".equals(old.getStatus()) || ApiReviews.query(old)!=ApiReviews.query(incoming))
+            throw new ServiceException("ds.error.draft","请先下线并核对服务类型");
+        incoming.setStatus("0");
+        reviews.invalidate(old.getId(),tech.qiantong.qdata.common.utils.SecurityUtils.getUserId());
+    }
+
     @Override
     public Long createDsApi(DsApiSaveReqVO createReqVO) {
         DsApiDO dictType = BeanUtils.toBean(createReqVO, DsApiDO.class);
+        if (ApiReviews.query(dictType)) dictType.setStatus("0");
         dsApiMapper.insert(dictType);
         return dictType.getId();
     }
 
     @Override
+    @Transactional
     public int updateDsApi(DsApiSaveReqVO updateReqVO) {
         // Perform related validation.
 
         // Updates an API service.
         DsApiDO updateObj = BeanUtils.toBean(updateReqVO, DsApiDO.class);
+        prepareImportedDraft(updateObj);
         return dsApiMapper.updateById(updateObj);
     }
 
@@ -1001,6 +1022,7 @@ public class DsApiServiceImpl extends ServiceImpl<DsApiMapper, DsApiDO> implemen
      * @return the result
      */
     @Override
+    @Transactional
     public String importDsApi(List<DsApiRespVO> importExcelList, boolean isUpdateSupport, String operName) {
         if (StringUtils.isNull(importExcelList) || importExcelList.size() == 0) {
             throw new ServiceException("ds.error.import.empty", "Import data cannot be empty!");
@@ -1019,6 +1041,7 @@ public class DsApiServiceImpl extends ServiceImpl<DsApiMapper, DsApiDO> implemen
                     if (dsApiId != null) {
                         DsApiDO existingDsApi = dsApiMapper.selectById(dsApiId);
                         if (existingDsApi != null) {
+                            prepareImportedDraft(dsApiDO);
                             dsApiMapper.updateById(dsApiDO);
                             successNum++;
                             successMessages.add(MessageUtils.messageWithFallback("ds.import.update.success",
@@ -1038,6 +1061,7 @@ public class DsApiServiceImpl extends ServiceImpl<DsApiMapper, DsApiDO> implemen
                     queryWrapper.eq("id", dsApiId);
                     DsApiDO existingDsApi = dsApiMapper.selectOne(queryWrapper);
                     if (existingDsApi == null) {
+                        if (ApiReviews.query(dsApiDO)) dsApiDO.setStatus("0");
                         dsApiMapper.insert(dsApiDO);
                         successNum++;
                         successMessages.add(MessageUtils.messageWithFallback("ds.import.insert.success",

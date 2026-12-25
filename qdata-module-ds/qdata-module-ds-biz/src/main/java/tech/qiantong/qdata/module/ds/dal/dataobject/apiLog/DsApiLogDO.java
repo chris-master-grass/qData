@@ -113,4 +113,7 @@ public class DsApiLogDO extends BaseEntity {
 
 
 
+
+    private String requestId;
+    private String policyVersion;
 }

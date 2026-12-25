@@ -14,6 +14,22 @@ PLAN=[
     ("asset-security","D6_02_enable")]
 STEPS={name:ROOT/module/"mysql"/("20261224_P1_"+name+".sql") for module,name in PLAN}
 
+STEPS['FIX_07']=ROOT/'data-service/mysql/20261225_P1_FIX_07.sql'
+
+def workflow_ready(sql):
+    shape=sql('''SELECT
+        (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE()
+            AND table_name='ds_output_event' AND column_name IN ('id','api_id','api_version','source_id',
+            'policy_version','field_mapping','action','actor_id','created_at','config_snapshot',
+            'request_snapshot','response_snapshot')),
+        (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE()
+            AND table_name='ds_api_log' AND column_name IN ('request_id','policy_version')),
+        (SELECT COUNT(*) FROM system_menu WHERE perms='ds:api:review'),
+        (SELECT COUNT(DISTINCT index_name) FROM information_schema.statistics WHERE table_schema=DATABASE()
+            AND table_name='ds_api_log' AND index_name IN ('uq_ds_request','ix_ds_policy'))''').split()
+    require(shape in [['0','0','0','0'],['12','2','1','2']], 'Partial API workflow migration')
+    return shape[0]=='12'
+
 def require(condition, message):
     if not condition: raise RuntimeError(message)
 
@@ -62,12 +78,16 @@ def upgrade(sql):
         sql(f"UPDATE qa_release_ledger SET state='applied' WHERE step='{key}'")
         applied.append(key)
     verify(sql,True)
+    require(workflow_ready(sql),"Missing API workflow")
     return applied
 
 def rollback(sql):
     verify(sql,True)
     # DDL implicitly commits. Refuse destructive downgrade before the first change.
     for statement in [
+        "SELECT COUNT(*) FROM ds_output_event",
+        "SELECT COUNT(*) FROM ds_api_log WHERE request_id IS NOT NULL OR policy_version IS NOT NULL",
+        "SELECT COUNT(*) FROM system_role_menu r JOIN system_menu m ON m.menu_id=r.menu_id WHERE m.perms='ds:api:review'",
         "SELECT COUNT(*) FROM ds_output_review",
         "SELECT COUNT(*) FROM ai_chat_message WHERE question_key IS NOT NULL",
         "SELECT COUNT(*) FROM mc_table WHERE released_log_id IS NOT NULL OR released_version IS NOT NULL",

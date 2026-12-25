@@ -252,7 +252,7 @@ public class McTaskServiceImpl extends ServiceImpl<McTaskMapper, McTaskDO> imple
                 // Get task encoding (from schedule)
                 String taskCode = scheduler.getTaskCode();
 
-                if (ScheduleConstants.QUARTZ.equals(updateReqVO.getScheduler())) {
+                if (ScheduleConstants.QUARTZ.equals(scheduler.getScheduler())) {
                     mcTaskQuartzService.updateScheduleQuartz(updateObj, scheduler, cronExpression);
                 } else if (StringUtils.isNotEmpty(taskCode)) {
                     // Update the DolphinScheduler scheduler
@@ -273,7 +273,7 @@ public class McTaskServiceImpl extends ServiceImpl<McTaskMapper, McTaskDO> imple
             // 4. Store only when there are changes
             if (needUpdate) {
                 // 老数据或老前端没有传 scheduler 时，默认还是走原来的 DS 逻辑。
-                schedulerSaveReqVO.setScheduler(StringUtils.isEmpty(updateReqVO.getScheduler()) ? ScheduleConstants.DOLPHINSCHEDULER : updateReqVO.getScheduler());
+                schedulerSaveReqVO.setScheduler(scheduler.getScheduler());
                 mcTaskSchedulerService.updateMcTaskScheduler(schedulerSaveReqVO);
             }
 
@@ -514,7 +514,7 @@ public class McTaskServiceImpl extends ServiceImpl<McTaskMapper, McTaskDO> imple
             return new HashMap<>();
         }
 
-        if (StringUtils.equals("0", mcTask.getStatus()) && StringUtils.equals("1", mcTask.getSchedulerStatus())) {
+        if (StringUtils.equals("0", mcTask.getStatus()) && StringUtils.equals("1", mcTaskByIdNew.getSchedulerStatus())) {
             throw new ServiceException(MessageUtils.messageEn("mc.error.scheduler.online.first"));
         }
 
@@ -533,6 +533,9 @@ public class McTaskServiceImpl extends ServiceImpl<McTaskMapper, McTaskDO> imple
     public Map<String, Object> updateReleaseSchedule(McTaskSaveReqVO mcTask) {
         McTaskRespVO mcTaskByIdNew = this.getMcTaskByIdNew(mcTask.getId());
         String schedulerStatus = mcTaskByIdNew.getSchedulerStatus();
+        if (SchedulerStatusEnum.getByValue(mcTask.getStatus())==null ||
+                (SchedulerStatusEnum.isEnabled(mcTask.getStatus()) && !SchedulerStatusEnum.isEnabled(mcTaskByIdNew.getStatus())))
+            throw new ServiceException("请先发布采集任务并检查调度状态");
         if (StringUtils.equals(schedulerStatus, mcTask.getStatus())) {
             return new HashMap<>();
         }
@@ -540,7 +543,8 @@ public class McTaskServiceImpl extends ServiceImpl<McTaskMapper, McTaskDO> imple
         // Get scheduler information
         McTaskSchedulerDO scheduler = mcTaskSchedulerService.getMcTaskSchedulerBytaskId(mcTask.getId());
 
-        if (scheduler != null && StringUtils.isNotEmpty(scheduler.getTaskCode())) {
+        if (scheduler == null || StringUtils.isEmpty(scheduler.getJobId())) throw new ServiceException("未绑定调度任务");
+        if (StringUtils.isNotEmpty(scheduler.getTaskCode())) {
             Long schedulerId = StringUtils.isNotEmpty(scheduler.getJobId()) ?
                     Long.parseLong(scheduler.getJobId()) : null;
 
@@ -702,6 +706,8 @@ public class McTaskServiceImpl extends ServiceImpl<McTaskMapper, McTaskDO> imple
                 .build();
         String creatorId = redisService.get(buildRunLockKey(task.getId()) + ":creatorId");
         String createBy = redisService.get(buildRunLockKey(task.getId()) + ":createBy");
+        instance.setDescription(StringUtils.isNotEmpty(creatorId) ? "MANUAL" :
+                ("QUARTZ".equals(task.getScheduler()) ? "QUARTZ" : "CALLBACK"));
         instance.setCreateBy(StringUtils.isNotEmpty(createBy) ? createBy : "System Collection Task");
         instance.setCreatorId(StringUtils.isNotEmpty(creatorId) ? Long.parseLong(creatorId) : 1L);
 
@@ -745,6 +751,8 @@ public class McTaskServiceImpl extends ServiceImpl<McTaskMapper, McTaskDO> imple
     private void finalizeTask(String redisKey, McTaskInstanceDO instance) {
         safeLog(instance.getId(), instance.getTaskId(), "FINALIZE_SESSION");
         safeLog(instance.getId(), instance.getTaskId(), MessageUtils.messageEn("mc.log.task.end"));
+        redisService.delete(redisKey + ":creatorId");
+        redisService.delete(redisKey + ":createBy");
         redisService.set(redisKey, "2", 300);
     }
 

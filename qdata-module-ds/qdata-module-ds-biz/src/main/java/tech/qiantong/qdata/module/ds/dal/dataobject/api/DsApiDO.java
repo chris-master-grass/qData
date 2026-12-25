@@ -71,6 +71,10 @@ public class DsApiDO extends BaseEntity {
     @TableField(exist = false)
     private String outputPolicyVersion;
 
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @TableField(exist = false)
+    private String auditRequestId;
+
     /** API path */
     private String apiUrl;
 

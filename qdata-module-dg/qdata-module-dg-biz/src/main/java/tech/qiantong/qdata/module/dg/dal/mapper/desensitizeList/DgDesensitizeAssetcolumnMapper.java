@@ -76,6 +76,9 @@ public interface DgDesensitizeAssetcolumnMapper extends BaseMapperX<DgDesensitiz
                 .leftJoin("DG_DATA_LEVEL t5 ON t4.DATA_LEVEL_ID =t5.ID AND t5.DEL_FLAG = '0'")
                 .leftJoin("(SELECT DATA_CATEGORY_ID, GROUP_CONCAT(NAME ORDER BY COALESCE(SORT_ORDER,0) DESC, ID SEPARATOR ', ') AS NAME " +
                         "FROM DG_DESENSITIZE_RULE WHERE DEL_FLAG='0' GROUP BY DATA_CATEGORY_ID) t6 ON t6.DATA_CATEGORY_ID=t4.ID")
+                .eq(StringUtils.isNotBlank(reqVO.getLevelCode()), "t5.SHORT_NAME", reqVO.getLevelCode())
+                .apply(Boolean.TRUE.equals(reqVO.getEffectiveOnly()), "t.valid_flag='1' AND t4.valid_flag='1' " +
+                        "AND t5.valid_flag='1' AND t5.short_name IN ('L1','L2','L3','L4')")
                 .like(StringUtils.isNotBlank(reqVO.getAssetName()),"t2.NAME", reqVO.getAssetName());
 
         lambdaWrapper
@@ -110,6 +113,9 @@ public interface DgDesensitizeAssetcolumnMapper extends BaseMapperX<DgDesensitiz
                 .leftJoin("DG_DATA_LEVEL t5 ON t4.DATA_LEVEL_ID =t5.ID AND t5.DEL_FLAG = '0'")
                 .leftJoin("(SELECT DATA_CATEGORY_ID, GROUP_CONCAT(NAME ORDER BY COALESCE(SORT_ORDER,0) DESC, ID SEPARATOR ', ') AS NAME " +
                         "FROM DG_DESENSITIZE_RULE WHERE DEL_FLAG='0' GROUP BY DATA_CATEGORY_ID) t6 ON t6.DATA_CATEGORY_ID=t4.ID")
+                .eq(StringUtils.isNotBlank(reqVO.getLevelCode()), "t5.SHORT_NAME", reqVO.getLevelCode())
+                .apply(Boolean.TRUE.equals(reqVO.getEffectiveOnly()), "t.valid_flag='1' AND t4.valid_flag='1' " +
+                        "AND t5.valid_flag='1' AND t5.short_name IN ('L1','L2','L3','L4')")
                 .like(StringUtils.isNotBlank(reqVO.getAssetName()), "t2.NAME", reqVO.getAssetName())
                 .apply(reqVO.getRuleId() != null, "EXISTS (SELECT 1 FROM DG_DESENSITIZE_RULE f " +
                         "WHERE f.DATA_CATEGORY_ID=t4.ID AND f.DEL_FLAG='0' AND f.ID={0})", reqVO.getRuleId())

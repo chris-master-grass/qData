@@ -117,4 +117,7 @@ public class DgDataCategoryDO extends BaseEntity {
     @Schema(description = "Desensitization Rule ID")
     private Long desensitizationRulesId;
 
+    @TableField(exist = false)
+    private Long effectiveFieldCount;
+
 }

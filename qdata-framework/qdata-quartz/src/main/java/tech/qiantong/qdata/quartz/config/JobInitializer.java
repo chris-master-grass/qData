@@ -52,7 +52,7 @@ public class JobInitializer implements ApplicationRunner {
 
     @Override
     public void run(ApplicationArguments args) throws Exception {
-        scheduler.clear();
+        // Keep durable triggers, fire times and other applications' jobs on restart.
         loadSystemJobs();
         loadBusinessJobs();
     }
@@ -60,14 +60,16 @@ public class JobInitializer implements ApplicationRunner {
     private void loadSystemJobs() throws Exception {
         List<SysJob> jobList = sysJobMapper.selectJobAll();
         for (SysJob job : jobList) {
-            ScheduleUtils.createScheduleJob(scheduler, job);
+            if (!scheduler.checkExists(ScheduleUtils.getJobKey(job.getJobId(),job.getJobGroup())))
+                ScheduleUtils.createScheduleJob(scheduler, job);
         }
     }
 
     private void loadBusinessJobs() throws Exception {
         List<QuartzJob> jobList = quartzJobMapper.selectJobAll();
         for (QuartzJob job : jobList) {
-            ScheduleUtils.createScheduleJob(scheduler, job, QUARTZ_JOB_NAMESPACE);
+            if (!scheduler.checkExists(ScheduleUtils.getJobKey(job.getJobId(),job.getJobGroup(),QUARTZ_JOB_NAMESPACE)))
+                ScheduleUtils.createScheduleJob(scheduler, job, QUARTZ_JOB_NAMESPACE);
         }
     }
 }

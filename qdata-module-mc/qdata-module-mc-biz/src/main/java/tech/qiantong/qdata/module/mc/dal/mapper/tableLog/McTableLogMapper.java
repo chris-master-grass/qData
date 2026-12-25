@@ -33,7 +33,6 @@ public interface McTableLogMapper extends BaseMapperX<McTableLogDO> {
                 .eqIfPresent(McTableLogDO::getDataType, reqVO.getDataType())
                 .eqIfPresent(McTableLogDO::getTaskId, reqVO.getTaskId())
                 .eqIfPresent(McTableLogDO::getTableId, reqVO.getTableId())
-                .eqIfPresent(McTableLogDO::getVersion, reqVO.getVersion())
                 .eqIfPresent(McTableLogDO::getDbId, reqVO.getDbId())
                 .eqIfPresent(McTableLogDO::getDatasourceId, reqVO.getDatasourceId())
                 .likeIfPresent(McTableLogDO::getTableName, reqVO.getTableName())
@@ -54,6 +53,7 @@ public interface McTableLogMapper extends BaseMapperX<McTableLogDO> {
                 .eqIfPresent(McTableLogDO::getUpdateMsg, reqVO.getUpdateMsg())
                 .eqIfPresent(McTableLogDO::getCreateTime, reqVO.getCreateTime())
                 .eqIfPresent(McTableLogDO::getDescription, reqVO.getDescription())
+                .likeRight(org.apache.commons.lang3.StringUtils.isNotBlank(reqVO.getVersion()), McTableLogDO::getVersion, reqVO.getVersion())
                 .orderByDesc(McTableLogDO::getVersion, McTableLogDO::getCreateTime, McTableLogDO::getId));
     }
 }

@@ -4,6 +4,8 @@ Windows 与 Linux 使用相同的源码。**Docker 只启动中间件，Java 和
 
 从第 2 节开始，所有命令都在含根 `pom.xml` 的仓库根目录执行。Windows 使用 PowerShell，Linux 使用 Bash。每行单独执行，报错先停下处理。全程无需改 YAML、前端环境文件或 IDE 项目文件。
 
+第二批修复的升级、审核权限和持久化调度开关见[操作与复测说明](../qa/release/FIX-07-12.md)。
+
 ## 1. 准备工具并取得源码
 
 | 工具 | 本项目使用方式 |

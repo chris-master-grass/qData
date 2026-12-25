@@ -39,7 +39,9 @@ save('compose.env', env.join('\n'))
 if (!existsSync(home + '/02-local.sql')) {
   save('02-local.sql', `USE qdata;
 UPDATE system_user SET password='${hashSync(id.login, 10)}' WHERE user_id=1 AND user_name='admin';
-UPDATE system_user SET status='1' WHERE user_id<>1;`, 'wx')
+UPDATE system_user SET status='1' WHERE user_id<>1;
+UPDATE system_job SET status='1';
+UPDATE quartz_job SET status='1';`, 'wx')
 }
 // Linux containers read this single bind-mounted file as the mysql user.
 // The containing directory stays private and the SQL contains only a password hash.
@@ -77,7 +79,14 @@ path.quality_url=http://127.0.0.1:${ports.quality}/quality/qualityTaskExecutor
 path.mc_url=http://127.0.0.1:${ports.main}/mc/taskExecutor`)
 const flags = readFileSync('java.args', 'utf8').trim()
 for (const service of ['main', 'quality', 'ai']) {
-  save(service + '.args', flags + '\n-Dserver.port=' + ports[service])
+  const scheduler = service === 'main' && process.env.QDATA_DEV_QUARTZ === '1' ? `
+-Dspring.quartz.auto-startup=true
+-Dspring.quartz.job-store-type=jdbc
+-Dspring.quartz.jdbc.initialize-schema=never
+-Dspring.quartz.scheduler-name=QDataMain
+-Dspring.quartz.properties.org.quartz.jobStore.tablePrefix=qrtz_
+-Dqdata.quality.scheduler=QUARTZ` : ''
+  save(service + '.args', flags + '\n-Dserver.port=' + ports[service] + scheduler)
 }
 save('ui.env', `QDATA_UI_PORT=${ports.ui}
 QDATA_MAIN_PORT=${ports.main}

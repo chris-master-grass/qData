@@ -52,6 +52,9 @@ public class McTableLogController extends BaseController {
     @Resource
     private tech.qiantong.qdata.module.mc.dal.mapper.columnLog.McColumnLogMapper columnLogs;
 
+    @Resource
+    private tech.qiantong.qdata.module.mc.service.task.IMcTaskInstanceService instances;
+
     private void requireScope(McTableLogPageReqVO query) {
         Long id = query.getTableId();
         if (id == null || id <= 0) throw new AccessDeniedException("Table required");
@@ -103,7 +106,18 @@ public class McTableLogController extends BaseController {
             throw new AccessDeniedException("Missing version source");
         }
         requireScope(scope);
-        return CommonResult.success(BeanUtils.toBean(mcTableLogDO, McTableLogRespVO.class));
+        McTableLogRespVO header=BeanUtils.toBean(mcTableLogDO, McTableLogRespVO.class);
+        if (header.getInstanceId()!=null) {
+            tech.qiantong.qdata.module.mc.dal.dataobject.task.McTaskInstanceDO run =
+                    instances.getMcTaskInstanceById(header.getInstanceId());
+            if (run!=null && Objects.equals(header.getTaskId(),run.getTaskId())) {
+                header.setCompletedAt(run.getEndTime());
+                header.setCollectionMode(run.getCollectionMode());
+                if (java.util.Arrays.asList("MANUAL","QUARTZ","CALLBACK").contains(run.getDescription()))
+                    header.setExecutionMode(run.getDescription());
+            }
+        }
+        return CommonResult.success(header);
     }
 
     @GetMapping("/compare")

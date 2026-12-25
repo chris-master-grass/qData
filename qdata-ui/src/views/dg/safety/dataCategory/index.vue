@@ -101,6 +101,11 @@
               </div>
               <span v-else>-</span>
             </template>
+            <template #effectiveFieldCount="{ row }">
+              <el-button v-if="checkPermi(['dg:dgdesensitizelist:list'])" link type="primary"
+                @click="openSensitive(row)">{{ row.effectiveFieldCount ?? 0 }}</el-button>
+              <span v-else>{{ row.effectiveFieldCount ?? 0 }}</span>
+            </template>
             <template #priority="{ row }">
               <dict-tag :options="dg_data_priority" :value="row.priority" />
             </template>
@@ -167,7 +172,7 @@
                     link
                     type="primary"
                     icon="Setting"
-                    v-if="checkPermi([row.desensitizationRulesId ? 'dg:desensitizerules:edit' : 'dg:desensitizerules:add'])"
+                    v-if="checkPermi(['dg:desensitizerules:list'])"
                     @click="handleMapping(row)"
                     style="padding-left: 14px"
                   >
@@ -456,6 +461,36 @@
       </template>
     </el-dialog>
 
+    <el-dialog v-model="ruleOpen" :title="activeCategory?.name + ' · 脱敏规则'" width="78%" append-to-body>
+      <div style="display:flex;gap:12px;align-items:center;margin-bottom:16px">
+        <el-tag v-for="(scene,id) in scenes" :key="id" :type="matches[id] ? 'success' : 'info'">
+          {{ scene }} · {{ matches[id] ? '命中规则 #'+matches[id] : '无生效规则' }}
+        </el-tag>
+        <el-button type="primary" v-hasPermi="['dg:desensitizerules:add']" @click="editRule()">新增规则</el-button>
+      </div>
+      <el-table v-loading="ruleLoading" :data="ruleRows" border>
+        <el-table-column prop="id" label="ID" width="85" />
+        <el-table-column prop="name" label="规则" />
+        <el-table-column label="场景">
+          <template #default="{row}">{{ String(row.applicationScene).split(',').map(s=>scenes[s] || s).join('、') }}</template>
+        </el-table-column>
+        <el-table-column label="权重" prop="sortOrder" width="84" />
+        <el-table-column label="有效期" min-width="180">
+          <template #default="{row}">{{ row.effectiveFrom || '不限' }} 至 {{ row.effectiveUntil || '不限' }}</template>
+        </el-table-column>
+        <el-table-column label="状态" width="110">
+          <template #default="{row}">{{ row.validFlag ? '启用' : '停用' }}{{ row.conflict ? ' · 冲突' : '' }}</template>
+        </el-table-column>
+        <el-table-column label="操作" width="130">
+          <template #default="{row}">
+            <el-button v-hasPermi="['dg:desensitizerules:query']" link @click="editRule(row,true)">详情</el-button>
+            <el-button v-hasPermi="['dg:desensitizerules:edit']" link type="primary" @click="editRule(row)">编辑</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+      <el-pagination v-if="ruleTotal>10" layout="total,prev,pager,next" :page-size="10"
+        :current-page="rulePage" :total="ruleTotal" @current-change="loadRules" />
+    </el-dialog>
     <RuleFormDialog
       ref="ruleDialogRef"
       :append-to="$refs['app-container']"
@@ -474,6 +509,8 @@
 </template>
 
 <script setup name="DataCategory">
+import request from '@/utils/request'
+import { useRouter } from 'vue-router'
 import { checkPermi } from "@/utils/permission";
 import useDefaultLang from "@/composables/useDefaultLang"
 import {
@@ -584,6 +621,9 @@ const tableStore = reactive({
       align: "left",
       width: 150,
       showOverflowTooltip: { effect: "light" },
+    },
+    {
+      label: '生效字段数', prop: 'effectiveFieldCount', slot: 'effectiveFieldCount', width: 115,
     },
     {
       label: td('dg.dataCategory.priority'),
@@ -926,33 +966,46 @@ async function submitBatchLevel() {
   }
 }
 
+const router = useRouter()
+function openSensitive(row) {
+  router.push({path:'/da/security/sensitiveList', query:{dataCategoryId:String(row.id),effectiveOnly:'true'}})
+}
+const scenes = {'1':'资产预览','3':'API 输出','4':'资产导出'}
+const activeCategory = ref(), ruleOpen = ref(false), ruleLoading = ref(false), ruleRows = ref([])
+const matches = ref({}), rulePage = ref(1), ruleTotal = ref(0)
+let rulesRequest = 0
+async function loadRules(page) {
+  const seq = ++rulesRequest
+  const dataCategoryId = activeCategory.value.id
+  ruleLoading.value = true
+  ruleRows.value = []
+  matches.value = {}
+  try {
+    const [rules,winners] = await Promise.all([
+      listDesensitizeRules({dataCategoryId,pageNum:page,pageSize:10}),
+      request({url:'/dg/desensitizeRules/matches/'+dataCategoryId})
+    ])
+    if(seq!==rulesRequest) return
+    ruleRows.value = rules.data.rows
+    ruleTotal.value = rules.data.total
+    rulePage.value = page
+    matches.value = winners.data
+  } finally { if(seq===rulesRequest) ruleLoading.value=false }
+}
 function handleMapping(row) {
-  if (!row?.id) return;
-  if (row.desensitizationRulesId) {
-    ruleDialogRef.value?.open({
-      id: row.desensitizationRulesId,
-      title: td('dg.desensitizationRules.editTitle'),
-    });
-  } else {
-    ruleDialogRef.value?.open({
-      title: td('dg.dataCategory.setDesensitization'),
-      form: { dataCategoryId: row.id },
-    });
-  }
+  if (!row?.id || !checkPermi(['dg:desensitizerules:list'])) return
+  activeCategory.value = row
+  ruleOpen.value = true
+  loadRules(1)
 }
-
-function handleViewRule(row) {
-  if (!checkPermi(["dg:desensitizerules:query"])) return;
-  if (row.desensitizationRulesFlag != 1 || !row.desensitizationRulesId) return;
-  ruleDialogRef.value?.open({
-    id: row.desensitizationRulesId,
-    title: td('dg.dataCategory.viewDesensRule'),
-    readonly: true,
-  });
+function handleViewRule(row) { handleMapping(row) }
+function editRule(row,readonly=false) {
+  ruleDialogRef.value?.open(row ? {id:row.id,readonly,title:readonly?'规则详情':'编辑规则'}
+    : {title:'新增脱敏规则',form:{dataCategoryId:activeCategory.value.id}})
 }
-
 function handleDialogSuccess() {
-  tableRef.value.getList();
+  if (ruleOpen.value) loadRules(rulePage.value)
+  tableRef.value.getList()
 }
 
 loadDataLevelOptions();

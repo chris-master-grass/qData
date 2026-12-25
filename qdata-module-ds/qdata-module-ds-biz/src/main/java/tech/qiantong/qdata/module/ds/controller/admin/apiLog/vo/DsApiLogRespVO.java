@@ -144,4 +144,7 @@ public class DsApiLogRespVO implements Serializable {
     @Schema(description = "备注", example = "")
     private String remark;
 
+
+    private String requestId;
+    private String policyVersion;
 }

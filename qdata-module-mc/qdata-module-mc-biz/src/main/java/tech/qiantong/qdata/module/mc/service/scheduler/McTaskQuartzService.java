@@ -35,8 +35,8 @@ public class McTaskQuartzService {
     public Long createSchedulerQuartz(McTaskDO taskCode) {
         Long schedule = null;
         try {
-            schedule = schedulerAdapter.createSchedule(ScheduleCommand.builder().jobName(taskCode.getName()).jobGroup(taskCode.getName())
-                    .cronExpression(taskCode.getCronExpression()).invokeTarget("mcTaskExecutorJob.runExecuteTask(" + taskCode.getId() + "L)").remark(taskCode.getRemark()).build());
+            schedule = schedulerAdapter.createSchedule(ScheduleCommand.builder().jobName(taskCode.getName()).jobGroup("metadata")
+                    .cronExpression(taskCode.getCronExpression()).executionType("SERIAL_DISCARD").invokeTarget("mcTaskExecutorJob.runExecuteTask(" + taskCode.getId() + "L)").remark(taskCode.getRemark()).build());
         } catch (Exception e) {
             throw new ServiceException("mc.error.scheduler.create", "Failed to create scheduler!");
         }
@@ -51,7 +51,7 @@ public class McTaskQuartzService {
     public void updateScheduleQuartz(McTaskDO taskCode, McTaskSchedulerDO scheduler, String cronExpression) {
         try {
             schedulerAdapter.updateSchedule(ScheduleCommand.builder().id(Long.valueOf(scheduler.getJobId())).remark(taskCode.getRemark()).jobId(Long.valueOf(scheduler.getJobId()))
-                    .jobName(taskCode.getName()).jobGroup(taskCode.getName()).status(scheduler.getStatus()).invokeTarget("mcTaskExecutorJob.runExecuteTask(" + taskCode.getId() + "L)").cronExpression(cronExpression).build());
+                    .jobName(taskCode.getName()).jobGroup("metadata").status("1".equals(scheduler.getStatus()) ? "0" : "1").executionType("SERIAL_DISCARD").invokeTarget("mcTaskExecutorJob.runExecuteTask(" + taskCode.getId() + "L)").cronExpression(cronExpression).build());
         } catch (Exception e) {
             throw new ServiceException("mc.error.scheduler.update", "Failed to update scheduler!");
         }

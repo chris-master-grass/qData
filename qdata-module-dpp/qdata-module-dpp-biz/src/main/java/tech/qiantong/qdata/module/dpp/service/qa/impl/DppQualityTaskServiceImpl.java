@@ -83,6 +83,8 @@ import static tech.qiantong.qdata.common.core.domain.AjaxResult.success;
 public class DppQualityTaskServiceImpl  extends ServiceImpl<DppQualityTaskMapper,DppQualityTaskDO> implements IDppQualityTaskService, DppQualityTaskApiService {
 
     private static String projectCode;
+    @Resource
+    private QualitySchedule qualitySchedule;
 
     @Value("${path.quality_url}")
     private String url;
@@ -134,6 +136,9 @@ public class DppQualityTaskServiceImpl  extends ServiceImpl<DppQualityTaskMapper
         }
 
         DppQualityTaskDO dictType = BeanUtils.toBean(createReqVO, DppQualityTaskDO.class);
+        dictType.setStatus("1");
+        dictType.setSystemJobId(null);
+        dictType.setTaskCode(null);
         dppQualityTaskMapper.insert(dictType);
         savePlan(dictType.getId(), createReqVO, false);
         return dictType.getId();
@@ -142,7 +147,12 @@ public class DppQualityTaskServiceImpl  extends ServiceImpl<DppQualityTaskMapper
     @Override
     public int updateDppQualityTask(DppQualityTaskSaveReqVO updateReqVO) {
         DppQualityTaskDO task = BeanUtils.toBean(updateReqVO, DppQualityTaskDO.class);
-        if (task.getId() == null || dppQualityTaskMapper.updateById(task) != 1) {
+        DppQualityTaskDO current = qualitySchedule.lock(task.getId());
+        if (!"1".equals(current.getStatus())) throw new ServiceException("请先停用质量任务");
+        task.setStatus(current.getStatus());
+        task.setSystemJobId(current.getSystemJobId());
+        task.setTaskCode(current.getTaskCode());
+        if (dppQualityTaskMapper.updateById(task) != 1) {
             throw new ServiceException("dpp.error.task.notfound.expired", "The task does not exist or has expired");
         }
         savePlan(task.getId(), updateReqVO, true);
@@ -227,6 +237,10 @@ public class DppQualityTaskServiceImpl  extends ServiceImpl<DppQualityTaskMapper
         for (Long id : idList) {
             // Query DaDiscoveryTaskDO details
             DppQualityTaskDO dppQualityTaskDO = dppQualityTaskMapper.selectById(id);
+            if (dppQualityTaskDO != null && qualitySchedule.managed(dppQualityTaskDO)) {
+                qualitySchedule.remove(qualitySchedule.lock(id));
+                continue;
+            }
             if (dppQualityTaskDO != null &&
                     (dppQualityTaskDO.getSystemJobId() != null || !StringUtils.equals("0",dppQualityTaskDO.getTaskCode())) ) {
                 // Extract systemJobId
@@ -506,6 +520,10 @@ public class DppQualityTaskServiceImpl  extends ServiceImpl<DppQualityTaskMapper
                     "dpp.error.task.status.invalid", "The task status is invalid; refresh and try again"));
         }
 
+        if (qualitySchedule.managed(dppQualityTaskDO)) {
+            qualitySchedule.run(id);
+            return success();
+        }
         DsStartTaskReqDTO dsStartTaskReqDTO = DppTaskConverter.createDsStartTaskReqDTO(dppQualityTaskDO.getTaskCode());
 
         DsStatusRespDTO dsStatusRespDTO = dsEtlTaskService.startTask(dsStartTaskReqDTO, projectCode);
@@ -515,6 +533,11 @@ public class DppQualityTaskServiceImpl  extends ServiceImpl<DppQualityTaskMapper
 
     @Override
     public boolean updateDppQualityTaskStatus(DppQualityTaskSaveReqVO daDiscoveryTask) {
+        DppQualityTaskDO current = qualitySchedule.lock(daDiscoveryTask.getId());
+        if (qualitySchedule.managed(current)) {
+            qualitySchedule.change(current,daDiscoveryTask.getStatus(),current.getCycle());
+            return true;
+        }
         DppQualityTaskRespVO dppQualityTaskById = this.getDaDiscoveryTaskById(daDiscoveryTask.getId());
         String daDiscoveryTaskStatus = daDiscoveryTask.getStatus();
 
@@ -582,6 +605,11 @@ public class DppQualityTaskServiceImpl  extends ServiceImpl<DppQualityTaskMapper
 
     @Override
     public boolean updateDaDiscoveryTaskCronExpression(DppQualityTaskSaveReqVO daDiscoveryTask) {
+        DppQualityTaskDO current = qualitySchedule.lock(daDiscoveryTask.getId());
+        if (qualitySchedule.managed(current)) {
+            qualitySchedule.change(current,current.getStatus(),daDiscoveryTask.getCycle());
+            return true;
+        }
         DppQualityTaskRespVO dppQualityTaskById = this.getDppQualityTaskById(daDiscoveryTask.getId());
         Long systemJobId = dppQualityTaskById.getSystemJobId();
         if(systemJobId != null){
