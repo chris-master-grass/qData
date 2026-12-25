@@ -210,10 +210,19 @@ final class AnalysisQuery {
         String query="SELECT c.*";
         String join="";
         if (comparison) {
-            if (time) dimensions.set(0,dimensions.get(0).replace(date,"DATE_ADD("+date+", INTERVAL "+shift+")"));
+            // Keep daily buckets distinct. MySQL clamps month-end and leap-day arithmetic.
+            boolean daily=time && "DAY".equals(plan.path("grain").asText());
+            if (time && !daily) dimensions.set(0,dimensions.get(0).replace(date,"DATE_ADD("+date+", INTERVAL "+shift+")"));
             String previous=aggregate(dimensions,metrics,from,date,prevStart,prevEnd);
-            join=" LEFT JOIN ("+previous+") p ON "+(groups.isEmpty() ? "1=1" :
-                    groups.stream().map(g->"c."+g+" <=> p."+g).collect(Collectors.joining(" AND ")));
+            List<String> conditions=new ArrayList<>();
+            for (String g:groups) {
+                if (daily && g.equals("g0")) {
+                    String prior="DATE_SUB(c.g0, INTERVAL "+shift+")";
+                    conditions.add("p.g0 = "+prior);
+                    conditions.add("DATE_ADD("+prior+", INTERVAL "+shift+") = c.g0");
+                } else conditions.add("c."+g+" <=> p."+g);
+            }
+            join=" LEFT JOIN ("+previous+") p ON "+(conditions.isEmpty()?"1=1":String.join(" AND ",conditions));
             for (int i=0;i<metrics.size();i++) {
                 query+=", p.m"+i+" AS p"+i;
                 measures.add("p"+i);

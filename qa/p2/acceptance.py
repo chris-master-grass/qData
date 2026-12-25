@@ -88,7 +88,7 @@ def run():
                     raise
                 time.sleep(1)
 
-        for path in ["qa/p2/before.sql", "qa/p2/basin.sql", "sql/changes/metadata/mysql/20261224_P1_D2_02.sql", "sql/changes/metadata/mysql/20261224_P1_D2_03.sql"]:
+        for path in ["qa/p2/before.sql", "qa/p2/basin.sql", "sql/changes/asset-security/mysql/20261225_P1_FIX_26.sql", "sql/changes/metadata/mysql/20261224_P1_D2_02.sql", "sql/changes/metadata/mysql/20261224_P1_D2_03.sql"]:
             sql(Path(path).read_text())
         sql("ALTER TABLE mc_table_log AUTO_INCREMENT=71001; ALTER TABLE mc_table AUTO_INCREMENT=9101;")
         sql(f"""CREATE USER 'coordinator'@'%' IDENTIFIED BY '{env["P2_PASS"]}';

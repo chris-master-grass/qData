@@ -1896,12 +1896,13 @@ public class DaAssetServiceImpl extends ServiceImpl<DaAssetMapper, DaAssetDO> im
         Map<Long, String> fields = new HashMap<>();
         Set<String> names = new HashSet<>();
         for (DaAssetColumnDO col : cols) {
-            if (col.getId() == null || StringUtils.isBlank(col.getColumnName()) || !names.add(col.getColumnName())
+            if (!Boolean.TRUE.equals(col.getValidFlag()) || col.getId() == null || StringUtils.isBlank(col.getColumnName()) || !names.add(col.getColumnName())
                     || fields.put(col.getId(), col.getColumnName()) != null) {
                 throw previewMappingError();
             }
         }
         if (fields.isEmpty()) throw previewMappingError();
+        if (daAssetColumnMapper.countResolvedFields(assetId) != fields.size()) return null;
 
         // Check both sides of the binding, including dangling and cross-asset references.
         List<DgDesensitizeAssetcolumnDO> bindings = dgDesensitizeAssetcolumnService.list(
@@ -1912,7 +1913,7 @@ public class DaAssetServiceImpl extends ServiceImpl<DaAssetMapper, DaAssetDO> im
         for (DgDesensitizeAssetcolumnDO binding : bindings) {
             String field = fields.remove(binding.getAssetcolumnId());
             Long categoryId = binding.getDataCategoryId();
-            if (field == null || !assetId.equals(binding.getAssetId()) || categoryId == null
+            if (field == null || !assetId.equals(binding.getAssetId()) || categoryId == null || categoryId <= 0
                     || !Boolean.TRUE.equals(binding.getValidFlag())) {
                 return null;
             }

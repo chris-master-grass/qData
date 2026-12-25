@@ -17,3 +17,5 @@ SOURCE /opt/qdata/asset-security/mysql/20261224_P1_D6_03.sql;
 SOURCE /opt/qdata/data-service/mysql/20261224_P1_D4_02.sql;
 SOURCE /opt/qdata/asset-security/mysql/20261224_P1_D6_02_enable.sql;
 SOURCE /opt/qdata/data-service/mysql/20261225_P1_FIX_07.sql;
+SOURCE /opt/qdata/asset-security/mysql/20261225_P1_FIX_26.sql;
+SOURCE /opt/qdata/metadata/mysql/20261225_P1_FIX_28.sql;

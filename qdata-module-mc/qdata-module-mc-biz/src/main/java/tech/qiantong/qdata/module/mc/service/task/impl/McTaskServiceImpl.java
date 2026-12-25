@@ -13,6 +13,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Propagation;
 import tech.qiantong.qdata.common.constant.HttpStatus;
 import tech.qiantong.qdata.common.constant.ScheduleConstants;
 import tech.qiantong.qdata.common.core.domain.BatchDeleteCheck;
@@ -602,16 +603,20 @@ public class McTaskServiceImpl extends ServiceImpl<McTaskMapper, McTaskDO> imple
     }
 
     @Override
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public boolean runDaDiscoveryTask(Long taskId) {
+        return runDaDiscoveryTask(taskId, null);
+    }
 
+    @Override
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public boolean runDaDiscoveryTask(Long taskId, Long workflowInstanceId) {
         String redisKey = buildRunLockKey(taskId);
-        if (!acquireRunLock(redisKey)) {
-            throw new RuntimeException(MessageUtils.messageEn("mc.error.task.running"));
-        }
-
         McTaskRespVO task = loadTask(taskId);
-
-        McTaskInstanceDO instance = createTaskInstance(task);
+        // Only serialize admission. Never hold a task row lock while contacting the source.
+        McTaskInstanceDO instance = mcTableTxService.runInNewTx(() ->
+                claimRun(task, workflowInstanceId, redisKey));
+        if ("9".equals(instance.getStatus())) return true;
         Long instanceId = instance.getId();
 
         // ⚠️ Start here: logs must be ensured
@@ -645,7 +650,6 @@ public class McTaskServiceImpl extends ServiceImpl<McTaskMapper, McTaskDO> imple
             safeLog(instanceId, taskId, MessageUtils.messageEn("mc.log.task.success"));
             return true;
         } catch (Exception e) {
-            redisService.delete(redisKey);
             markFail(instance, e);
             safeLog(instanceId, taskId, MessageUtils.messageEn("mc.log.task.failed", e.getMessage()));
             return false;
@@ -677,13 +681,37 @@ public class McTaskServiceImpl extends ServiceImpl<McTaskMapper, McTaskDO> imple
         return true;
     }
 
-    private boolean acquireRunLock(String redisKey) {
-        String status = redisService.get(redisKey);
-        if (StringUtils.isNotBlank(status) && "1".equals(status)) {
-            return false;
+    private McTaskInstanceDO claimRun(McTaskRespVO task, Long workflowId, String redisKey) {
+        Long taskId = task.getId();
+        if (mcTaskMapper.selectOne(new QueryWrapper<McTaskDO>().eq("id",taskId).last("FOR UPDATE")) == null)
+            throw new IllegalStateException("采集任务不存在");
+        McTaskInstanceDO run = workflowId == null ? null : mcTaskInstanceService.getOne(
+                new QueryWrapper<McTaskInstanceDO>().eq("task_id",taskId).eq("workflow_instance_id",workflowId));
+        if (run != null && "9".equals(run.getStatus())) return run;
+        if (!checkTaskRunLock(redisKey) || mcTaskInstanceService.count(new QueryWrapper<McTaskInstanceDO>()
+                .eq("task_id",taskId).eq("status","1")
+                .ge("start_time",new Date(System.currentTimeMillis() - java.util.concurrent.TimeUnit.HOURS.toMillis(12)))) > 0) {
+            throw new IllegalStateException(MessageUtils.messageEn("mc.error.task.running"));
+        }
+        if (run == null) {
+            run = createTaskInstance(task);
+            run.setWorkflowInstanceId(workflowId);
+            mcTaskInstanceService.createMcTaskInstance(run);
+        } else {
+            // Reuse the internal id so the per-table snapshot key still recognizes committed tables.
+            run.setStatus("1");
+            run.setFailCause("");
+            run.setStartTime(new Date());
+            run.setEndTime(null);
+            run.setDuration(0L);
+            if (!mcTaskInstanceService.update(new LambdaUpdateWrapper<McTaskInstanceDO>()
+                    .eq(McTaskInstanceDO::getId,run.getId()).set(McTaskInstanceDO::getEndTime,null)
+                    .set(McTaskInstanceDO::getStatus,"1").set(McTaskInstanceDO::getFailCause,"")
+                    .set(McTaskInstanceDO::getStartTime,run.getStartTime()).set(McTaskInstanceDO::getDuration,0L)))
+                throw new IllegalStateException("采集重试登记失败");
         }
         redisService.set(redisKey, "1", 60 * 60 * 12);
-        return true;
+        return run;
     }
 
     private McTaskInstanceDO createTaskInstance(McTaskRespVO task) {
@@ -716,9 +744,6 @@ public class McTaskServiceImpl extends ServiceImpl<McTaskMapper, McTaskDO> imple
             instance.setValidFlag(Boolean.FALSE);
         }
 
-        Long mcTaskInstance = mcTableTxService.runInNewTx(() -> mcTaskInstanceService.createMcTaskInstance(instance));
-//        Long mcTaskInstance = mcTaskInstanceService.createMcTaskInstance(instance);
-        instance.setId(mcTaskInstance);
         return instance;
     }
 
@@ -736,7 +761,7 @@ public class McTaskServiceImpl extends ServiceImpl<McTaskMapper, McTaskDO> imple
         instance.setStatus("9");
         instance.setEndTime(new Date());
         instance.setDuration((instance.getEndTime().getTime() - instance.getStartTime().getTime()) / 1000);
-        mcTaskInstanceService.updateById(instance);
+        if (!mcTaskInstanceService.updateById(instance)) throw new IllegalStateException("采集状态未提交");
     }
 
 
@@ -745,7 +770,7 @@ public class McTaskServiceImpl extends ServiceImpl<McTaskMapper, McTaskDO> imple
         instance.setFailCause(e.getMessage());
         instance.setEndTime(new Date());
         instance.setDuration((instance.getEndTime().getTime() - instance.getStartTime().getTime()) / 1000);
-        mcTaskInstanceService.updateById(instance);
+        if (!mcTaskInstanceService.updateById(instance)) throw new IllegalStateException("采集状态未提交");
     }
 
     private void finalizeTask(String redisKey, McTaskInstanceDO instance) {

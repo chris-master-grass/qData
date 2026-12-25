@@ -32,6 +32,15 @@ def rehearse(cid):
     for name in BASELINE: sql((ROOT/name).read_text())
     verify(sql,False)
     require(not ensure(sql) and ensure(sql, True) and ensure(sql, True), 'Baseline upgrade and replay')
+    for key in ('FIX_28','FIX_26'):
+        path=STEPS[key]
+        sql((path.parent/'rollback'/path.name).read_text())
+        sql(f"DELETE FROM qa_release_ledger WHERE step='{key}'")
+    try: ensure(sql)
+    except RuntimeError as e: require('FIX_26 pending' in str(e),'Expected previous P1 installation')
+    else: raise AssertionError('Missing field policy accepted')
+    require(ensure(sql,True) and ensure(sql),'Existing P1 database upgrade')
+    print('FIX-26/28 existing P1 upgrade and replay OK')
     path=STEPS['FIX_07']
     sql((path.parent/'rollback'/path.name).read_text())
     sql("DELETE FROM qa_release_ledger WHERE step='FIX_07'")
@@ -50,7 +59,7 @@ def rehearse(cid):
     preflight(sql)
     require(upgrade(sql)==list(STEPS) and not upgrade(sql),'Fresh deployment replay failed')
     rollback(sql)
-    print('fresh installation, eleven steps, replay and downgrade OK')
+    print('fresh installation, thirteen steps, replay and downgrade OK')
     sql("""INSERT INTO ai_chat_message(conversation_id,user_id,type,content)
         VALUES(4103,1,'1','青溪断面上周的平均水位是多少？'),(4103,1,'2','{"result":"3.20 m"}')""")
     backup=run('mysqldump -uroot --hex-blob --single-transaction --no-tablespaces --set-gtid-purged=OFF qdata')

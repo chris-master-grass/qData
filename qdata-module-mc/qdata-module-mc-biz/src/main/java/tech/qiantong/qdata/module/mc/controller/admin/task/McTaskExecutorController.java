@@ -6,6 +6,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import tech.qiantong.qdata.common.core.controller.BaseController;
 import tech.qiantong.qdata.common.core.domain.CommonResult;
@@ -38,13 +39,14 @@ public class McTaskExecutorController extends BaseController {
      * @return execution result
      */
     @PutMapping("/runExecuteTask/{id}")
-    public ResponseEntity<CommonResult<String>> runExecuteTask(@PathVariable("id") Long id) {
-        if (id == null || id <= 0) {
+    public ResponseEntity<CommonResult<String>> runExecuteTask(@PathVariable("id") Long id,
+            @RequestParam(value="instanceId", required=false) String instanceId) {
+        if (id == null || id <= 0 || instanceId == null || !instanceId.matches("[1-9][0-9]{0,17}")) {
             return ResponseEntity.badRequest().body(CommonResult.error(400,
                     MessageUtils.message("mc.task.execute.id.format.error", id)));
         }
         try {
-            if (mcTaskService.runDaDiscoveryTask(id)) {
+            if (mcTaskService.runDaDiscoveryTask(id, Long.valueOf(instanceId))) {
                 return ResponseEntity.ok(CommonResult.success(MessageUtils.message("mc.task.execute.success", id)));
             }
         } catch (RuntimeException failure) {

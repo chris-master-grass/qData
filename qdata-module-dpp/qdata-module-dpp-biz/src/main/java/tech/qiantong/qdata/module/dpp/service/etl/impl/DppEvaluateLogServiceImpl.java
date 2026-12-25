@@ -253,45 +253,24 @@ public class DppEvaluateLogServiceImpl  extends ServiceImpl<DppEvaluateLogMapper
         if(dppEvaluateDimStatVOS.isEmpty()){
             return new ArrayList<>();
         }
-        DppQualityLogDO dppQualityLogDO = dppQualityLogService.selectPrevLogByIdWithWrapper(id);
-        if(dppQualityLogDO == null){
-            for (DppEvaluateLogStatisticsVO vo : dppEvaluateDimStatVOS) {
-                vo.setTrendType(3L);
+        DppQualityLogDO current = dppQualityLogService.getDppQualityLogById(id);
+        if (current == null || !Boolean.TRUE.equals(current.getValidFlag())) return Collections.emptyList();
+        boolean success = "0".equals(current.getSuccessFlag());
+        DppQualityLogDO previous = success ? dppQualityLogService.selectPrevLogByIdWithWrapper(id) : null;
+        Map<String, BigDecimal> baseline = new HashMap<>();
+        if (previous != null) {
+            for (DppEvaluateLogStatisticsVO row : dppEvaluateLogMapper.selectDimStatsByTaskLogId(previous.getId())) {
+                if (row.getDimensionType() != null && row.getProportion() != null)
+                    baseline.put(String.valueOf(row.getDimensionType()), row.getProportion());
             }
-            return dppEvaluateDimStatVOS;
         }
-        List<DppEvaluateLogStatisticsVO> prevList = dppEvaluateLogMapper.selectDimStatsByTaskLogId(dppQualityLogDO.getId());
-        if(prevList == null || prevList.isEmpty()){
-            for (DppEvaluateLogStatisticsVO vo : dppEvaluateDimStatVOS) {
-                vo.setTrendType(3L);
-            }
-            return dppEvaluateDimStatVOS;
-        }
-
-        // 4) Previous “problem proportion” baseline keyed by dimension
-        Map<String, BigDecimal> prevProportionMap = new HashMap<>(prevList.size() * 2);
-        for (DppEvaluateLogStatisticsVO vo : prevList) {
-            BigDecimal val = vo.getProportion() == null ? BigDecimal.ZERO : vo.getProportion();
-            prevProportionMap.put(String.valueOf(vo.getDimensionType()), val);
-        }
-
-        for (DppEvaluateLogStatisticsVO vo : dppEvaluateDimStatVOS) {
-            String dim = String.valueOf(vo.getDimensionType());
-            BigDecimal curProportion = vo.getProportion() == null ? BigDecimal.ZERO : vo.getProportion();
-            BigDecimal prevProportion = prevProportionMap.get(dim);
-
-            if (prevProportion == null) {
-                vo.setTrendType(3L);
-                continue;
-            }
-
-            int cmp = curProportion.compareTo(prevProportion);
-            if (cmp > 0) {
-                vo.setTrendType(1L);
-            } else if (cmp < 0) {
-                vo.setTrendType(2L);
-            } else {
-                vo.setTrendType(3L);
+        for (DppEvaluateLogStatisticsVO row : dppEvaluateDimStatVOS) {
+            if (!success) row.setProportion(null);
+            BigDecimal prior = baseline.get(String.valueOf(row.getDimensionType()));
+            row.setTrendType(-1L);
+            if (prior != null && row.getProportion() != null) {
+                int cmp = row.getProportion().compareTo(prior);
+                row.setTrendType(cmp > 0 ? 1L : cmp < 0 ? 2L : 3L);
             }
         }
         return dppEvaluateDimStatVOS;
@@ -456,11 +435,11 @@ public class DppEvaluateLogServiceImpl  extends ServiceImpl<DppEvaluateLogMapper
             DppEvaluateLogRespVO bean = BeanUtils.toBean(dppEvaluateLogDO, DppEvaluateLogRespVO.class);
             Long total = bean.getTotal();
             Long problemTotal = bean.getProblemTotal();
-            bean.setProportion(BigDecimal.ZERO);
-            if (total != null && total > 0 && problemTotal != null) {
-                BigDecimal bigDecimal = new BigDecimal(problemTotal).divide(new BigDecimal(total) , 5, RoundingMode.HALF_UP);
-                BigDecimal subtract = bigDecimal.multiply(new BigDecimal(100));
-                bean.setProportion(subtract.setScale(2 , RoundingMode.HALF_UP));
+            bean.setProportion(null);
+            if ("0".equals(dppQualityLogById.getSuccessFlag()) && Boolean.TRUE.equals(dppQualityLogById.getValidFlag())
+                    && total != null && total > 0 && problemTotal != null && problemTotal >= 0 && problemTotal <= total) {
+                bean.setProportion(BigDecimal.valueOf(problemTotal).movePointRight(2)
+                        .divide(BigDecimal.valueOf(total), 2, RoundingMode.HALF_UP));
             }
 
             if (dppQualityTaskObjRespVO != null) {

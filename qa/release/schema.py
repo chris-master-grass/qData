@@ -2,7 +2,7 @@
 import argparse
 import re
 import subprocess
-from migrations import BASELINE, ROOT, STEPS, require, sha256, verify, preflight, upgrade, workflow_ready
+from migrations import BASELINE, ROOT, STEPS, require, sha256, verify, preflight, upgrade, EXTENSIONS
 
 
 def check_files():
@@ -26,8 +26,8 @@ def inspect(sql):
     installed = sql("""SELECT COUNT(*) FROM information_schema.tables
         WHERE table_schema=DATABASE() AND table_name='ds_output_review'""") == '1'
     verify(sql, installed)
-    workflow = workflow_ready(sql)
-    require(not workflow or installed, "Missing review schema")
+    ready = {key: check(sql) for key,check in EXTENSIONS.items()}
+    require(not any(ready.values()) or installed, "Missing review schema")
     if installed:
         # Validate the bindings as well as their total. A swapped key can silently run a different check.
         for key, path in STEPS.items():
@@ -45,7 +45,7 @@ def inspect(sql):
                AND table_name='qa_release_ledger'""") == '1':
         for key, path in STEPS.items():
             record = sql(f"SELECT digest,state FROM qa_release_ledger WHERE step='{key}'")
-            expected = [sha256(path.read_bytes()).hexdigest(), 'applied'] if installed and (key!="FIX_07" or workflow) else []
+            expected = [sha256(path.read_bytes()).hexdigest(), 'applied'] if installed and ready.get(key,True) else []
             require(record.split() == expected, 'Incomplete or changed migration ' + key)
     return installed
 
@@ -53,18 +53,20 @@ def inspect(sql):
 def ensure(sql, apply=False):
     check_files()
     if inspect(sql):
-        if workflow_ready(sql):
-            return True
+        pending = [key for key,check in EXTENSIONS.items() if not check(sql)]
+        if not pending: return True
         if not apply:
-            raise RuntimeError("FIX_07 pending. Back up and stop writers before --apply")
-        path = STEPS["FIX_07"]
+            raise RuntimeError(pending[0]+" pending. Back up and stop writers before --apply")
         ledger = sql("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='qa_release_ledger'") == "1"
-        if ledger:
-            sql(f"INSERT INTO qa_release_ledger VALUES('FIX_07','{sha256(path.read_bytes()).hexdigest()}','running')")
-        sql(path.read_text())
-        if ledger:
-            sql("UPDATE qa_release_ledger SET state='applied' WHERE step='FIX_07'")
-        return inspect(sql) and workflow_ready(sql)
+        for key in pending:
+            path = STEPS[key]
+            if ledger:
+                sql(f"INSERT INTO qa_release_ledger VALUES('{key}','{sha256(path.read_bytes()).hexdigest()}','running')")
+            sql(path.read_text())
+            require(EXTENSIONS[key](sql), "Missing "+key)
+            if ledger:
+                sql(f"UPDATE qa_release_ledger SET state='applied' WHERE step='{key}'")
+        return inspect(sql)
     if not apply:
         return False
     preflight(sql)
@@ -92,6 +94,6 @@ if __name__ == '__main__':
     try:
         if not ensure(run, args.apply):
             raise SystemExit('BASELINE: 8 rules. Stop writers and back up before upgrade.')
-        print('P1 ready: 7 columns, 20 strategies, indexes, API mapping and scene verified')
+        print('P1 ready: 20 strategies, indexes, API mapping, field policy and workflow keys verified')
     except RuntimeError as exc:
         raise SystemExit('STOP: ' + str(exc))

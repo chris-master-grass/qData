@@ -94,6 +94,8 @@ public interface IMcTaskService extends IService<McTaskDO> {
      */
     boolean runDaDiscoveryTask(Long taskId);
 
+    boolean runDaDiscoveryTask(Long taskId, Long workflowInstanceId);
+
     /**
      * Get real-time collection range
      *

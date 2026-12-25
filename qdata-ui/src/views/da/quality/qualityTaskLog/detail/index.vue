@@ -140,8 +140,8 @@
                             :show-overflow-tooltip="{effect: 'light'}">
                             <template #default="scope">
                                 {{
-                                    (scope.row.problemTotal != -1 && scope.row.problemTotal != null)
-                                        ? `${scope.row.problemTotal} /${td('da.qualityTaskLog.detail.problemTotalUnit')} ${scope.row.proportion ?? '-'}%`
+                                    (scope.row.proportion != null)
+                                        ? `${scope.row.problemTotal} /${td('da.qualityTaskLog.detail.problemTotalUnit')} ${scope.row.proportion}%`
                                         : '-'
                                 }}
                             </template>

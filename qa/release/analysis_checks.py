@@ -163,11 +163,40 @@ def run(sql,stack,admin,guest,server,start,port,password,url):
     require('没有可比基期' in ask('改为环比')[0]['msg'],'No baseline')
     ask('改为环比',False,False)
     print('P1-FIX-17 OK context, exclusions, previous period, prior year and reset')
+    sql('''INSERT INTO basin.river_day VALUES
+        ('南桥','01','2023-02-28',4.30,7),('南桥','01','2024-02-28',4.42,5),
+        ('南桥','01','2024-02-29',4.48,9),('南桥','01','2025-01-28',4.30,1),
+        ('南桥','01','2025-01-29',4.40,2),('南桥','01','2025-01-30',4.52,4),
+        ('南桥','01','2025-01-31',4.65,8),('南桥','01','2025-02-28',4.54,3),
+        ('南桥','01','2025-03-28',4.43,6),('南桥','01','2025-03-31',4.31,0)''')
+    for question,start_day,end_day,compare,expected in [
+        ('二月逐日降雨环比','2025-02-01','2025-02-28','PREVIOUS',{'2025-02-28':1}),
+        ('三月逐日降雨环比','2025-03-01','2025-03-31','PREVIOUS',{'2025-03-28':3,'2025-03-31':None}),
+        ('二月逐日降雨同比','2025-02-01','2025-02-28','YEAR',{'2025-02-28':5}),
+        ('闰年逐日降雨同比','2024-02-28','2024-02-29','YEAR',{'2024-02-28':7,'2024-02-29':None}),
+        ('近两日降雨环比','2025-01-30','2025-01-31','PREVIOUS',{'2025-01-30':1,'2025-01-31':2})]:
+        PLANS[question]=dict(reset=True,metrics=[TOTAL],window=dict(WINDOW,start=start_day,end=end_day),
+                             grain='DAY',compare=compare)
+        result=ask(question,context=False)[0]['detailData']['list']
+        require({r['g0']:r.get('p0') for r in result}==expected,question+' '+str(result))
+    print('P1-FIX-24 OK 28/31-day months, leap day in both directions, rolling period')
     query=f'?conversationId={cid}&messageId={mid}'
     def allowed(): return call('message/verify'+query).get('data') is True
     def export(): return call('message/exportDetailData'+query,raw=True).startswith(b'PK')
     require(allowed() and export(),'Authorized download')
     require(not call('message/verify'+query,user=guest).get('data'),'Guest download')
+    sql("""INSERT INTO da_asset(id,name,cat_code,datasource_id,table_name,table_comment,data_count,field_count,
+         status,valid_flag,del_flag,source,type,create_type,table_type,table_id)
+         VALUES(87,'青溪河道日测','A04A03',7,'river_day','河道日测',40,5,2,1,0,3,1,2,1,87);
+         INSERT INTO da_asset_column(asset_id,column_name,column_type,sensitive_level_id,valid_flag,del_flag)
+         VALUES(87,'RAIN','DECIMAL',3,1,0)""")
+    require(not allowed() and not export(),'Level-only classification ignored')
+    require(not call(f'message/list-by-conversation-id?conversationId={cid}').get('data'),'Classified history')
+    require([d['id'] for d in call('conversation/catalog')['data']]==['88'],'Classified dataset listed')
+    ask('各站平均水位前三名',False)
+    sql("UPDATE da_asset_column SET sensitive_level_id=NULL WHERE asset_id=87")
+    require(allowed() and export(),'Classification not restored')
+    print('P1-FIX-26 OK dynamic list, history, question, download and recovery')
     sql("DELETE FROM ai_analysis_role WHERE dataset_id=87")
     require(not allowed() and not export() and not call('conversation/myList').get('data'),'Revoked role')
     require(not call(f'message/list-by-conversation-id?conversationId={cid}').get('data'),'History denied')

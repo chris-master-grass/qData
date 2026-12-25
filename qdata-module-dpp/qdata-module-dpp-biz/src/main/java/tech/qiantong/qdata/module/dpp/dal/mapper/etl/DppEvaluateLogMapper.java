@@ -69,10 +69,11 @@ public interface DppEvaluateLogMapper extends BaseMapperX<DppEvaluateLogDO> {
                     "    SUM(t.TOTAL)                AS total, " +
                     "    SUM(t.PROBLEM_TOTAL)        AS problemTotal, " +
                     "    CASE " +
-                    "        WHEN SUM(t.TOTAL) > 0 " +
+                    "        WHEN SUM(t.TOTAL) > 0 AND MIN(CASE WHEN t.TOTAL >= 0 " +
+                    "             AND t.PROBLEM_TOTAL BETWEEN 0 AND t.TOTAL THEN 1 ELSE 0 END) = 1 " +
                     "        THEN ROUND(CAST(SUM(t.PROBLEM_TOTAL) AS DECIMAL(18,6)) * 100 " +
                     "                   / CAST(SUM(t.TOTAL) AS DECIMAL(18,6)), 2) " +
-                    "        ELSE 0 " +
+                    "        ELSE NULL " +
                     "    END                         AS proportion, " +
                     "    NULL                        AS trendType " +
                     "FROM DPP_EVALUATE_LOG t " +

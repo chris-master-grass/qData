@@ -21,6 +21,7 @@ class HistoryProbe {
     public static void main(String[] args) {
         var db=mock(JdbcTemplate.class);
         when(db.queryForObject(anyString(),eq(Integer.class),eq(71L),eq(301L),eq(12L))).thenReturn(1);
+        when(db.queryForObject(anyString(),eq(Integer.class),eq("12"),anyBoolean())).thenReturn(0);
         var scope=new ObservationScope(db);
         setField(scope,"allowedProject",71L);
         setField(scope,"allowedSource",12L);

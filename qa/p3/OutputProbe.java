@@ -102,6 +102,7 @@ class OutputProbe {
         var bindings=mock(IDgDesensitizeAssetcolumnService.class);
         var binding=new DgDesensitizeAssetcolumnDO();binding.setAssetId(4L);binding.setAssetcolumnId(20L);
         binding.setValidFlag(true);binding.setDataCategoryId(51L);
+        when(fields.countResolvedFields(anyLong())).thenReturn(2);
         when(fields.findByAssetId(4L)).thenReturn(List.of(col(20L,"station_code"),col(21L,"water_level_m")));
         when(bindings.list(any())).thenReturn(List.of(binding));
         setField(assets,"daAssetColumnMapper",fields);setField(assets,"dgDesensitizeAssetcolumnService",bindings);

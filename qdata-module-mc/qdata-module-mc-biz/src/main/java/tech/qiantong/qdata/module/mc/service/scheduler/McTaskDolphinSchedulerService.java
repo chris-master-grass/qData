@@ -55,7 +55,6 @@ public class McTaskDolphinSchedulerService {
     public String createTaskDefinition(String taskName, Long taskId) {
         TaskSaveReqInput input = new TaskSaveReqInput();
         input.setName(taskName + StringUtils.generateRandomString());
-        input.addHttpParam("id", "BODY", String.valueOf(taskId));
         input.setId(taskId);
 
         ProcessDefinition definition = this.createProcessDefinition(input);
@@ -76,7 +75,6 @@ public class McTaskDolphinSchedulerService {
     public String updateTaskDefinition(String taskName, Long taskId, String taskCode, String nodeCode) {
         TaskSaveReqInput input = new TaskSaveReqInput();
         input.setName(taskName + StringUtils.generateRandomString());
-        input.addHttpParam("id", "BODY", String.valueOf(taskId));
         input.setId(taskId);
         input.setTaskCode(taskCode);
         input.setNodeCode(nodeCode);

@@ -80,7 +80,6 @@ public class FlowProbe implements Job {
         var rows=jdbc.queryForList("SELECT * FROM inspection_result WHERE run_id=7402 ORDER BY id");
         if(env.containsKey("P4_REPORT")) java.nio.file.Files.writeString(java.nio.file.Path.of(env.get("P4_REPORT")),
             com.alibaba.fastjson2.JSON.toJSONString(rows));
-        jdbc.execute("CREATE TABLE da_asset(id BIGINT PRIMARY KEY,type CHAR(1),datasource_id BIGINT,table_name VARCHAR(50),field_count BIGINT,data_count BIGINT,del_flag CHAR(1),update_time DATETIME,update_by VARCHAR(40),updater_id BIGINT)");
         jdbc.update("INSERT INTO da_asset(id,type,datasource_id,table_name,field_count,data_count,del_flag) VALUES(25,1,12,'warnings',2,0,0)");
         jdbc.execute("CREATE TABLE warnings(id INT PRIMARY KEY,alarm_level INT)");
         jdbc.update("INSERT INTO warnings VALUES(1,2)");

@@ -25,7 +25,7 @@ public class McTaskConverter {
 
     private static String defaultURL;
 
-    @Value("${ds.mc_url:}")
+    @Value("${QDATA_MC_CALLBACK_URL:${ds.mc_url:}}")
     private void setDefaultURL(String defaultURL) {
         McTaskConverter.defaultURL = defaultURL;
     }
@@ -101,7 +101,11 @@ public class McTaskConverter {
         taskParams.put("httpBody", HTTP_BODY);  // Default HTTP body is empty
         taskParams.put("httpCheckCondition", HTTP_CHECK_CONDITION);  // Default check condition
         taskParams.put("httpParams", input.getHttpParams());  // Use the httpParams passed in
-        taskParams.put("url", defaultURL + "/"+ String.valueOf(input.getId()));  // Default URL
+        // Node retries share the workflow id even if DolphinScheduler replaces the task instance.
+        taskMap.put("failRetryTimes", 2);
+        taskMap.put("failRetryInterval", 1);
+        taskParams.put("url", defaultURL.replaceFirst("/+$", "") + "/" + input.getId()
+                + "?instanceId=${system.workflow.instance.id}");
         taskParams.put("condition", CONDITION);  // The default condition is empty
         taskParams.put("connectTimeout", CONNECT_TIMEOUT);  // Default connection timeout 60000ms
         taskParams.put("socketTimeout", SOCKET_TIMEOUT);  // Default socket timeout 60000ms

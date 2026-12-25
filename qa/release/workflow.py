@@ -38,6 +38,11 @@ def reviews(sql, stack, admin, guest):
     info = call(prefix+'review')
     decision = dict(revision=info['revision'],approve=True)
     call(prefix+'decision',decision,ok=False,token=guest)
+    level="UPDATE da_asset_column SET sensitive_level_id={} WHERE asset_id=76 AND column_name='water_level_m'"
+    sql(level.format(3))
+    try: call(prefix+'decision',decision,ok=False)
+    finally: sql(level.format('NULL'))
+    require(call(prefix+'review')['history'][0]['action']=='SUBMITTED','Approval was not rolled back')
     call(prefix+'decision',decision)
     info = call(prefix+'review')
     version = info['history'][0]['policyVersion']
@@ -45,6 +50,9 @@ def reviews(sql, stack, admin, guest):
     require(len(call('api/serviceTesting',draft))==3,'Approved preview')
     print('FIX-07 mapping, missing field, permission and history OK')
     sql(f"INSERT INTO att_client_api_rel(client_id,api_id,pv_flag,status,valid_flag,del_flag) VALUES(7801,{key},1,1,1,0)")
+    sql(level.format(3))
+    try: call(release,ok=False)
+    finally: sql(level.format('NULL'))
     call(release)
     url='/services/v1/api/water/hourly?obs_date=2026-12-01&client_token='+stack.client()
     for _ in range(15):
@@ -60,6 +68,27 @@ def reviews(sql, stack, admin, guest):
     page=call('apiLog/list?pageNum=1&pageSize=10&requestId='+stamp+'&policyVersion='+version)
     require(len(page['rows'])==1 and page['rows'][0]['requestId']==stamp and page['rows'][0]['policyVersion']==version,'Audit linkage')
     print('FIX-09 actual request, policy version and filtered log OK')
+    def blocked():
+        require(not call('api/serviceTesting',draft,ok=False),'Debug disclosed reclassified values')
+        denied=stack.request(url)
+        require(denied['code']==403 and not denied.get('data'),'Previously public API still returned values')
+    sql(level.format(3))
+    try:
+        blocked()
+        for suffix in ('','/export'):
+            denied=stack.request('/da/asset/preview'+suffix,admin,dict(id=76,pageNum=1,pageSize=10,filter='',orderBy=[]))
+            require(denied['code']==601 and not denied.get('data'),'Unbound asset level disclosed')
+    finally: sql(level.format('NULL'))
+    col=sql("SELECT id FROM da_asset_column WHERE asset_id=76 AND column_name='water_level_m'")
+    sql(f"""INSERT INTO dg_desensitize_assetcolumn(asset_id,assetcolumn_id,data_category_id,valid_flag,del_flag)
+            VALUES(76,{col},76,1,0)""")
+    try:
+        blocked()
+        sql(f"UPDATE dg_desensitize_assetcolumn SET valid_flag=0 WHERE assetcolumn_id={col}")
+        blocked()
+    finally: sql(f"DELETE FROM dg_desensitize_assetcolumn WHERE assetcolumn_id={col}")
+    require(len(call('api/serviceTesting',draft))==3 and stack.request(url)['code']==200,'Restored public policy')
+    print('P1-FIX-25 OK approval, publication, level, active and disabled binding, debug, live, asset and recovery')
     call(f'api/cancel/{key}')
     call(prefix+'decision',dict(approve=False,revision=call(prefix+'review')['revision']))
     call(release,ok=False)
@@ -78,6 +107,9 @@ def reviews(sql, stack, admin, guest):
     call(prefix+'decision',dict(revision=info['revision'],approve=True))
     values=call('api/serviceTesting',masked)
     require(len(values)==3 and all(row['duty_contact']=='025-****0126' for row in values),'Mask mapping ignored')
+    sql("UPDATE dg_desensitize_assetcolumn SET valid_flag=0 WHERE asset_id=76")
+    try: call('api/serviceTesting',masked,ok=False)
+    finally: sql("UPDATE dg_desensitize_assetcolumn SET valid_flag=1 WHERE asset_id=76")
     print('FIX-08 draft, validation, review, release, call, cancel, revoke, new masked version OK')
 
 

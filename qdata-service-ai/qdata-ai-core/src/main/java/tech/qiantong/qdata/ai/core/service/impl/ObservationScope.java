@@ -113,6 +113,12 @@ public class ObservationScope {
             WHERE p.id=? AND p.valid_flag='1' AND p.del_flag='0' AND u.user_id=? AND d.id=?
             """, Integer.class, project, user, source);
         if (matched == null || matched < 1) throw denied();
+        Integer restricted = metadata.queryForObject("""
+            SELECT COUNT(*) FROM dg_field_policy WHERE source_id=? AND policy_category<>0 AND
+                ((table_name='water_observation' AND column_name IN ('station_code','obs_date','water_level_m'))
+                 OR (? AND table_name='station_registry' AND column_name IN ('station_code','district','active_flag')))
+            """, Integer.class, source.toString(), withDistrict(dimensions));
+        if (restricted == null || restricted != 0) throw denied();
     }
 
     public void requireCurrent(tech.qiantong.qdata.module.ai.dal.dataobject.chat.AiChatConversationDO conversation,Long actor) {

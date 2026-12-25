@@ -158,6 +158,9 @@
       "tableName"
     ],
     "callback": "QDATA_MC_CALLBACK_URL",
+    "request": "PUT /{taskId}?instanceId=${system.workflow.instance.id}",
+    "deliveryKey": ["taskId", "instanceId"],
+    "snapshotScope": "dbId and tableName resolved from task scope by server",
     "quartzSchema": "quartz_basin",
     "acknowledgeAfterCommit": true,
     "onFailure": "record failure and retry with same key"

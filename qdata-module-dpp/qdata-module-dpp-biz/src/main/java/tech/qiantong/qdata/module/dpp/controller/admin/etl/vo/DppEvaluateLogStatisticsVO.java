@@ -54,7 +54,7 @@ public class DppEvaluateLogStatisticsVO {
     // Proportion
     private BigDecimal proportion;
 
-    // Trend 0: Down, 1: Up
+    // -1 unavailable, 1 up, 2 down, 3 unchanged
     private Long trendType;
 
 

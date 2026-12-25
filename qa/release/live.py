@@ -32,7 +32,8 @@ def run(work,cleanup,approved=None):
         require(os.environ.get(key) and all(Path(p).is_absolute() for p in os.environ[key].split(os.pathsep)),
                 'Provide absolute classpath '+key)
     for _ in range(30):
-        offset=18000+secrets.randbelow(10000)
+        # Keep service ports below Linux's ephemeral client range throughout startup.
+        offset=10000+secrets.randbelow(13000)
         try:
             for base in (8080,8083,8087,13306,16379,15673,17687,27018):
                 with socket.socket() as probe: probe.bind(('127.0.0.1',base+offset))
@@ -140,6 +141,10 @@ def run(work,cleanup,approved=None):
     start('main')
     start('quality')
     admin,guest=stack.roles()
+    replay=stack.request('/mc/taskExecutor/runExecuteTask/75?instanceId=881',admin,method='PUT')
+    require(replay['code']==200 and sql("SELECT COUNT(*) FROM mc_task_instance WHERE task_id=75")=='2',
+            'Restart lost callback identity')
+    print('P1-FIX-28 OK replay after main service restart')
     quality.check(sql,stack.request,admin,8083+offset)
     stack.quality(admin)
     client=stack.client()

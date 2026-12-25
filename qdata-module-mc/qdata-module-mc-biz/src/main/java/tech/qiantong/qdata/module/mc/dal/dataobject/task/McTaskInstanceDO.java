@@ -37,6 +37,9 @@ public class McTaskInstanceDO extends BaseEntity {
     /** Collection task id */
     private Long taskId;
 
+    /** DolphinScheduler workflow instance; null for native Quartz runs. */
+    private Long workflowInstanceId;
+
     /** Collection mode */
     private String collectionMode;
 

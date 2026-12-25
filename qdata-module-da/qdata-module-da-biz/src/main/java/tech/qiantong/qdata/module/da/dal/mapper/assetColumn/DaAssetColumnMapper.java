@@ -27,6 +27,8 @@ import tech.qiantong.qdata.module.da.controller.admin.assetColumn.vo.DaAssetColu
 import tech.qiantong.qdata.module.da.dal.dataobject.assetColumn.DaAssetColumnDO;
 import tech.qiantong.qdata.mybatis.core.mapper.BaseMapperX;
 
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
@@ -59,9 +61,13 @@ public interface DaAssetColumnMapper extends BaseMapperX<DaAssetColumnDO> {
     void deleteAssetColumnByAssetId(Long assetId);
 
 
-    /**
-     * Query column attributes by asset details
-     */
+    /** Count only fields whose physical identity and current classification are unambiguous. */
+    @Select("SELECT COUNT(*) FROM da_asset a JOIN da_asset_column c ON c.asset_id=a.id AND c.del_flag='0' " +
+            "JOIN dg_field_policy f ON f.source_id=TRIM(a.datasource_id) AND f.table_name=LOWER(TRIM(a.table_name)) " +
+            "AND f.column_name=LOWER(TRIM(c.column_name)) AND f.policy_category>=0 " +
+            "WHERE a.id=#{assetId} AND a.del_flag='0' AND a.valid_flag='1'")
+    int countResolvedFields(@Param("assetId") Long assetId);
+
     default List<DaAssetColumnDO> findByAssetId(Long assetId) {
         LambdaQueryWrapper<DaAssetColumnDO> queryWrapper = Wrappers.<DaAssetColumnDO>lambdaQuery()
                 .eq(DaAssetColumnDO::getAssetId, assetId)

@@ -1,5 +1,6 @@
 """Mutating checks. Only call with the isolated MySQL adapter used to create fixtures."""
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from time import monotonic, sleep
 from migrations import require
 
@@ -8,19 +9,45 @@ def collect(sql, stack, admin):
         collection_mode,collection_scope,status,valid_flag,del_flag,collect_type)
         VALUES(75,3,'山洪灾害监测预警系统','青溪水文观测采集',7,'MySql',1,2,1,1,0,1)""")
 
-    def capture():
-        result=stack.request('/mc/taskExecutor/runExecuteTask/75',admin,method='PUT')
-        require(result['code']==200,'Collection failed')
+    url='/mc/taskExecutor/runExecuteTask/75'
+    def deliver(instance):
+        return stack.request(url+'?instanceId='+str(instance),admin,method='PUT')['code']
+
+    def snapshot():
         return sql("""SELECT id,snapshot_size FROM mc_table_log
           WHERE task_id=75 AND table_name='water_observation' ORDER BY id DESC LIMIT 1""").split()
 
-    first,size=capture()
+    for bad in ('','0','-1','001','invalid'):
+        require(deliver(bad)==400,'Invalid workflow id accepted')
+    require(stack.request(url,admin,method='PUT')['code']==400,'Missing workflow id accepted')
+    require(sql('SELECT COUNT(*) FROM mc_task_instance WHERE task_id=75')=='0','Unexpected unkeyed run')
+    sql("""ALTER TABLE mc_table_log ADD CONSTRAINT qa_snapshot_fault
+            CHECK (task_id<>75 OR table_name<>'water_observation')""")
+    try:
+        require(deliver(881)!=200,'Acknowledged incomplete collection')
+        failed=sql("SELECT id,status FROM mc_task_instance WHERE task_id=75 AND workflow_instance_id=881").split()
+        require(len(failed)==2 and failed[1]=='2','Failure not persisted')
+        prior=sql("SELECT id FROM mc_table_log WHERE task_id=75 ORDER BY id").split()
+        require(prior,'Expected other committed tables')
+    finally: sql('ALTER TABLE mc_table_log DROP CHECK qa_snapshot_fault')
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        replies=list(pool.map(deliver,[881,881]))
+    require(200 in replies and deliver(881)==200,'Retry or replay rejected')
+    require(sql("SELECT id,status FROM mc_task_instance WHERE task_id=75").split()==[failed[0],'9'],
+            'Retry created another instance')
+    require(set(prior)<=set(sql('SELECT id FROM mc_table_log WHERE task_id=75').split()),'Lost committed tables')
+    first,size=snapshot()
     table=int(sql("SELECT id FROM mc_table WHERE task_id=75 AND table_name='water_observation'"))
     require(size=='4' and stack.request('/mc/table/toggle',admin,dict(id=table,status='1'))['code']==200,
             'Initial release failed')
     sql("""ALTER TABLE basin.water_observation ADD COLUMN duty_contact VARCHAR(32) COMMENT '值守电话';
         UPDATE basin.water_observation SET duty_contact='025-55580126'""")
-    second,size=capture()
+    require(deliver(881)==200 and snapshot()==[first,'4'],'Replay collected later schema')
+    require(deliver(882)==200,'Next workflow failed')
+    second,size=snapshot()
+    require(second!=first and deliver(882)==200 and sql(
+        'SELECT COUNT(*) FROM mc_task_instance WHERE task_id=75')=='2','Duplicate workflow')
+    print('P1-FIX-28 OK invalid keys, partial failure, concurrent retry, replay and next workflow')
     require(size=='5' and sql(f"SELECT version,released_log_id,released_version FROM mc_table WHERE id={table}").split()
             ==['2',first,'1'],'Released version drift')
     stack.metadata(admin,table,first,second)

@@ -54,13 +54,14 @@ public class PreviewProbe {
         for(String name:meta.getStr("columns").split(",")){
             var field=new DaAssetColumnDO();
             field.setAssetId(id);field.setColumnName(name);field.setId(1L+columns.size());
-            field.setPkFlag("0");field.setNullableFlag("1");columns.add(field);
+            field.setValidFlag(true);field.setPkFlag("0");field.setNullableFlag("1");columns.add(field);
             if("STATION_CODE".equals(name) && Set.of(1L,3L,4L,16L).contains(id)){
                 var link=new DgDesensitizeAssetcolumnDO();
                 link.setAssetId(id);link.setAssetcolumnId(field.getId());link.setDataCategoryId(16L);link.setValidFlag(true);
                 bindings.add(link);
             }
         }
+        when(fields.countResolvedFields(id)).thenReturn(columns.size());
         when(fields.findByAssetId(id)).thenReturn(columns);
         when(service.list(any())).thenReturn(bindings);
         when(db.getTableColumns(any(tech.qiantong.qdata.common.database.constants.DbQueryProperty.class),eq(table))).thenReturn(columns.stream().map(DaAssetColumnDO::toDbColumn).toList());

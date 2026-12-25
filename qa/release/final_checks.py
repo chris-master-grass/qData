@@ -54,6 +54,13 @@ def check_model(stack,sql,admin,guest,url):
     listing(admin,'x',403)
     deny(project=2)
     deny(model=77)
+    field="UPDATE da_asset_column SET sensitive_level_id={} WHERE asset_id=76 AND column_name='water_level_m'"
+    sql(field.format(3))
+    try:
+        listing(admin,1,403)
+        deny()
+    finally: sql(field.format('NULL'))
+    print('P1-FIX-26 OK fixed water dataset blocked by unbound level')
     # No prompt is sent to the mismatched address, as the assertion below checks first.
     for change,restore,code in [
         ("UPDATE ai_model SET valid_flag=0 WHERE id=76","UPDATE ai_model SET valid_flag=1 WHERE id=76",200),

@@ -16,6 +16,28 @@ STEPS={name:ROOT/module/"mysql"/("20261224_P1_"+name+".sql") for module,name in 
 
 STEPS['FIX_07']=ROOT/'data-service/mysql/20261225_P1_FIX_07.sql'
 
+STEPS['FIX_26']=ROOT/'asset-security/mysql/20261225_P1_FIX_26.sql'
+STEPS['FIX_28']=ROOT/'metadata/mysql/20261225_P1_FIX_28.sql'
+
+def field_policy_ready(sql):
+    fields=sql("""SELECT GROUP_CONCAT(column_name ORDER BY ordinal_position)
+        FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='dg_field_policy'""")
+    require(fields in ['NULL','source_id,table_name,column_name,policy_category'], 'Partial field policy')
+    if fields=='NULL': return False
+    require(sql("""SELECT COUNT(*) FROM information_schema.views WHERE table_schema=DATABASE()
+        AND table_name='dg_field_policy' AND security_type='INVOKER'""")=='1','Invalid field policy view')
+    return True
+
+def callback_ready(sql):
+    shape=sql("""SELECT (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE()
+        AND table_name='mc_task_instance' AND column_name='workflow_instance_id'
+        AND data_type='bigint' AND is_nullable='YES'),
+        GROUP_CONCAT(column_name ORDER BY seq_in_index) FROM information_schema.statistics
+        WHERE table_schema=DATABASE() AND table_name='mc_task_instance'
+        AND index_name='uq_mc_workflow' AND non_unique=0""").split()
+    require(shape in [['0','NULL'],['1','task_id,workflow_instance_id']], 'Partial callback migration')
+    return shape[0]=='1'
+
 def workflow_ready(sql):
     shape=sql('''SELECT
         (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE()
@@ -29,6 +51,8 @@ def workflow_ready(sql):
             AND table_name='ds_api_log' AND index_name IN ('uq_ds_request','ix_ds_policy'))''').split()
     require(shape in [['0','0','0','0'],['12','2','1','2']], 'Partial API workflow migration')
     return shape[0]=='12'
+
+EXTENSIONS={'FIX_07':workflow_ready,'FIX_26':field_policy_ready,'FIX_28':callback_ready}
 
 def require(condition, message):
     if not condition: raise RuntimeError(message)
@@ -78,13 +102,14 @@ def upgrade(sql):
         sql(f"UPDATE qa_release_ledger SET state='applied' WHERE step='{key}'")
         applied.append(key)
     verify(sql,True)
-    require(workflow_ready(sql),"Missing API workflow")
+    for key,check in EXTENSIONS.items(): require(check(sql),"Missing "+key)
     return applied
 
 def rollback(sql):
     verify(sql,True)
     # DDL implicitly commits. Refuse destructive downgrade before the first change.
     for statement in [
+        "SELECT COUNT(*) FROM mc_task_instance WHERE workflow_instance_id IS NOT NULL",
         "SELECT COUNT(*) FROM ds_output_event",
         "SELECT COUNT(*) FROM ds_api_log WHERE request_id IS NOT NULL OR policy_version IS NOT NULL",
         "SELECT COUNT(*) FROM system_role_menu r JOIN system_menu m ON m.menu_id=r.menu_id WHERE m.perms='ds:api:review'",

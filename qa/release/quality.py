@@ -77,4 +77,38 @@ def check(sql, request, token, port):
     repaired=detail(run,7401)
     require(repaired['repair']==1 and repaired['repairState']=='APPLIED' and json.loads(repaired['dataJsonStr'])['depth_m']==8 and
             sql('SELECT depth_m FROM basin.readings WHERE id=3')=='8.00','Repair mismatch')
-    execute(False,90)
+    current=execute(False,90)
+    def dimensions(key):
+        return get('evaluateLog/statisticsEvaluateOne/'+key)
+    def unavailable(rows):
+        return rows and all(r.get('proportion') is None and str(r['trendType'])=='-1' for r in rows)
+    def details():
+        return get('evaluateLog/statisticsEvaluateTable/'+current)
+    rows=dimensions(current)
+    require(any(str(r['trendType'])=='2' and r['proportion']==0 for r in rows),
+            'Last successful run not used after failure')
+    sql(f"""CREATE TABLE qa_before_stats AS SELECT id,total,problem_total FROM dpp_evaluate_log
+            WHERE task_log_id IN ({current},{run});
+        CREATE TABLE qa_before_runs AS SELECT id,start_time,success_flag FROM dpp_quality_log WHERE quality_id=74;
+        UPDATE dpp_quality_log SET start_time='2026-12-02 08:30:00' WHERE quality_id=74""")
+    try:
+        require(dimensions(current)==rows,'Tied run sequence')
+        sql(f"UPDATE dpp_quality_log SET success_flag='1' WHERE id={current}")
+        require(unavailable(dimensions(current)) and all(r.get('proportion') is None for r in details()),
+                'Failed run has comparable results')
+        sql(f"""UPDATE dpp_quality_log SET success_flag='0' WHERE id={current};
+            UPDATE dpp_evaluate_log SET total=0,problem_total=0 WHERE task_log_id={run}""")
+        require(unavailable(dimensions(run)) and all(str(r['trendType'])=='-1' for r in dimensions(current)),
+                'Empty baseline treated as zero')
+        sql(f"UPDATE dpp_evaluate_log SET total=0,problem_total=0 WHERE task_log_id={current}")
+        require(unavailable(dimensions(current)) and all(r.get('proportion') is None for r in details()),
+                'Empty run treated as zero')
+        sql(f"UPDATE dpp_evaluate_log SET total=1,problem_total=2 WHERE task_log_id={current}")
+        require(unavailable(dimensions(current)),'Invalid denominator')
+    finally:
+        sql("""UPDATE dpp_quality_log q JOIN qa_before_runs b USING(id)
+               SET q.start_time=b.start_time,q.success_flag=b.success_flag;
+            UPDATE dpp_evaluate_log e JOIN qa_before_stats b USING(id)
+               SET e.total=b.total,e.problem_total=b.problem_total;
+            DROP TABLE qa_before_runs,qa_before_stats""")
+    print('P1-FIX-27 OK failed runs, real zero, empty and invalid checks, same-time ordering')

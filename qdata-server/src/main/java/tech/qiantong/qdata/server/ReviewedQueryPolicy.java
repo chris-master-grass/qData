@@ -58,6 +58,10 @@ public class ReviewedQueryPolicy implements QueryResultPolicy {
         for(ResParam col:api.getResParamsList()) {
             if(col==null || col.getFieldName()==null || !fields.add(col.getFieldName())) return null;
         }
+        // Recheck physical names on every approval, publication, debug and client request.
+        Map<String,Long> classification=new HashMap<>();
+        db.query("SELECT table_name,column_name,policy_category FROM dg_field_policy WHERE source_id=?",
+                rs -> { classification.put(rs.getString(1)+"."+rs.getString(2),rs.getLong(3)); },source);
         Set<String> mapped=new HashSet<>();
         Map<String,Long> categories=new LinkedHashMap<>();
         JSONArray mapping=JSON.parseArray(row[3]);
@@ -74,6 +78,9 @@ public class ReviewedQueryPolicy implements QueryResultPolicy {
             if("MASK".equals(m.getString("decision")) && m.getLong("categoryId")!=null && m.getLong("categoryId")>0)
                 categories.put(m.getString("alias"),m.getLong("categoryId"));
             else if(!"PUBLIC".equals(m.getString("decision")) || m.containsKey("categoryId")) return null;
+            String field=(m.getString("table")+"."+m.getString("column")).toLowerCase(Locale.ROOT);
+            Long current=classification.get(field);
+            if(current!=null && !current.equals(categories.getOrDefault(m.getString("alias"),0L))) return null;
         }
         if(!mapped.equals(fields)) return null;
         api.setOutputPolicyVersion(row[4]);

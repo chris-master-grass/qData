@@ -1,4 +1,6 @@
 import org.quartz.*;
+import tech.qiantong.qdata.module.mc.utils.McTaskConverter;
+import tech.qiantong.qdata.module.mc.utils.model.TaskSaveReqInput;
 import org.quartz.impl.StdSchedulerFactory;
 import java.util.*;
 import java.util.concurrent.*;
@@ -29,14 +31,24 @@ public class SchedulerProbe implements Job {
         messages.setBasename("i18n/mc-messages");
         context.registerSingleton("messageSource", messages);
         setField(tech.qiantong.qdata.common.utils.spring.SpringUtils.class, "beanFactory",context);
+        setField(McTaskConverter.class,"defaultURL","http://127.0.0.1/mc/taskExecutor/runExecuteTask/");
+        var input=new TaskSaveReqInput();
+        input.setId(75L);
+        input.setNodeCode("87031");
+        input.setName("青溪水位巡检");
+        var definition=McTaskConverter.buildDsTaskSaveReq(input).getTaskDefinitionJson();
+        var node=com.alibaba.fastjson2.JSON.parseArray(definition).getJSONObject(0);
+        assert node.getInteger("failRetryTimes")==2;
+        assert node.getJSONObject("taskParams").getString("url")
+                .equals("http://127.0.0.1/mc/taskExecutor/runExecuteTask/75?instanceId=${system.workflow.instance.id}");
         var service=mock(IMcTaskService.class);
         var http=new McTaskExecutorController();
         setField(http,"mcTaskService",service);
         setField(callback,"mcTaskService",service);
         for(long i=1;i<=4;i++) {
-            when(service.runDaDiscoveryTask(i)).thenReturn(false,true);
-            assert http.runExecuteTask(i).getStatusCodeValue()==500;
-            assert http.runExecuteTask(i).getStatusCodeValue()==200;
+            when(service.runDaDiscoveryTask(i,601L)).thenReturn(false,true);
+            assert http.runExecuteTask(i,"601").getStatusCodeValue()==500;
+            assert http.runExecuteTask(i,"601").getStatusCodeValue()==200;
         }
         when(service.runDaDiscoveryTask(5L)).thenReturn(true,false,true);
         var options=new Properties();

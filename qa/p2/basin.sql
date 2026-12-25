@@ -31,3 +31,11 @@ INSERT INTO DPP_ETL_NODE_INSTANCE VALUES(71,'BASIN-NORTH','1','31','6','2026-12-
 CREATE TABLE att_audit_rule(code VARCHAR(16),name VARCHAR(80),strategy_key VARCHAR(60),valid_flag CHAR(1),del_flag CHAR(1));
 INSERT INTO att_audit_rule VALUES('118','互斥字段冲突校验',NULL,'0','0'),('206','整记录缺失检查校验',NULL,'0','0'),
 ('207','条件字段完整性校验',NULL,'0','0'),('307','数值字段逻辑值合法校验',NULL,'0','0');
+
+CREATE TABLE da_asset(id BIGINT PRIMARY KEY,type CHAR(1),datasource_id BIGINT,table_name VARCHAR(50),
+ field_count BIGINT,data_count BIGINT,valid_flag CHAR(1) DEFAULT '1',del_flag CHAR(1),update_time DATETIME,
+ update_by VARCHAR(40),updater_id BIGINT);
+CREATE TABLE da_asset_column(id BIGINT PRIMARY KEY,asset_id BIGINT,column_name VARCHAR(50),
+ sensitive_level_id BIGINT,valid_flag CHAR(1),del_flag CHAR(1));
+CREATE TABLE dg_desensitize_assetcolumn(asset_id BIGINT,assetcolumn_id BIGINT,data_category_id BIGINT,
+ valid_flag CHAR(1),del_flag CHAR(1));

@@ -93,14 +93,13 @@ public interface DppQualityLogMapper extends BaseMapperX<DppQualityLogDO> {
                 .eq(DppQualityLogDO::getQualityId, cur.getQualityId())
                 .eq(DppQualityLogDO::getDelFlag, "0")
                 .eq(DppQualityLogDO::getValidFlag, "1")
-                // (start_time < current) OR (start_time = current AND id <> current)
+                .eq(DppQualityLogDO::getSuccessFlag, "0")
                 .and(w -> w.lt(DppQualityLogDO::getStartTime, cur.getStartTime())
                         .or(x -> x.eq(DppQualityLogDO::getStartTime, cur.getStartTime())
-                                .ne(DppQualityLogDO::getId, id)))
+                                .lt(DppQualityLogDO::getId, cur.getId())))
                 // Order by time descending to get the latest one before current
                 .orderByDesc(DppQualityLogDO::getStartTime,
-                        DppQualityLogDO::getEndTime,
-                        DppQualityLogDO::getUpdateTime);
+                        DppQualityLogDO::getId);
 
         // 3) Use pagination to get only one record (compatible with existing selectPage(reqVO, wrapper))
         DppQualityLogPageReqVO req = new DppQualityLogPageReqVO();
