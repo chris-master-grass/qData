@@ -39,6 +39,8 @@ import tech.qiantong.qdata.module.ai.dal.dataobject.chat.AiChatConversationDO;
 import tech.qiantong.qdata.module.ai.dal.mapper.model.AiModelMapper;
 import tech.qiantong.qdata.module.ai.service.chat.IAiChatConversationService;
 
+import tech.qiantong.qdata.ai.core.service.impl.AnalysisManagement;
+import org.springframework.jdbc.core.JdbcTemplate;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
@@ -64,6 +66,65 @@ public class ChatConversationController extends BaseController {
 
     @Resource
     private tech.qiantong.qdata.ai.core.service.impl.ObservationScope scope;
+
+    @Resource private AnalysisManagement management;
+    @Resource private JdbcTemplate jdbc;
+
+    @GetMapping("/manage")
+    public CommonResult<?> management() {
+        return CommonResult.success(management.overview(getUserId(),scope.currentProject()));
+    }
+
+    @GetMapping("/manage/{source}/columns")
+    public CommonResult<?> columns(@PathVariable("source") long source) {
+        return CommonResult.success(management.columns(getUserId(),scope.currentProject(),source));
+    }
+
+    @PostMapping("/manage")
+    public CommonResult<?> saveDataset(@RequestBody AnalysisManagement.Edit edit) {
+        return CommonResult.success(management.save(getUserId(),scope.currentProject(),edit));
+    }
+
+    @PostMapping("/manage/{id}/disable")
+    public CommonResult<?> disableDataset(@PathVariable("id") long id) {
+        management.disable(getUserId(),scope.currentProject(),id);
+        return CommonResult.success(true);
+    }
+
+    public record Hit(AiChatConversationRespVO conversation,String messageId,String snippet,String kind) {}
+
+    @GetMapping("/search")
+    public CommonResult<List<Hit>> search(@RequestParam("keyword") String keyword) {
+        String term=keyword.strip();
+        if(term.isEmpty() || term.length()>80) return CommonResult.success(List.of());
+        long actor=getUserId();
+        List<Hit> hits=new java.util.ArrayList<>();
+        for(var row:aiChatConversationService.getChatConversationListByUserId(actor)) {
+            try {
+                scope.requireCurrent(row,actor);
+                var item=BeanUtils.toBean(row,AiChatConversationRespVO.class);
+                // Search only visible text, never embedded SQL, plans or detail rows.
+                var matches=jdbc.query("""
+                    SELECT id,type,body,LOCATE(LOWER(?),LOWER(body)) AS pos FROM (
+                      SELECT id,type,CASE WHEN JSON_VALID(content) THEN JSON_UNQUOTE(JSON_EXTRACT(content,'$.msg'))
+                          ELSE content END AS body
+                      FROM ai_chat_message WHERE conversation_id=? AND user_id=? AND valid_flag=1 AND del_flag=0
+                    ) visible_messages WHERE LOCATE(LOWER(?),LOWER(body))>0 ORDER BY id DESC LIMIT 1
+                    """,(rs,i)->{
+                        String body=rs.getString(3);
+                        int start=body.offsetByCodePoints(0,Math.max(0,rs.getInt(4)-21));
+                        return new Hit(item,rs.getString(1),body.substring(start,Math.min(body.length(),start+term.length()+56)),
+                                "1".equals(rs.getString(2))?"问题":"回答");
+                    },term,row.getId(),actor,term);
+                if(!matches.isEmpty()) hits.add(matches.get(0));
+                else if(row.getTitle()!=null && row.getTitle().toLowerCase(java.util.Locale.ROOT)
+                        .contains(term.toLowerCase(java.util.Locale.ROOT))) hits.add(new Hit(item,null,null,"标题"));
+            } catch(ServiceException revoked) {
+                // Omit the entire conversation, including its title and any snippet.
+            }
+        }
+        return CommonResult.success(hits);
+    }
 
     @GetMapping("/catalog")
     public CommonResult<?> catalog() {

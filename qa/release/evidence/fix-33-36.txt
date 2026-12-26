@@ -1,0 +1,28 @@
+第一阶段第八批技术验收 · 2026-12-26
+基线 21cbe8b78 · JDK 17 · 独立工作副本 · 本地 SSE 协议端点
+
+构建与回归
+qa/ci/java.py               41 个 JUnit 用例通过，另通过 SQL 来源、参考关系和问数计划检查
+qa/ci/test_scope.py         4 项通过
+qa/ci/test_migrations.py    1 项通过
+qa/release/test_signoff.py  8 项通过
+qa/ci/fixtures.sha256       4 份基准文件核验通过
+qa/p3/run.py                快照、定版、差异、输出策略、问数追问及历史权限检查通过
+qdata-ui build:prod         生产构建通过
+Node 独立运行                17 项通过，两个登录套件在服务启动后运行
+Node 登录套件                20 项通过，0 项跳过
+
+分项复测
+P1-FIX-33 OK project admin, field discovery, roles, composite joins, draft, edit, conflict, revocation and disable
+P1-FIX-33 UI dataset list, joined fields, edit and save OK
+P1-FIX-34/35 OK detail export, conditional 20%, station series, missing dates and scoped search
+P1-FIX-35 UI highlighted summary, message navigation and chart OK
+P1-FIX-36 OK code, partial description, name, sensitivity, status, page and reset
+P1-FIX-36 UI level filters and reset OK
+
+复测中发现保存数据集时弹窗被卸载、折线图分支引用未定义变量。修复后重建生产包，重新执行页面操作，并检查摘要定位、图表画布和页面脚本异常。
+
+双库对照与六模块联调
+MySQL OK raw details, filters, ordering, truncation, 50%, difference 4, zero divisor, 100% growth, 4 series, monthly growth, follow-up drilldown, nulls and invalid inputs
+DM8 OK raw details, filters, ordering, truncation, 50%, difference 4, zero divisor, 100% growth, 4 series, monthly growth, follow-up drilldown, nulls and invalid inputs
+All six service checks passed

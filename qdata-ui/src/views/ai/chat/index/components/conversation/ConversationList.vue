@@ -30,13 +30,15 @@
         <span class="btn-text">{{ td('ai.chat.newConversation') }}</span>
       </el-button>
 
+      <DatasetManager v-if="String(userStore.id)==='1'" :key="userStore.projectId" @changed="refreshAccess"/>
       <!-- Top left: Search conversations -->
       <el-input
         v-model="searchName"
         size="large"
         class="mt-10px search-input"
-        :placeholder="td('ai.chat.searchHistory')"
-        @keyup="searchConversation"
+        placeholder="搜索标题、问题或回答"
+        clearable maxlength="80"
+        @input="searchConversation"
       >
         <template #prefix>
           <el-icon><Search /></el-icon>
@@ -68,6 +70,7 @@
           </div>
           <div
             class="conversation-item"
+            :class="{hit:conversation.snippet}"
             v-for="conversation in conversationMap[conversationKey]"
             :key="conversation.id"
             @click="handleConversationClick(conversation.id)"
@@ -90,7 +93,12 @@
                       : roleAvatarDefaultImg
                   "
                 />
-                <span class="title">{{ conversation.title }}</span>
+                <div class="hit-lines">
+                  <div class="title"><template v-for="(part,i) in highlight(conversation.title)" :key="i"><mark v-if="i===1">{{part}}</mark><template v-else>{{part}}</template></template></div>
+                  <div v-if="conversation.snippet" class="hit-text" :title="conversation.snippet">
+                    {{conversation.kind}} · <template v-for="(part,i) in highlight(conversation.snippet)" :key="i"><mark v-if="i===1">{{part}}</mark><template v-else>{{part}}</template></template>
+                  </div>
+                </div>
               </div>
               <div
                 class="button-wrapper"
@@ -211,6 +219,7 @@
 </template>
 
 <script setup>
+import DatasetManager from "./DatasetManager.vue";
 import { ChatConversationApi } from "@/api/ai/chat/conversation";
 import roleAvatarDefaultImg from "@/assets/images/ai/icon-brand-gpt-new.svg";
 import roleAvatartActiveImg from "@/assets/images/ai/icon-brand-gpt-new.svg";
@@ -280,26 +289,47 @@ const emits = defineEmits([
   "onConversationCreate",
   "onConversationClick",
   "onConversationClear",
+  "onDatasetChanged",
   "onConversationDelete",
 ]);
 
-/** Search conversations */
-const searchConversation = async () => {
-  // Recover data
-  if (!searchName.value.trim().length) {
-    conversationMap.value = await getConversationGroupByCreateTime(
-      conversationList.value
-    );
-  } else {
-    // filter
-    const filterValues = conversationList.value.filter((item) => {
-      return (item.title || '').toLocaleLowerCase().includes(searchName.value.trim().toLocaleLowerCase());
-    });
-    conversationMap.value = await getConversationGroupByCreateTime(
-      filterValues
-    );
-  }
-};
+function highlight(value) {
+  const text = value || ""
+  const key = searchName.value.trim()
+  const i = text.toLowerCase().indexOf(key.toLowerCase())
+  if (!key || i < 0) return [text]
+  return [text.slice(0,i),text.slice(i,i+key.length),text.slice(i+key.length)]
+}
+let searchTimer
+function searchConversation() {
+  ++listVersion
+  clearTimeout(searchTimer)
+  conversationMap.value = {}
+  searchTimer = setTimeout(getChatConversationList, 240)
+}
+function refreshAccess() {
+  conversationList.value = []
+  conversationMap.value = {}
+  emits("onDatasetChanged")
+  getChatConversationList()
+}
+watch(()=>[userStore.id,userStore.projectId],()=>{
+  searchName.value=""
+  searchConversation()
+})
+const refreshMatches = () => {
+  if (searchName.value.trim() && !document.hidden) getChatConversationList()
+}
+let refreshTimer
+onMounted(()=> {
+  window.addEventListener("focus",refreshMatches)
+  refreshTimer=setInterval(refreshMatches,15000)
+})
+onBeforeUnmount(()=> {
+  clearTimeout(searchTimer)
+  clearInterval(refreshTimer)
+  window.removeEventListener("focus",refreshMatches)
+})
 
 /** Click to talk */
 const handleConversationClick = async (id) => {
@@ -339,8 +369,11 @@ const getChatConversationList = async () => {
     }
 
     // 2.1 Obtain conversation data
-    let myData = await ChatConversationApi.getChatConversationMyList();
-    const newData = myData.data || [];
+    const keyword = searchName.value.trim()
+    const response = keyword ? await ChatConversationApi.search(keyword) : await ChatConversationApi.getChatConversationMyList()
+    const newData = keyword ? (response.data || []).map(hit=>({
+      ...hit.conversation, targetMessage:hit.messageId, snippet:hit.snippet, kind:hit.kind
+    })) : (response.data || [])
 
     // 2.2 Sorting
     newData.sort((a, b) => {
@@ -361,6 +394,11 @@ const getChatConversationList = async () => {
     // 5. No dialogue situations are handled
     if (newData.length === 0) {
       activeConversationId.value = null;
+    }
+  } catch {
+    if (version === listVersion) {
+      conversationList.value=[]
+      conversationMap.value={}
     }
   } finally {
     // Cleanup timer
@@ -627,6 +665,14 @@ onMounted(async () => {
       }
     }
 
+    .conversation-item.hit { height: 64px; }
+    .hit-lines { min-width: 0; max-width: 178px; }
+    .hit-text {
+      font-size: 12px; line-height: 18px; max-height: 36px;
+      display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+      overflow:hidden; overflow-wrap:anywhere; white-space: normal;
+    }
+    mark { color:#412c00; background:#ffe69b; border-radius:2px; }
     .conversation-item {
       margin-top: 5px;
       height: 36px;

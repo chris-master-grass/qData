@@ -37,6 +37,14 @@
             @keyup.enter="handleQuery"
           />
         </el-form-item>
+        <el-form-item label="分级编码" prop="shortName" :label-position="labelPosition">
+          <el-input class="el-form-input-width" v-model.trim="queryParams.shortName" placeholder="如 L3"
+            clearable @keyup.enter="handleQuery" />
+        </el-form-item>
+        <el-form-item :label="td('common.texts.description')" prop="description" :label-position="labelPosition">
+          <el-input class="el-form-input-width" v-model.trim="queryParams.description" placeholder="输入描述关键词"
+            clearable @keyup.enter="handleQuery" />
+        </el-form-item>
         <el-form-item :label="td('dg.dataLevel.sensitiveLevel')" prop="sensitiveLevel" :label-position="labelPosition">
           <el-input
             class="el-form-input-width"
@@ -182,13 +190,13 @@
         <img src="@/assets/images/da/asset/empty.png" alt="" />
         <span>{{td('common.noData')}}</span>
       </div>
-      <!-- <pagination
+      <pagination
         v-show="total > 0"
         :total="total"
         v-model:page="queryParams.pageNum"
         v-model:limit="queryParams.pageSize"
         @pagination="getList"
-      /> -->
+      />
     </div>
 
     <DataLevelDialog
@@ -304,7 +312,9 @@ const allDataLevelList = ref([]);
 const data = reactive({
   queryParams: {
     pageNum: 1,
-    pageSize: 999,
+    pageSize: 10,
+    shortName: null,
+    description: null,
     name: null,
     sensitiveLevel: null,
     validFlag: null,
@@ -314,15 +324,18 @@ const data = reactive({
 });
 const { queryParams } = toRefs(data);
 
+let requestNumber = 0;
 function getList() {
+  const current = ++requestNumber;
   loading.value = true;
-  listDataLevel(queryParams.value)
+  listDataLevel({ ...queryParams.value })
     .then((response) => {
+      if (current !== requestNumber) return;
       list.value = response.data.rows || [];
       total.value = response.data.total || 0;
     })
     .finally(() => {
-      loading.value = false;
+      if (current === requestNumber) loading.value = false;
     });
 }
 

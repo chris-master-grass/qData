@@ -43,7 +43,7 @@
       </div>
     </div>
     <template v-for="(item, index) in list" :key="index">
-      <div class="chat-list" v-if="!isErrorMessage(item)">
+      <div class="chat-list" :id="'history-message-'+item.id" v-if="!isErrorMessage(item)">
         <!-- Left message: system, assistant type -->
         <div
           class="left-message message-item"
@@ -462,7 +462,7 @@ function toReportCard(item) {
         (yAxisDataArr.length > 0 && yAxisDataArr.some(isChatDataValid)));
 
     // If it is a smart chart (rt === 2) or a smart question and answer with structured data, build Tabs
-    if (hasChartData) {
+    if (hasChartData && !raw?.rawDetail) {
       let chartType = "bar";
       if (dataType === 2) chartType = "line";
       if (dataType === 3) chartType = "pie";

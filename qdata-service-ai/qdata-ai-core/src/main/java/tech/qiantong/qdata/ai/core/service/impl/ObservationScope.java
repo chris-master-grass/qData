@@ -138,7 +138,7 @@ public class ObservationScope {
         check(conversation,actor,currentProject());
     }
 
-    private Long currentProject() {
+    public Long currentProject() {
         var attributes=org.springframework.web.context.request.RequestContextHolder.getRequestAttributes();
         String id=attributes instanceof org.springframework.web.context.request.ServletRequestAttributes request
                 ? request.getRequest().getHeader("X-QData-Project") : null;

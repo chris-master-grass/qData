@@ -13,7 +13,7 @@ import java.util.stream.Collectors;
 import static tech.qiantong.qdata.ai.core.service.impl.AnalysisCatalog.*;
 import static tech.qiantong.qdata.ai.core.service.impl.ObservationScope.denied;
 
-/** Compiles an allowlisted aggregate plan. Model strings never become SQL fragments. */
+/** Compiles an validated detail or aggregate plan. Model strings never become SQL fragments. */
 final class AnalysisQuery {
     private static final Map<String,String> OPS=Map.of("AVG","平均","MAX","最高","MIN","最低",
             "SUM","合计","COUNT","计数","DISTINCT","去重计数");
@@ -25,12 +25,19 @@ final class AnalysisQuery {
     private final List<String> checks=new ArrayList<>();
     private final String sql;
     private final int limit;
+    private final boolean dm, detail;
+    private LocalDate firstDay,lastDay;
     private final boolean time, region, share, comparison;
 
     static String prompt(Scope scope, String prior, LocalDate today) {
         return """
             你是统计计划生成器。只返回一个严格 JSON 对象，禁止 SQL、解释、附加属性。字段必须使用下列完整表名.列名。
-            metrics 必需，1-4 项 [{"field":"表.列","op":"AVG"}]，可选 AVG MAX MIN SUM COUNT DISTINCT(去重计数)。
+            明细与聚合二选一。原始明细用 detail 字段数组，最多32项，order 按 by 列下标排序；明细可用 window 和 filters。
+            聚合 metrics 1-4 项 [{"field":"表.列","op":"AVG"}]，可选 AVG MAX MIN SUM COUNT DISTINCT(去重计数)。
+            指标可有 when 条件（格式同 filters 一项），例如 COUNT 加 when 计算条件计数。
+            计算指标 {"op":"RATIO","left":{"field":"表.列","op":"SUM"},"right":{"field":"表.列","op":"SUM"},"percent":true}。
+            差值用 DIFF，不带 percent。compare 时可加 growth:true 计算增长率。metric 专作指标，dimension 为维度（可计数）。
+            各分类随时间变化使用 grain 和 groups 同时指定，不按指标排名。
             groups 为分类字段数组，最多3项。window 可选 {"field":"表.日期","start":"yyyy-MM-dd","end":"yyyy-MM-dd"}
             闭区间，最近N天含今天用 days 正整数替代 start 和 end。grain 为 DAY MONTH YEAR，生成时间序列需有 window。
             filters 为数组，每项 {"field":"表.列","op":"EQ","value":"值"}，支持 EQ NE GT GE LT LE，数值用数字，
@@ -54,8 +61,11 @@ final class AnalysisQuery {
         return n.get(key).intValue();
     }
 
-    private static String id(String name) { return "`"+name+"`"; }
-    private static String col(String table, String field) { return id(table)+"."+id(field); }
+    private String id(String name) {
+        String quote=dm ? "\"" : "`";
+        return quote+name+quote;
+    }
+    private String col(String table, String field) { return id(table)+"."+id(field); }
     private String field(String full) {
         Field f=scope.fields().get(full);
         if (f==null) throw denied();
@@ -115,20 +125,61 @@ final class AnalysisQuery {
     }
 
     static AnalysisQuery compile(Scope scope,String raw,String prior,LocalDate today) {
+        return compile(scope,raw,prior,today,false);
+    }
+
+    static AnalysisQuery compile(Scope scope,String raw,String prior,LocalDate today,boolean dm) {
         try {
             JsonNode next=JSON.readTree(raw);
-            keys(next,"metrics","groups","window","grain","filters","limit","order","by","share","compare","reset");
+            keys(next,"detail","growth","metrics","groups","window","grain","filters","limit","order","by","share","compare","reset");
             if (next.isEmpty() || next.has("reset") && !next.get("reset").isBoolean()) throw denied();
             ObjectNode merged=prior==null || next.path("reset").asBoolean() ? JSON.createObjectNode() : (ObjectNode)JSON.readTree(prior);
+            if(next.hasNonNull("detail") && !merged.has("detail"))
+                merged.remove(List.of("metrics","groups","grain","share","compare","growth","order","by","limit"));
+            if(next.hasNonNull("metrics") && merged.has("detail"))
+                merged.remove(List.of("detail","order","by","limit"));
             next.fields().forEachRemaining(e->{
                 if (e.getValue().isNull()) merged.remove(e.getKey());
                 else if (!e.getKey().equals("reset")) merged.set(e.getKey(),e.getValue());
             });
-            return new AnalysisQuery(scope,merged,today);
+            return new AnalysisQuery(scope,merged,today,dm);
         } catch (Exception ex) { throw denied(); }
     }
 
-    private AnalysisQuery(Scope scope,ObjectNode plan,LocalDate today) {
+    private record Metric(String expression,String label) {}
+
+    private Metric aggregateMetric(JsonNode m) {
+        keys(m,"field","op","when");
+        String name=text(m.path("field")), column=field(name), op=text(m.path("op"));
+        Field f=scope.fields().get(name);
+        if(!OPS.containsKey(op) || (!f.type().equals("number") || "dimension".equals(f.usage()))
+                && !Set.of("COUNT","DISTINCT").contains(op)) throw denied();
+        if(m.has("when")) column="CASE WHEN "+filter(m.get("when"))+" THEN "+column+" END";
+        String expression=op.equals("DISTINCT")?"COUNT(DISTINCT "+column+")":op+"("+column+")";
+        return new Metric(expression,(m.has("when")?"符合条件的":"")+OPS.get(op)+f.label());
+    }
+
+    private Metric metric(JsonNode m) {
+        String op=text(m.path("op"));
+        if(!op.equals("RATIO") && !op.equals("DIFF")) return aggregateMetric(m);
+        keys(m,"op","left","right","percent");
+        Metric a=aggregateMetric(m.path("left")), b=aggregateMetric(m.path("right"));
+        if(m.has("percent") && (!op.equals("RATIO") || !m.get("percent").isBoolean())) throw denied();
+        if(op.equals("DIFF")) return new Metric("("+a.expression()+" - "+b.expression()+")",a.label()+" − "+b.label());
+        boolean pct=m.path("percent").asBoolean();
+        return new Metric("("+a.expression()+(pct?" * 100.0":" * 1.0")+" / NULLIF("+b.expression()+",0))",
+                a.label()+" / "+b.label()+(pct?"（%）":""));
+    }
+
+    private String shifted(String date,String shift,boolean back) {
+        if(!dm) return (back?"DATE_SUB(":"DATE_ADD(")+date+", INTERVAL "+shift+")";
+        String[] parts=shift.split(" ");
+        return "DATEADD("+parts[1]+","+(back?"-":"")+parts[0]+","+date+")";
+    }
+
+    private AnalysisQuery(Scope scope,ObjectNode plan,LocalDate today,boolean dm) {
+        this.dm=dm;
+        detail=plan.has("detail");
         this.scope=scope;
         this.plan=plan;
         limit=integer(plan,"limit",500,500);
@@ -173,6 +224,29 @@ final class AnalysisQuery {
                 }
             }
         } else if (time || comparison) throw denied();
+        firstDay=start;
+        lastDay=end;
+        if(plan.has("growth") && (!comparison || !plan.get("growth").isBoolean())) throw denied();
+        if(detail) {
+            if(comparison || time || plan.has("groups") || plan.has("metrics") || plan.has("share")) throw denied();
+            region=false;
+            for(JsonNode projection:array("detail",32)) {
+                String name=text(projection), column=field(name);
+                if(dimensions.contains(column)) throw denied();
+                dimensions.add(column);
+                labels.add(scope.fields().get(name).label());
+            }
+            if(dimensions.isEmpty()) throw denied();
+            String query=aggregate(dimensions,List.of(),from(),date,start,end);
+            if(plan.has("order")) {
+                String direction=text(plan.path("order"));
+                if(!Set.of("ASC","DESC").contains(direction)) throw denied();
+                query+=" ORDER BY g"+integer(plan,"by",0,dimensions.size()-1)+" "+direction;
+            } else if(plan.has("by")) throw denied();
+            for(int i=0;i<dimensions.size();i++) groups.add("g"+i);
+            sql=query+" LIMIT "+(limit+1);
+            return;
+        }
         if (time) {
             String format=switch(text(plan.path("grain"))) {
                 case "DAY" -> "%Y-%m-%d";
@@ -180,30 +254,30 @@ final class AnalysisQuery {
                 case "YEAR" -> "%Y";
                 default -> throw denied();
             };
-            dimensions.add("DATE_FORMAT("+date+",'"+format+"')");
+            if(dm) format=format.replace("%Y","YYYY").replace("%m","MM").replace("%d","DD");
+            dimensions.add((dm?"TO_CHAR(":"DATE_FORMAT(")+date+",'"+format+"')");
             labels.add("日期");
         }
         boolean regional=false;
         for (JsonNode item:array("groups",3)) {
             String name=text(item),column=field(name);
-            if (dimensions.contains(column)) throw denied();
+            if (dimensions.contains(column) || "metric".equals(scope.fields().get(name).usage())) throw denied();
             dimensions.add(column);
             labels.add(scope.fields().get(name).label());
             regional|=scope.fields().get(name).type().equals("region");
         }
         region=regional;
         for (int i=0;i<dimensions.size();i++) groups.add("g"+i);
+        Set<JsonNode> definitions=new HashSet<>();
         for (JsonNode m:array("metrics",4)) {
-            keys(m,"field","op");
-            String name=text(m.path("field")), column=field(name), op=text(m.path("op"));
-            Field f=scope.fields().get(name);
-            if (!OPS.containsKey(op) || !f.type().equals("number") && !Set.of("COUNT","DISTINCT").contains(op)) throw denied();
-            String expr=op.equals("DISTINCT") ? "COUNT(DISTINCT "+column+")" : op+"("+column+")";
-            if (metrics.contains(expr)) throw denied();
+            if(!definitions.add(m)) throw denied();
+            Metric metric=metric(m);
             measures.add("m"+metrics.size());
-            metrics.add(expr);
-            labels.add(OPS.get(op)+f.label());
+            metrics.add(metric.expression());
+            labels.add(metric.label());
         }
+        // Placeholders in SELECT (conditional metrics) precede the date and WHERE parameters.
+        List<Object> metricArgs=List.copyOf(args);
         if (metrics.isEmpty()) throw denied();
         String from=from();
         String current=aggregate(dimensions,metrics,from,date,start,end);
@@ -212,15 +286,17 @@ final class AnalysisQuery {
         if (comparison) {
             // Keep daily buckets distinct. MySQL clamps month-end and leap-day arithmetic.
             boolean daily=time && "DAY".equals(plan.path("grain").asText());
-            if (time && !daily) dimensions.set(0,dimensions.get(0).replace(date,"DATE_ADD("+date+", INTERVAL "+shift+")"));
+            if (time && !daily) dimensions.set(0,dimensions.get(0).replace(date,shifted(date,shift,false)));
+            args.addAll(metricArgs);
             String previous=aggregate(dimensions,metrics,from,date,prevStart,prevEnd);
             List<String> conditions=new ArrayList<>();
             for (String g:groups) {
                 if (daily && g.equals("g0")) {
-                    String prior="DATE_SUB(c.g0, INTERVAL "+shift+")";
-                    conditions.add("p.g0 = "+prior);
-                    conditions.add("DATE_ADD("+prior+", INTERVAL "+shift+") = c.g0");
-                } else conditions.add("c."+g+" <=> p."+g);
+                    String present=dm?"TO_DATE(c.g0,'YYYY-MM-DD')":"c.g0";
+                    String prior=shifted(present,shift,true);
+                    conditions.add((dm?"TO_DATE(p.g0,'YYYY-MM-DD')":"p.g0")+" = "+prior);
+                    conditions.add(shifted(prior,shift,false)+" = "+present);
+                } else conditions.add("(c."+g+" = p."+g+" OR (c."+g+" IS NULL AND p."+g+" IS NULL))");
             }
             join=" LEFT JOIN ("+previous+") p ON "+(conditions.isEmpty()?"1=1":String.join(" AND ",conditions));
             for (int i=0;i<metrics.size();i++) {
@@ -256,17 +332,18 @@ final class AnalysisQuery {
         }
         for (JsonNode n:array("filters",10)) where.add(filter(n));
         return "SELECT "+String.join(", ",select)+from+(where.isEmpty()?"":" WHERE "+String.join(" AND ",where))
-                +(groups.isEmpty()?"":" GROUP BY "+String.join(",",groups));
+                +(groups.isEmpty()?"":" GROUP BY "+String.join(",",dm?dims:groups));
     }
 
     JSONObject execute(Connection db) throws SQLException {
         db.setReadOnly(true);
-        db.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
+        if(!dm) db.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
         db.setAutoCommit(false);
         if (!db.isReadOnly()) throw denied();
         List<Map<String,Object>> rows=new ArrayList<>();
         boolean truncated=false;
         try {
+            if(dm) try(Statement tx=db.createStatement()) { tx.execute("SET TRANSACTION READ ONLY"); }
             // Check dimension cardinality and aggregate against the same snapshot.
             for (String check:checks) try (PreparedStatement s=db.prepareStatement(check)) {
                 s.setQueryTimeout(3);
@@ -280,8 +357,15 @@ final class AnalysisQuery {
                     while (rs.next()) {
                         if (rows.size()==limit) { truncated=true; break; }
                         Map<String,Object> row=new LinkedHashMap<>();
-                        for (String g:groups) row.put(g,Objects.toString(rs.getString(g),"未登记"));
-                        for (String m:measures) row.put(m,rs.getBigDecimal(m));
+                        int pos=0;
+                        for (String g:groups) {
+                            int index=++pos;
+                            if(detail) {
+                                String key=plan.get("detail").get(index-1).asText();
+                                row.put(g,"number".equals(scope.fields().get(key).type())?rs.getBigDecimal(index):rs.getString(index));
+                            } else row.put(g,Objects.toString(rs.getString(index),"未登记"));
+                        }
+                        for (String m:measures) row.put(m,rs.getBigDecimal(++pos));
                         rows.add(row);
                     }
                 }
@@ -295,8 +379,28 @@ final class AnalysisQuery {
         result.put("plan",json(plan));
         result.put("sql",sql+(args.isEmpty()?"":"\n-- 绑定参数 "+json(args.stream().map(Object::toString).toList())));
         result.put("detailData",Map.of("label",labels,"list",rows));
-        AnalysisReport.describe(result,rows,groups,measures,labels,time && groups.size()==1 && !plan.has("order"),
-                region,share,comparison);
+        if(detail) {
+            result.put("rawDetail",true);
+            result.put("msg","返回 "+rows.size()+" 条明细"+(truncated?"，已达到本次查询上限":""));
+            return result;
+        }
+        boolean trend=time && !plan.has("order");
+        AnalysisReport.describe(result,rows,groups,measures,labels,trend && groups.size()==1,region,share,comparison);
+        if(trend && groups.size()>1)
+            AnalysisReport.timeline(result,rows,groups,measures,labels,firstDay,lastDay,plan.get("grain").asText());
+        if(plan.path("growth").asBoolean()) {
+            for(int i=0;i<measures.size()/2;i++) {
+                String key="rate"+i;
+                columns.add(key);
+                labels.add(labels.get(groups.size()+i)+"增长率（%）");
+                for(var row:rows) {
+                    var a=(java.math.BigDecimal)row.get("m"+i);
+                    var b=(java.math.BigDecimal)row.get("p"+i);
+                    row.put(key,a==null || b==null || b.signum()==0?null:a.subtract(b).movePointRight(2)
+                            .divide(b.abs(),4,java.math.RoundingMode.HALF_UP));
+                }
+            }
+        }
         return result;
     }
 }

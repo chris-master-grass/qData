@@ -80,7 +80,7 @@ def contact(sql,table_id):
          INSERT INTO da_asset_column(asset_id,column_name,column_type,valid_flag,del_flag)
          SELECT 76,column_name,data_type,1,0 FROM information_schema.columns
          WHERE table_schema='basin' AND table_name='water_observation' ORDER BY ordinal_position;
-         UPDATE dg_data_level SET name='敏感联系方式',short_name='L3' WHERE id=3 AND short_name='PENDING3';
+         UPDATE dg_data_level SET name='敏感联系方式',short_name='L3',description='水情值守人员联络信息，仅用于汛期调度' WHERE id=3 AND short_name='PENDING3';
          INSERT INTO dg_data_category(id,cat_id,cat_code,name,short_name,data_level_id,priority)
          VALUES (76,402,'A08','水文值守联系方式','DUTY_CONTACT',3,'HIGH');
          INSERT INTO dg_desensitize_assetcolumn(asset_id,assetcolumn_id,data_category_id,valid_flag,del_flag)

@@ -195,6 +195,20 @@ def classification(stack,token):
         require(res['code']==200,'Classification '+path+' '+str(res.get('msg'))[:110])
         return res['data']
 
+    from urllib.parse import urlencode
+    def grades(**fields):
+        return read("dataLevel/list?"+urlencode(dict(pageSize=1,**fields)))
+    active=grades(shortName='L3')['rows'][0]
+    query=dict(shortName='L3',name=active['name'][:2],description=active['description'][1:5],
+               sensitiveLevel=active['sensitiveLevel'],validFlag='true')
+    require(grades(**query)['total']==1 and grades(**dict(query,validFlag='false'))['total']==0,
+            'Level combined search or disabled status')
+    require(grades(**dict(query,description='防汛设备维护日志'))['total']==0,'Description ignored')
+    require(grades(description='分级定义',pageNum=2)['total']>=2 and
+            grades(description='分级定义',pageNum=2)['rows'][0]['id']!=grades(description='分级定义',pageNum=1)['rows'][0]['id'],
+            'Description pagination')
+    require(grades()['total']>1,'Unfiltered levels')
+    print('P1-FIX-36 OK code, partial description, name, sensitivity, status, page and reset')
     rows=read('dataCategory/list?pageNum=1&pageSize=100')['rows']
     category=next(r for r in rows if r['id']==76)
     require(category['effectiveFieldCount']==1 and category['dataLevelShortName']=='L3','Effective field count')

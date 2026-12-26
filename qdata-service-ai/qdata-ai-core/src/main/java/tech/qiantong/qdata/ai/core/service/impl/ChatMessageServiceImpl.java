@@ -179,7 +179,8 @@ public class ChatMessageServiceImpl implements IChatMessageService {
                             JSONObject result;
                             try (Connection db = scope.open(current.row().getDatasourceId())) {
                                 result = bound==null ? ObservationQuery.parse(buf.toString(),today,district).execute(db)
-                                        : AnalysisQuery.compile(bound,buf.toString(),prior,today).execute(db);
+                                        : AnalysisQuery.compile(bound,buf.toString(),prior,today,
+                                            db.getMetaData().getURL().startsWith("jdbc:dm:")).execute(db);
                             } catch (SQLException failure) {
                                 return Flux.error(new IllegalStateException("Read-only query unavailable"));
                             }

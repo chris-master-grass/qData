@@ -13,13 +13,48 @@ final class AnalysisReport {
         return BigDecimal.valueOf(n).setScale(3,RoundingMode.HALF_UP).stripTrailingZeros().toPlainString();
     }
 
+    static void timeline(JSONObject result,List<Map<String,Object>> rows,List<String> groups,List<String> measures,
+                         List<String> labels,java.time.LocalDate start,java.time.LocalDate end,String grain) {
+        if(rows.isEmpty()) return;
+        var unit=switch(grain) {
+            case "MONTH" -> java.time.temporal.ChronoUnit.MONTHS;
+            case "YEAR" -> java.time.temporal.ChronoUnit.YEARS;
+            default -> java.time.temporal.ChronoUnit.DAYS;
+        };
+        var date=unit==java.time.temporal.ChronoUnit.YEARS?start.withDayOfYear(1):
+                unit==java.time.temporal.ChronoUnit.MONTHS?start.withDayOfMonth(1):start;
+        int width=grain.equals("YEAR")?4:grain.equals("MONTH")?7:10;
+        Map<String,Integer> axis=new LinkedHashMap<>();
+        for(;!date.isAfter(end);date=date.plus(1,unit)) axis.put(date.toString().substring(0,width),axis.size());
+        Map<List<String>,List<BigDecimal>> lines=new LinkedHashMap<>();
+        for(var row:rows) {
+            Integer index=axis.get(row.get("g0"));
+            if(index==null) throw ObservationScope.denied();
+            for(int i=0;i<measures.size();i++) {
+                List<String> key=new ArrayList<>();
+                for(int j=1;j<groups.size();j++) key.add(String.valueOf(row.get(groups.get(j))));
+                if(measures.size()>1) key.add(labels.get(groups.size()+i));
+                if(!lines.containsKey(key) && lines.size()>=64) {
+                    result.put("msg",result.getString("msg")+"。系列超过 64 条，请缩小查询范围后查看趋势");
+                    return;
+                }
+                lines.computeIfAbsent(key,k->new ArrayList<>(Collections.nCopies(axis.size(),null)))
+                        .set(index,(BigDecimal)row.get(measures.get(i)));
+            }
+        }
+        result.put("dataType",2);
+        result.put("chatData",Map.of("xAxisData",List.copyOf(axis.keySet()),"yAxisDataArr",List.copyOf(lines.values()),
+                "titles",lines.keySet().stream().map(k->String.join(" / ",k)).toList()));
+        result.put("msg",result.getString("msg")+"。趋势图中未返回的时段留空");
+    }
+
     static void describe(JSONObject result,List<Map<String,Object>> rows,List<String> groups,List<String> measures,
                          List<String> labels,boolean time,boolean region,boolean share,boolean compare) {
         List<String> names=rows.stream().map(row->groups.isEmpty()?"合计":groups.stream()
                 .map(k->row.get(k).toString()).collect(Collectors.joining(" / "))).toList();
         List<List<BigDecimal>> series=measures.stream().map(m->rows.stream()
                 .map(r->(BigDecimal)r.get(m)).toList()).toList();
-        List<String> titles=labels.subList(groups.size(),labels.size());
+        List<String> titles=List.copyOf(labels.subList(groups.size(),labels.size()));
         boolean pie=share && series.size()==1 && rows.size()>=2 && rows.size()<=10 && !result.getBooleanValue("truncated")
                 && series.get(0).stream().allMatch(n->n!=null && n.signum()>=0)
                 && series.get(0).stream().anyMatch(n->n.signum()>0);

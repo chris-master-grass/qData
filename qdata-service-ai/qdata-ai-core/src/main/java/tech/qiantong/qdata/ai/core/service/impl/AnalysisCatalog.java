@@ -27,7 +27,10 @@ public class AnalysisCatalog {
         this.env = env;
     }
 
-    public record Field(String name, String label, String type) {}
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    public record Field(String name, String label, String type, String usage) {
+        public Field(String name,String label,String type) { this(name,label,type,null); }
+    }
     public record Table(String name, String label, List<Field> fields) {}
     public record Key(String left, String right) {}
     public record Edge(String id, String from, String to, List<Key> keys) {}
@@ -50,7 +53,7 @@ public class AnalysisCatalog {
         if (name == null || !name.matches("[a-zA-Z_][a-zA-Z0-9_]{0,63}")) throw denied();
     }
 
-    private static Map<String,Field> validate(Definition def) {
+    static Map<String,Field> validate(Definition def) {
         Map<String,Field> fields = new LinkedHashMap<>();
         Set<String> tables = new HashSet<>(), edges = new HashSet<>();
         if (def.tables().isEmpty() || def.tables().size()>32 || def.edges().size()>64) throw denied();
@@ -59,6 +62,7 @@ public class AnalysisCatalog {
             if (!tables.add(table.name()) || table.fields().isEmpty() || table.label().isBlank()) throw denied();
             for (Field f : table.fields()) {
                 identifier(f.name());
+                if (f.usage()!=null && !Set.of("metric","dimension","both").contains(f.usage())) throw denied();
                 if (f.label().isBlank() || !Set.of("date","text","number","region").contains(f.type())
                         || fields.put(table.name()+"."+f.name(),f)!=null || fields.size()>256) throw denied();
             }
@@ -107,13 +111,13 @@ public class AnalysisCatalog {
             """,(rs,i)->rs.getString(1)+"."+(rs.getBoolean(6)?rs.getString(4)+"."+rs.getString(5):"*")
                 +"."+rs.getString(2)+"."+rs.getString(3),project));
         return candidates.stream().filter(d->{
-            String database;
+            ReaderTarget target;
             try {
-                database=ObservationScope.database(env.getProperty("QDATA_AI_SOURCE_"+d.source()+"_URL",""));
+                target=target(Long.valueOf(d.source()));
             } catch (RuntimeException unavailable) {
                 return false;
             }
-            String scope=d.source()+"."+database+"."+database;
+            String scope=d.source()+"."+target.database()+"."+target.schema();
             return d.definition().tables().stream().noneMatch(t->t.fields().stream().anyMatch(f->{
                 String field=("."+t.name()+"."+f.name()).toLowerCase(Locale.ROOT);
                 return restricted.contains(scope+field) || restricted.contains(d.source()+".*"+field);
@@ -160,12 +164,38 @@ public class AnalysisCatalog {
         return new Scope(fact,fields,joins,binding,json(dims));
     }
 
+    record ReaderTarget(String database,String schema,boolean dm) {}
+
+    ReaderTarget target(Long source) {
+        String prefix="QDATA_AI_SOURCE_"+source+"_";
+        String url=env.getProperty(prefix+"URL","");
+        if (url.startsWith("jdbc:dm://")) {
+            String schema=env.getProperty(prefix+"SCHEMA","");
+            String database=env.getProperty(prefix+"DATABASE",schema);
+            identifier(schema);
+            identifier(database);
+            return new ReaderTarget(database.toLowerCase(Locale.ROOT),schema.toLowerCase(Locale.ROOT),true);
+        }
+        String database=ObservationScope.database(url);
+        return new ReaderTarget(database,database,false);
+    }
+
     Connection open(Long source) throws SQLException {
+        ReaderTarget target=target(source);
         String prefix="QDATA_AI_SOURCE_"+source+"_";
         String url=env.getProperty(prefix+"URL",""), reader=env.getProperty(prefix+"USER","");
         String password=env.getProperty(prefix+"PASSWORD","");
-        if (!url.startsWith("jdbc:mysql://") || url.toLowerCase(Locale.ROOT).contains("allowmultiqueries")
-                || reader.isBlank() || reader.equalsIgnoreCase("root") || password.isBlank()) throw denied();
-        return ObservationScope.connect(url,reader,password);
+        if (url.toLowerCase(Locale.ROOT).contains("allowmultiqueries") || reader.isBlank()
+                || Set.of("ROOT","SYSDBA","SYS","SYSAUDITOR","SYSSSO").contains(reader.toUpperCase(Locale.ROOT))
+                || password.isBlank()) throw denied();
+        Connection db=ObservationScope.connect(url,reader,password);
+        try {
+            String actual=target.dm()?db.getSchema():db.getCatalog();
+            if(!target.schema().equalsIgnoreCase(actual)) throw denied();
+            return db;
+        } catch (SQLException | RuntimeException ex) {
+            db.close();
+            throw ex;
+        }
     }
 }

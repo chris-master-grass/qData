@@ -21,6 +21,11 @@ import request from "@/utils/requestAi.js";
 
 // AI Chat Conversation API
 export const ChatConversationApi = {
+  search: keyword => request({url:'/chat/conversation/search',method:'get',params:{keyword}}),
+  overview: () => request({url:'/chat/conversation/manage',method:'get'}),
+  columns: source => request({url:'/chat/conversation/manage/'+source+'/columns',method:'get'}),
+  saveDataset: data => request({url:'/chat/conversation/manage',method:'post',data}),
+  disableDataset: id => request({url:'/chat/conversation/manage/'+id+'/disable',method:'post'}),
   catalog: () => request({url: "/chat/conversation/catalog", method: "get"}),
   tables: datasourceId => request({url: '/chat/conversation/tables', method: 'get', params: {datasourceId}}),
   // Get [my] chat conversation

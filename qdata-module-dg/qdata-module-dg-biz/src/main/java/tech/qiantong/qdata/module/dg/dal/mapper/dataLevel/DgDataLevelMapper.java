@@ -46,7 +46,7 @@ public interface DgDataLevelMapper extends BaseMapperX<DgDataLevelDO> {
                 .likeIfPresent(DgDataLevelDO::getShortName, reqVO.getShortName())
                 .eqIfPresent(DgDataLevelDO::getSensitiveLevel, reqVO.getSensitiveLevel())
                 .eqIfPresent(DgDataLevelDO::getSortOrder, reqVO.getSortOrder())
-                .eqIfPresent(DgDataLevelDO::getDescription, reqVO.getDescription())
+                .likeIfPresent(DgDataLevelDO::getDescription, reqVO.getDescription())
                 .eqIfPresent(DgDataLevelDO::getValidFlag, reqVO.getValidFlag())
                 .eqIfPresent(DgDataLevelDO::getCreateTime, reqVO.getCreateTime())
                 // If reqVO.getName() is not empty, add exact match condition for name (name = '<name>')

@@ -128,6 +128,40 @@ def run(sql,stack,admin,guest,server,start,port,password,url):
         answer=events[-1]['data']['receive']
         return json.loads(answer['content']),answer['id']
 
+    def overview():
+        return call('conversation/manage')['data']
+    def manage(edit,ok=True):
+        reply=call('conversation/manage',edit)
+        require((reply['code']==200)==ok,'Unexpected catalog update '+str(reply['code']))
+        return reply.get('data')
+    require(not call('conversation/manage',user=guest).get('data')
+            and not call('conversation/manage',project=2).get('data'),'Management authorization')
+    options=overview()
+    require(any(str(o['id'])==str(role) for o in options['roles']),'Missing project role')
+    visible=call('conversation/manage/7/columns')['data']
+    require(visible['river_day']['level']=='number' and 'duty_contact' not in visible.get('water_observation',{}),
+            'Reader field discovery or classification')
+    draft=dict(name='青溪水位预警分析',source='7',enabled=False,roles=[str(role)],definition=DEF)
+    manage(dict(draft,roles=['888888']),False)
+    manage(dict(draft,definition=restricted),False)
+    manage(dict(draft,definition=dict(DEF,edges=[dict(DEF['edges'][0],keys=[dict(left='site',right='absent')])])),False)
+    key=manage(draft)
+    def record():
+        return next(r for r in overview()['datasets'] if str(r['id'])==str(key))
+    require(create(dataset=key)['code']!=200,'Draft available')
+    original=record()
+    manage(dict(original,enabled=True))
+    manage(original,False)
+    test_id=create(dataset=key)['data']['id']
+    require(any(str(t['id'])==str(test_id) for t in call('conversation/myList')['data']),'New grant')
+    item=record()
+    item['definition']['tables'][0]['fields'].pop()
+    manage(item)
+    require(create(dataset=key)['code']!=200 and not any(str(t['id'])==str(test_id)
+            for t in call('conversation/myList')['data']),'Revoked field or stale history')
+    require(call('conversation/manage/'+str(key)+'/disable',{},method='POST')['code']==200 and not record()['enabled'],'Disable')
+    print('P1-FIX-33 OK project admin, field discovery, roles, composite joins, draft, edit, conflict, revocation and disable')
+
     river=cid
     cid=call('conversation',dict(datasourceId=8,factTableName='gate_flow',
             associations=json.dumps(dict(datasetId='90',fields=['gate_flow.discharge'],joins=[]))))['data']['id']
@@ -180,6 +214,29 @@ def run(sql,stack,admin,guest,server,start,port,password,url):
         result=ask(question,context=False)[0]['detailData']['list']
         require({r['g0']:r.get('p0') for r in result}==expected,question+' '+str(result))
     print('P1-FIX-24 OK 28/31-day months, leap day in both directions, rolling period')
+    def search(term,**kwargs):
+        from urllib.parse import quote
+        return call('conversation/search?keyword='+quote(term),**kwargs).get('data') or []
+    warning=dict(field='river_day.level',op='GT_FIELD',value='river_site.warning')
+    PLANS['超警戒原始记录']=dict(reset=True,detail=['river_day.day','river_day.site','river_day.level'],
+                         filters=[warning],window=WINDOW,order='DESC',by=0,limit=2)
+    details,raw_id=ask('超警戒原始记录')
+    require(details['rawDetail'] and details['truncated'] and len(details['detailData']['list'])==2,'Raw details')
+    require(call(f'message/exportDetailData?conversationId={cid}&messageId={raw_id}',raw=True).startswith(b'PK'),'Raw export')
+    counter=dict(op='COUNT',field='river_day.level')
+    PLANS['超警戒比例']=dict(reset=True,window=WINDOW,metrics=[
+        dict(op='RATIO',left=dict(counter,when=warning),right=counter,percent=True)])
+    require(float(ask('超警戒比例')[0]['detailData']['list'][0]['m0'])==20,'Conditional percentage')
+    PLANS['每日各站平均水位']=dict(reset=True,window=dict(WINDOW,end='2026-01-06'),metrics=[AVG],
+                                  grain='DAY',groups=['river_day.site'])
+    series,series_id=ask('每日各站平均水位')
+    chart=series['chatData']
+    require(series['dataType']==2 and len(chart['titles'])==3 and len(chart['xAxisData'])==6
+            and all(line[-1] is None for line in chart['yAxisDataArr']),'Pivot or missing-day gap')
+    require(search('超警戒原始')[0]['kind']=='问题' and str(search('时段留空')[0]['messageId'])==str(series_id)
+            and not search('时段留空',user=guest) and not search('时段留空',project=2) and not search('DATE_FORMAT'),
+            'Question, summary, message target or search isolation')
+    print('P1-FIX-34/35 OK detail export, conditional 20%, station series, missing dates and scoped search')
     query=f'?conversationId={cid}&messageId={mid}'
     def allowed(): return call('message/verify'+query).get('data') is True
     def export(): return call('message/exportDetailData'+query,raw=True).startswith(b'PK')
@@ -209,6 +266,7 @@ def run(sql,stack,admin,guest,server,start,port,password,url):
     require(allowed() and export(),'Classification not restored')
     print('P1-FIX-26 OK dynamic list, history, question, download and recovery')
     sql("DELETE FROM ai_analysis_role WHERE dataset_id=87")
+    require(not search('时段留空') and not search('超警戒原始'),'Revoked search results')
     require(not allowed() and not export() and not call('conversation/myList').get('data'),'Revoked role')
     require(not call(f'message/list-by-conversation-id?conversationId={cid}').get('data'),'History denied')
     ask('各站平均水位前三名',False)
@@ -220,4 +278,7 @@ def run(sql,stack,admin,guest,server,start,port,password,url):
     require(allowed(),'Restored platform role')
     sql("UPDATE ai_analysis_dataset SET definition=JSON_REMOVE(definition,'$.tables[0].fields[4]') WHERE id=87")
     require(not allowed() and not export(),'Column revoked')
+    require(not search('时段留空'),'Stale summary after dataset edit')
+    sql(f"UPDATE ai_analysis_dataset SET definition='{json.dumps(DEF,ensure_ascii=False)}' WHERE id=87")
+    require(allowed() and search('时段留空'),'Restore original history grant')
     print('P1-FIX-18 OK history, result verification and Excel after revocation')

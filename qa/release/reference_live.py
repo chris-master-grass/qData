@@ -4,6 +4,8 @@ import os
 import secrets
 import subprocess
 import time
+import sys
+import tempfile
 
 from build import compile_apps
 
@@ -19,7 +21,7 @@ def start(cleanup, env, image, port, options):
 
 def run():
     image = os.environ['QDATA_DM_IMAGE']
-    if not os.environ.get('QA_QUALITY_CP'):
+    if not os.environ.get('QA_QUALITY_CP') or '--analysis' in sys.argv and not os.environ.get('QA_AI_CP'):
         compile_apps()
     env = dict(os.environ, SYSDBA_PWD='Rq4'+secrets.token_hex(10),
                SYSAUDITOR_PWD='Qk6'+secrets.token_hex(10), MYSQL_ROOT_PASSWORD=secrets.token_hex(18))
@@ -39,6 +41,14 @@ def run():
             time.sleep(2)
         else:
             raise TimeoutError('Reference database startup')
+        if '--analysis' in sys.argv:
+            env['REPORT_PASSWORD']='Qx8'+secrets.token_hex(10)
+            tmp=cleanup.enter_context(tempfile.TemporaryDirectory())
+            cp=env['QA_AI_CP']
+            subprocess.run(['javac','-proc:none','-cp',cp,'-d',tmp,'qa/release/AnalysisDialectProbe.java'],check=True)
+            subprocess.run(['java','-ea','-cp',tmp+os.pathsep+cp,
+                     'tech.qiantong.qdata.ai.core.service.impl.AnalysisDialectProbe'],env=env,check=True)
+            return
         subprocess.run(['java', '-ea', '-cp', env['QA_QUALITY_CP'],
                         'qa/release/ReferenceMappingProbe.java', '--live'], check=True, env=env)
 

@@ -164,7 +164,7 @@ const { copy } = useClipboard();
 
 const activeTab = ref(
   props.data?.tabs?.find((t) => t.key === "viz")?.key ||
-    props.data?.tabs?.find((t) => t.key === "sql")?.key ||
+    props.data?.tabs?.find((t) => t.key === "detail")?.key ||
     props.data?.tabs?.[0]?.key ||
     ""
 );
@@ -196,10 +196,10 @@ watch(
     if (newData?.tabs?.length > 0) {
       const exists = newData.tabs.some((t) => t.key == activeTab.value);
       if (!exists || !activeTab.value) {
-        // Prefer Visualization or Text2SQL tags
+        // Detail-only reports open on the returned rows.
         const priorityTab =
           newData.tabs.find((t) => t.key === "viz") ||
-          newData.tabs.find((t) => t.key === "sql");
+          newData.tabs.find((t) => t.key === "detail");
         activeTab.value = priorityTab ? priorityTab.key : newData.tabs[0].key;
       }
     }
@@ -248,9 +248,9 @@ const buildOption = (chartData) => {
 
 
   const series = [];
+  const seriesList = chartData?.series || [];
 
   if (type == "bar") {
-    const seriesList = chartData?.series || [];
 
     // If there is only one set of data, use a style with background slots
     if (seriesList.length == 1) {
@@ -287,7 +287,7 @@ const buildOption = (chartData) => {
       });
     }
   } else {
-    (chartData?.series || []).forEach((s) => {
+    seriesList.forEach((s) => {
       const base = {
         name: s.name,
         type: type,
@@ -295,8 +295,9 @@ const buildOption = (chartData) => {
       };
 
       if (type == "line") {
-        base.smooth = true;
-        base.areaStyle = {
+        base.connectNulls = false;
+        base.smooth = false;
+        if (seriesList.length === 1) base.areaStyle = {
           color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
             { offset: 0, color: "rgba(37, 127, 255, 0.3)" },
             { offset: 1, color: "rgba(37, 127, 255, 0)" },

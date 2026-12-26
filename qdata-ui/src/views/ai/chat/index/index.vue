@@ -30,6 +30,7 @@
       @on-conversation-create="handleConversationCreateSuccess"
       @on-conversation-click="handleConversationClick"
       @on-conversation-clear="handleConversationClear"
+      @on-dataset-changed="datasetChanged"
       @on-conversation-delete="handlerConversationDelete"
     />
     <!-- Right: Conversation details -->
@@ -463,8 +464,14 @@ const handleConversationClick = async (conversation) => {
   // Refresh message list
   await getMessageList();
   if (selected !== selection) return false;
-  // scroll bottom
-  scrollToBottom(true);
+  await nextTick()
+  if (selected !== selection) return false
+  const target=conversation.targetMessage
+  const element=target && document.getElementById("history-message-"+target)
+  if (element) {
+    element.scrollIntoView({block:"center"})
+    element.animate?.([{background:"#fff0b5"},{background:"transparent"}],{duration:2200})
+  } else scrollToBottom(true);
   // Clear input box
   prompt.value = "";
   return true;
@@ -762,6 +769,11 @@ function stopStream(restore=true) {
   }
 }
 const currentUser=useUserStore()
+function datasetChanged() {
+  stopStream(false)
+  handleConversationClear()
+  getModelList()
+}
 function resetAccess() {
   stopStream(false)
   pending=null
