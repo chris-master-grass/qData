@@ -20,3 +20,6 @@ SOURCE /opt/qdata/data-service/mysql/20261225_P1_FIX_07.sql;
 SOURCE /opt/qdata/asset-security/mysql/20261225_P1_FIX_26.sql;
 SOURCE /opt/qdata/metadata/mysql/20261225_P1_FIX_28.sql;
 SOURCE /opt/qdata/metadata/mysql/20261225_P1_FIX_29.sql;
+SOURCE /opt/qdata/ai/mysql/20261225_analysis_dataset.sql;
+SOURCE /opt/qdata/metadata/mysql/20261226_P1_FIX_42.sql;
+SOURCE /opt/qdata/asset-security/mysql/20261226_P1_FIX_46.sql;

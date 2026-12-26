@@ -27,7 +27,7 @@ def inspect(sql):
         WHERE table_schema=DATABASE() AND table_name='ds_output_review'""") == '1'
     verify(sql, installed)
     ready = {key: check(sql) for key,check in EXTENSIONS.items()}
-    require(not any(ready.values()) or installed, "Missing review schema")
+    require(not any(v for k,v in ready.items() if k!='FIX_37') or installed, "Missing review schema")
     if installed:
         # Validate the bindings as well as their total. A swapped key can silently run a different check.
         for key, path in STEPS.items():
@@ -45,6 +45,9 @@ def inspect(sql):
                AND table_name='qa_release_ledger'""") == '1':
         for key, path in STEPS.items():
             record = sql(f"SELECT digest,state FROM qa_release_ledger WHERE step='{key}'")
+            if key=='FIX_37' and not record:
+                # A validated standalone catalog still needs a ledger entry on --apply.
+                continue
             expected = [sha256(path.read_bytes()).hexdigest(), 'applied'] if installed and ready.get(key,True) else []
             require(record.split() == expected, 'Incomplete or changed migration ' + key)
     return installed
@@ -54,10 +57,12 @@ def ensure(sql, apply=False):
     check_files()
     if inspect(sql):
         pending = [key for key,check in EXTENSIONS.items() if not check(sql)]
+        ledger = sql("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='qa_release_ledger'") == "1"
+        if ledger and 'FIX_37' not in pending and not sql("SELECT step FROM qa_release_ledger WHERE step='FIX_37'"):
+            pending.insert(0,'FIX_37')
         if not pending: return True
         if not apply:
             raise RuntimeError(pending[0]+" pending. Back up and stop writers before --apply")
-        ledger = sql("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='qa_release_ledger'") == "1"
         for key in pending:
             path = STEPS[key]
             if ledger:
@@ -94,6 +99,6 @@ if __name__ == '__main__':
     try:
         if not ensure(run, args.apply):
             raise SystemExit('BASELINE: 8 rules. Stop writers and back up before upgrade.')
-        print('P1 ready: 20 strategies, indexes, API mapping, field policy and workflow keys verified')
+        print('P1 ready: 20 strategies, indexes, API mapping, catalog, header history, scoped policy and workflow keys verified')
     except RuntimeError as exc:
         raise SystemExit('STOP: ' + str(exc))

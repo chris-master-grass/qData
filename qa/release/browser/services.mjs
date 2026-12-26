@@ -70,11 +70,19 @@ async function publish(driver,spec) {
   const id=Number(await draft(driver,spec))
   assert.ok(id>0)
   const row=rowOf(page,spec.name)
-  await request(page,'/ds/api/'+id+'/review',text(row,'字段审核'))
+  const info=await request(page,'/ds/api/'+id+'/review',text(row,'字段审核'))
+  const sources=dialog.locator('tr.el-table__row').first().locator('input')
+  assert.equal(await sources.nth(0).inputValue(),'basin')
+  assert.equal(await sources.nth(1).inputValue(),'gates')
+  assert.ok(await sources.nth(0).isDisabled())
   if (spec.script) {
-    const sources=dialog.locator('tr.el-table__row').first().locator('input')
-    assert.equal(await sources.nth(1).inputValue(),'gates')
     assert.equal(await sources.nth(2).inputValue(),'district')
+  } else {
+    const mapping=info.fields.map(({fieldName:alias})=>({
+      ...info.origins[alias],alias,schema:'reservoir',decision:'PUBLIC'
+    }))
+    await assert.rejects(driver.api('/ds/api/'+id+'/mapping',{mapping,revision:info.revision,submit:true}),/实际字段来源/)
+    console.log('P1-FIX-46 UI wizard rejects unrelated schema')
   }
   for(const item of await dialog.locator('.el-select').all()) {
     await choose(item,'公开')

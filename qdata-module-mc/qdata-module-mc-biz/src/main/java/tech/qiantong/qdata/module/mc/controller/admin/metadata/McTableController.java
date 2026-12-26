@@ -49,6 +49,14 @@ public class McTableController extends BaseController {
     @Resource
     private McTableMapper tableMapper;
 
+    @GetMapping("/{id}/headerEvents")
+    @PreAuthorize("@ss.hasPermi('mc:metadata:table:query')")
+    public CommonResult<List<java.util.Map<String,Object>>> headerEvents(@PathVariable("id") Long id) {
+        if (tableMapper.visibleTable(id,getUserId(),SecurityUtils.isAdmin(getUserId()))==null)
+            throw new AccessDeniedException("Table unavailable");
+        return CommonResult.success(tableMapper.headerEvents(id));
+    }
+
     @PostMapping("/{id}/approveMissing")
     @PreAuthorize("@ss.hasPermi('mc:metadata:table:remove')")
     public CommonResult<Boolean> approveMissing(@PathVariable("id") Long id) {

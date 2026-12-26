@@ -62,6 +62,14 @@ public class McTableRespVO implements Serializable {
     private Integer missingStatus;
     private Integer sourceCount;
     private String sourceTasks;
+    private Date lastCollectedAt;
+    private Integer headerPending;
+    private String taskName;
+    private String scheduleEngine;
+    private String scheduleStatus;
+    private Boolean structureConflict;
+    private Boolean releaseConflict;
+    private java.util.List<java.util.Map<String,Object>> sourceRecords;
 
     @Excel(name = "模式名")
     @Schema(description = "模式名;可空", example = "")

@@ -114,11 +114,24 @@ public class ObservationScope {
             """, Integer.class, project, user, source);
         if (matched == null || matched < 1) throw denied();
         Integer restricted = metadata.queryForObject("""
-            SELECT COUNT(*) FROM dg_field_policy WHERE source_id=? AND policy_category<>0 AND
+            SELECT COUNT(*) FROM dg_scoped_field_policy WHERE source_id=? AND policy_category<>0 AND
+                (resolved=0 OR (database_name=? AND schema_name=?)) AND
                 ((table_name='water_observation' AND column_name IN ('station_code','obs_date','water_level_m'))
                  OR (? AND table_name='station_registry' AND column_name IN ('station_code','district','active_flag')))
-            """, Integer.class, source.toString(), withDistrict(dimensions));
+            """, Integer.class, source.toString(), database(url), database(url), withDistrict(dimensions));
         if (restricted == null || restricted != 0) throw denied();
+    }
+
+    static String database(String url) {
+        try {
+            if(url.startsWith("jdbc:mysql://")) {
+                String path=java.net.URI.create(url.substring(5)).getPath();
+                if(path!=null && path.matches("/[a-zA-Z0-9_]+")) return path.substring(1).toLowerCase(java.util.Locale.ROOT);
+            }
+        } catch (IllegalArgumentException invalidUrl) {
+            // Keep connection details out of the response.
+        }
+        throw denied();
     }
 
     public void requireCurrent(tech.qiantong.qdata.module.ai.dal.dataobject.chat.AiChatConversationDO conversation,Long actor) {

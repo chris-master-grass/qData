@@ -85,7 +85,7 @@ public class ApiReviews {
         data.put("fields",api.getResParamsList());
         data.put("config",api.getExecuteConfig());
         try {
-            data.put("origins",SqlOrigins.inspect(db,api.getExecuteConfig()));
+            data.put("origins",SqlOrigins.inspect(db,api.getExecuteConfig(),api.getResParamsList()));
         } catch (IllegalArgumentException unsupported) {
             data.put("originError",unsupported.getMessage());
         }
@@ -133,12 +133,11 @@ public class ApiReviews {
     private void validate(DsApiDO api, JSONArray mapping) {
         ExecuteConfig config=api.getExecuteConfig();
         check(config.getSourceId()!=null && config.getSourceId().matches("[1-9][0-9]{0,17}"),"无效数据源");
-        if ("2".equals(api.getApiServiceType())) {
-            try {
-                check(SqlOrigins.matches(SqlOrigins.inspect(db,config),mapping),"审核映射与 SQL 实际来源不一致");
-            } catch (IllegalArgumentException unsupported) {
-                throw new ServiceException("ds.error.review",unsupported.getMessage());
-            }
+        check(config.getApiServiceType()!=null && config.getApiServiceType().equals(api.getApiServiceType()),"服务类型不一致");
+        try {
+            check(SqlOrigins.matches(SqlOrigins.inspect(db,config,api.getResParamsList()),mapping),"审核映射与实际字段来源不一致");
+        } catch (IllegalArgumentException unsupported) {
+            throw new ServiceException("ds.error.review",unsupported.getMessage());
         }
         Set<String> fields=new HashSet<>();
         for (ResParam p:api.getResParamsList()) check(fields.add(p.getFieldName()),"返回字段重复");

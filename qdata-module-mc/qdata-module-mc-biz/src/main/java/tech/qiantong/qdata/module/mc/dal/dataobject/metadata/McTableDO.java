@@ -63,6 +63,20 @@ public class McTableDO extends BaseEntity {
     private Integer sourceCount;
     @TableField(exist=false)
     private String sourceTasks;
+    private Date lastCollectedAt;
+    private Integer headerPending;
+    @TableField(exist=false)
+    private String taskName;
+    @TableField(exist=false)
+    private String scheduleEngine;
+    @TableField(exist=false)
+    private String scheduleStatus;
+    @TableField(exist=false)
+    private Boolean structureConflict;
+    @TableField(exist=false)
+    private Boolean releaseConflict;
+    @TableField(exist=false)
+    private java.util.List<java.util.Map<String,Object>> sourceRecords;
 
     /** Pattern name; can be empty */
     private String schemaName;

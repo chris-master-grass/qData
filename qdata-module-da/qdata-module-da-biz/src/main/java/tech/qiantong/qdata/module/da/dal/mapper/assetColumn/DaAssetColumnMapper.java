@@ -63,9 +63,11 @@ public interface DaAssetColumnMapper extends BaseMapperX<DaAssetColumnDO> {
 
     /** Count only fields whose physical identity and current classification are unambiguous. */
     @Select("SELECT COUNT(*) FROM da_asset a JOIN da_asset_column c ON c.asset_id=a.id AND c.del_flag='0' " +
-            "JOIN dg_field_policy f ON f.source_id=TRIM(a.datasource_id) AND f.table_name=LOWER(TRIM(a.table_name)) " +
+            "JOIN dg_scoped_field_policy f ON f.asset_id=a.id AND f.default_scope=1 AND f.resolved=1 " +
             "AND f.column_name=LOWER(TRIM(c.column_name)) AND f.policy_category>=0 " +
-            "WHERE a.id=#{assetId} AND a.del_flag='0' AND a.valid_flag='1'")
+            "WHERE NOT EXISTS (SELECT 1 FROM dg_scoped_field_policy u WHERE u.source_id=f.source_id " +
+            "AND u.table_name=f.table_name AND u.column_name=f.column_name AND u.resolved=0) " +
+            "AND a.id=#{assetId} AND a.del_flag='0' AND a.valid_flag='1'")
     int countResolvedFields(@Param("assetId") Long assetId);
 
     default List<DaAssetColumnDO> findByAssetId(Long assetId) {

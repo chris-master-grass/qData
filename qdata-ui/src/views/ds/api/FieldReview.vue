@@ -12,8 +12,9 @@
       <el-alert v-if="online" title="修改或撤销审核前请先将服务下线" :closable="false" />
       <el-table :data="rows" border>
         <el-table-column label="返回字段" prop="alias" />
+        <el-table-column v-if="rows.some(r=>r.database)" label="来源库" prop="database" />
         <el-table-column v-for="(label,key) in sources" :key="key" :label="label">
-          <template #default="{row}"><el-input v-model.trim="row[key]" :disabled="locked" /></template>
+          <template #default="{row}"><el-input v-model.trim="row[key]" disabled /></template>
         </el-table-column>
         <el-table-column label="输出方式">
           <template #default="{row}">
@@ -43,7 +44,7 @@
       <el-table :data="info.history" max-height="260" border>
         <el-table-column type="expand"><template #default="{row}">
           <div v-for="m in JSON.parse(row.mapping)" :key="m.alias" style="padding:4px 16px">
-            {{ m.schema }}.{{ m.table }}.{{ m.column }} → {{ m.alias }} · {{ m.decision==='MASK'?'脱敏 / 分类 '+m.categoryId:'公开' }}
+            {{ m.database ? m.database + '.' : '' }}{{ m.schema }}.{{ m.table }}.{{ m.column }} → {{ m.alias }} · {{ m.decision==='MASK'?'脱敏 / 分类 '+m.categoryId:'公开' }}
           </div>
         </template></el-table-column>
         <el-table-column prop="policyVersion" label="策略版本" min-width="300" />
@@ -75,7 +76,7 @@ async function open(row) {
   rows.value = data.fields.map(({fieldName:alias}) => {
     const prior = state.value==='INVALIDATED' ? null : previous.find(m => m.alias===alias)
     return {alias, schema:data.config.dbName, table:data.config.tableName, column:alias,
-      ...prior, ...(locked.value ? {} : data.origins?.[alias]), categoryId:prior?.categoryId ? String(prior.categoryId) : undefined}
+      ...prior, ...(locked.value ? {} : {database:undefined, ...data.origins?.[alias]}), categoryId:prior?.categoryId ? String(prior.categoryId) : undefined}
   })
   visible.value = true
 }

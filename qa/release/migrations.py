@@ -20,6 +20,56 @@ STEPS['FIX_26']=ROOT/'asset-security/mysql/20261225_P1_FIX_26.sql'
 STEPS['FIX_28']=ROOT/'metadata/mysql/20261225_P1_FIX_28.sql'
 STEPS['FIX_29']=ROOT/'metadata/mysql/20261225_P1_FIX_29.sql'
 
+STEPS['FIX_37']=ROOT/'ai/mysql/20261225_analysis_dataset.sql'
+STEPS['FIX_42']=ROOT/'metadata/mysql/20261226_P1_FIX_42.sql'
+STEPS['FIX_46']=ROOT/'asset-security/mysql/20261226_P1_FIX_46.sql'
+
+def catalog_ready(sql):
+    # A previously installed optional catalog can be adopted only if both tables match.
+    shape=sql("""SELECT
+      (SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE()
+        AND table_name IN ('ai_analysis_dataset','ai_analysis_role')),
+      (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND is_nullable='NO'
+        AND ((table_name='ai_analysis_dataset' AND
+          ((column_name IN ('id','project_id','datasource_id') AND data_type='bigint')
+          OR (column_name='name' AND data_type='varchar' AND character_maximum_length=100)
+          OR (column_name='definition' AND data_type='json')
+          OR (column_name='valid_flag' AND data_type='tinyint' AND column_default='0')))
+          OR (table_name='ai_analysis_role' AND column_name IN ('dataset_id','role_id') AND data_type='bigint'))),
+      GROUP_CONCAT(CONCAT(table_name,'.',index_name,'.',column_name) ORDER BY table_name,index_name,seq_in_index)
+      FROM information_schema.statistics WHERE table_schema=DATABASE()
+        AND table_name IN ('ai_analysis_dataset','ai_analysis_role') AND index_name IN ('PRIMARY','idx_analysis_project')""").split()
+    expected=['2','8','ai_analysis_dataset.idx_analysis_project.project_id,ai_analysis_dataset.idx_analysis_project.datasource_id,'
+             'ai_analysis_dataset.PRIMARY.id,ai_analysis_role.PRIMARY.dataset_id,ai_analysis_role.PRIMARY.role_id']
+    require(shape in (['0','0','NULL'],expected),'Incomplete or incompatible analysis catalog')
+    return shape==expected
+
+def headers_ready(sql):
+    shape=sql("""SELECT COUNT(*),(SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE()
+         AND table_name='mc_table_header_event'),
+        (SELECT GROUP_CONCAT(column_name ORDER BY seq_in_index) FROM information_schema.statistics
+         WHERE table_schema=DATABASE() AND table_name='mc_table_header_event'
+         AND index_name='uq_header_instance' AND non_unique=0)
+        FROM information_schema.columns WHERE table_schema=DATABASE() AND
+        ((table_name='mc_table' AND
+           ((column_name='last_collected_at' AND data_type='datetime' AND datetime_precision=6 AND is_nullable='YES')
+            OR (column_name='header_pending' AND data_type='tinyint' AND is_nullable='NO' AND column_default='0')))
+         OR (table_name='mc_table_header_event' AND column_name IN
+            ('id','table_id','task_id','instance_id','old_kind','new_kind','old_comment','new_comment','recorded_at')))""").split()
+    require(shape in (['0','0','NULL'],['11','1','table_id,instance_id']),'Partial metadata header migration')
+    return shape[0]=='11'
+
+def scoped_policy_ready(sql):
+    shape=sql("""SELECT COUNT(*),(SELECT COUNT(*) FROM information_schema.views WHERE table_schema=DATABASE()
+         AND table_name IN ('dg_asset_origin','dg_scoped_field_policy') AND security_type='INVOKER')
+         FROM information_schema.columns WHERE table_schema=DATABASE() AND
+        ((table_name='dg_asset_origin' AND column_name IN ('asset_id','source_id','table_name','resolved',
+           'database_name','schema_name','default_db','default_schema')) OR
+         (table_name='dg_scoped_field_policy' AND column_name IN ('source_id','database_name','schema_name',
+           'table_name','column_name','asset_id','resolved','default_scope','policy_category')))""").split()
+    require(shape in (['0','0'],['17','2']),'Partial scoped field policy')
+    return shape[0]=='17'
+
 def field_policy_ready(sql):
     fields=sql("""SELECT GROUP_CONCAT(column_name ORDER BY ordinal_position)
         FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='dg_field_policy'""")
@@ -60,12 +110,16 @@ def collection_ready(sql):
     require(count in ('0','5'),'Partial collection policy migration')
     return count=='5'
 
-EXTENSIONS={'FIX_07':workflow_ready,'FIX_26':field_policy_ready,'FIX_28':callback_ready,'FIX_29':collection_ready}
+EXTENSIONS={'FIX_07':workflow_ready,'FIX_26':field_policy_ready,'FIX_28':callback_ready,'FIX_29':collection_ready,
+            'FIX_37':catalog_ready,'FIX_42':headers_ready,'FIX_46':scoped_policy_ready}
 
 def require(condition, message):
     if not condition: raise RuntimeError(message)
 
 def preflight(sql):
+    catalog_ready(sql)
+    headers_ready(sql)
+    scoped_policy_ready(sql)
     require(sql("SELECT COUNT(*) FROM dg_desensitize_whitelist WHERE del_flag=0 AND valid_flag=1")=="0",
             "Stop. Downgrade would disable existing whitelist entries.")
     require(sql("SELECT COUNT(*) FROM dg_desensitize_rule WHERE replace_rule='NULL'")=="0","Incompatible legacy policy")
@@ -115,6 +169,11 @@ def upgrade(sql):
 
 def rollback(sql):
     verify(sql,True)
+    for key,check in EXTENSIONS.items(): require(check(sql),"Missing "+key)
+    for table in ('ai_analysis_role','ai_analysis_dataset','mc_table_header_event'):
+        require(sql('SELECT COUNT(*) FROM '+table)=='0','Archive new data and stop writers before rollback')
+    require(sql('SELECT COUNT(*) FROM mc_table WHERE header_pending<>0 OR last_collected_at IS NOT NULL')=='0',
+            'Archive new data and stop writers before rollback')
     if collection_ready(sql):
         require(sql("SELECT COUNT(*) FROM mc_task WHERE object_types IS NOT NULL OR sync_actions IS NOT NULL OR missing_action IS NOT NULL")=='0'
                 and sql("SELECT COUNT(*) FROM mc_table WHERE missing_status<>0 OR object_kind IS NOT NULL")=='0',

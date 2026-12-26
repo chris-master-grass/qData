@@ -18,7 +18,12 @@ CREATE TABLE da_datasource(id BIGINT,valid_flag CHAR(1),del_flag CHAR(1));
 INSERT INTO att_project VALUES (71,'BASIN-NORTH','1','0'),(72,'BASIN-SOUTH','1','0');
 INSERT INTO att_project_user_rel VALUES(71,301,'1','0'),(72,302,'1','0');
 INSERT INTO da_datasource_project_rel VALUES(71,'BASIN-NORTH',12,'1');
-INSERT INTO da_datasource VALUES(12,'1','0');
+ALTER TABLE da_datasource ADD datasource_type VARCHAR(32), ADD datasource_config JSON;
+INSERT INTO da_datasource VALUES
+(12,'1','0','MySql',JSON_OBJECT('dbname','basin')),
+(8,'1','0','MySql',JSON_OBJECT('dbname','WATER_TP')),
+(3,'1','0','MySql',JSON_OBJECT('dbname','DWS')),
+(7,'1','0','MySql',JSON_OBJECT('dbname','hydrology'));
 CREATE TABLE DS_API_LOG(caller_start_date DATETIME,status CHAR(1),caller_size INT,del_flag CHAR(1) DEFAULT '0');
 CREATE TABLE DPP_ETL_NODE_INSTANCE(project_id BIGINT,project_code VARCHAR(20),task_type CHAR(1),component_type VARCHAR(4),
     status CHAR(1),end_time DATETIME,del_flag CHAR(1) DEFAULT '0');
@@ -32,7 +37,8 @@ CREATE TABLE att_audit_rule(code VARCHAR(16),name VARCHAR(80),strategy_key VARCH
 INSERT INTO att_audit_rule VALUES('118','互斥字段冲突校验',NULL,'0','0'),('206','整记录缺失检查校验',NULL,'0','0'),
 ('207','条件字段完整性校验',NULL,'0','0'),('307','数值字段逻辑值合法校验',NULL,'0','0');
 
-CREATE TABLE da_asset(id BIGINT PRIMARY KEY,type CHAR(1),datasource_id BIGINT,table_name VARCHAR(50),
+CREATE TABLE mc_task(id BIGINT PRIMARY KEY);
+CREATE TABLE da_asset(id BIGINT PRIMARY KEY,table_id VARCHAR(128),type CHAR(1),datasource_id BIGINT,table_name VARCHAR(50),
  field_count BIGINT,data_count BIGINT,valid_flag CHAR(1) DEFAULT '1',del_flag CHAR(1),update_time DATETIME,
  update_by VARCHAR(40),updater_id BIGINT);
 CREATE TABLE da_asset_column(id BIGINT PRIMARY KEY,asset_id BIGINT,column_name VARCHAR(50),

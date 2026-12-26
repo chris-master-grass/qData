@@ -60,6 +60,27 @@ def run(sql,stack,admin,guest):
     ask(path,'POST')
     scan(8910)
     require(count('gauge_sites')==0,'Confirmed removal not applied')
+    target=sql("SELECT id FROM mc_table WHERE task_id=89 AND table_name='gauge_register' AND del_flag=0")
+    history='/mc/table/'+target+'/headerEvents'
+    ask(history,user=guest,code=403)
+    sql("""ALTER TABLE basin.gauge_register COMMENT='青溪水位测站登记表';
+        UPDATE mc_task SET object_types='TABLE',sync_actions='UPDATE' WHERE id=89""")
+    scan(8931)
+    scan(8932)
+    events=ask(history)
+    require(len(events)==2 and events[0]['newComment']=='青溪水位测站登记表'
+            and events[0].get('oldComment')!=events[0]['newComment'],'Header change missing or duplicated')
+    require(sql("SELECT header_pending,column_count FROM mc_table WHERE id="+target)=='1\t2'
+            and snapshots()==2,'Header scan overwrote fields or snapshot')
+    rejected=stack.request('/mc/table/toggle',admin,dict(id=int(target),status='1'))
+    require(rejected['code']!=200 and sql("SELECT status FROM mc_table WHERE id="+target)=='0','Stale release')
+    sql("UPDATE mc_task SET object_types='TABLE,COLUMN' WHERE id=89")
+    scan(8933)
+    require(sql("SELECT header_pending FROM mc_table WHERE id="+target)=='0' and snapshots()==3,
+            'No field reconciliation')
+    require(stack.request('/mc/table/toggle',admin,dict(id=int(target),status='1'))['code']==200,'Fresh release failed')
+    require(stack.request('/mc/table/toggle',admin,dict(id=int(target),status='0'))['code']==200,'Withdraw failed')
+    print('P1-FIX-42 OK header history, permissions, no duplicate, stale release blocked, reconciliation and release')
     sql("""CREATE VIEW basin.gauge_sites AS SELECT gauge_id,site_code FROM basin.gauge_register;
         CREATE VIEW basin.gauge_public AS SELECT gauge_id FROM basin.gauge_register;
         UPDATE mc_task SET object_types='VIEW',sync_actions='ADD,UPDATE',missing_action='DELETE' WHERE id=89""")
@@ -86,12 +107,23 @@ def run(sql,stack,admin,guest):
 
     path='/mc/table/list?tableName=water_observation&datasourceId=7&pageNum=1&pageSize=1'
     raw=ask(path)
+    sql("""UPDATE mc_table SET last_collected_at=IF(task_id=89,'2026-12-01 10:00:00','2026-12-02 10:00:00')
+           WHERE datasource_id=7 AND table_name='water_observation';
+           INSERT INTO mc_task_scheduler(task_id,scheduler,cron_expression,status) VALUES(89,'QUARTZ','0 15 6 * * ?',0)""")
     merged=ask(path+'&physical=true')
     require(raw['total']>=2 and merged['total']==1,'Wrong physical count')
     row=merged['rows'][0]
     require(row['sourceCount']==raw['total'] and '89' in row['sourceTasks'] and
             'physicalEndpoint' not in row,'Provenance or endpoint disclosure')
     require(ask(path+'&taskId=89&physical=true')['rows'][0]['sourceCount']==1,'Task filter dropped')
+    sources=row['sourceRecords']
+    chosen=next(r for r in sources if str(r['taskId'])=='89')
+    require(str(row['taskId'])!='89' and str(sources[0]['id'])==str(row['id']) and len(sources)==raw['total']
+            and chosen['taskName']=='青溪测站元数据巡检' and chosen['cronExpression']=='0 15 6 * * ?'
+            and 'physicalEndpoint' not in str(sources),'Wrong latest source or provenance')
+    sql("UPDATE mc_table SET last_collected_at=NOW(6) WHERE task_id=89 AND table_name='water_observation'")
+    require(str(ask(path+'&physical=true')['rows'][0]['taskId'])=='89','Latest source did not switch')
+    print('P1-FIX-41 OK latest collection, task and schedule, distinct sources and endpoint privacy')
     path='/mc/table/'+str(row['id'])+'/lineage'
     ask(path,user=guest,code=403)
     ask(path)

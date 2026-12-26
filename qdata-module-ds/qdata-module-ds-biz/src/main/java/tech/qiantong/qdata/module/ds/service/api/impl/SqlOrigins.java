@@ -3,6 +3,7 @@ package tech.qiantong.qdata.module.ds.service.api.impl;
 import com.alibaba.fastjson2.JSONArray;
 import com.alibaba.fastjson2.JSONObject;
 import java.util.*;
+import tech.qiantong.qdata.module.ds.dal.dataobject.dto.ResParam;
 import net.sf.jsqlparser.expression.*;
 import net.sf.jsqlparser.expression.operators.arithmetic.*;
 import net.sf.jsqlparser.parser.CCJSqlParserUtil;
@@ -17,11 +18,40 @@ public final class SqlOrigins {
     private final String database;
     private SqlOrigins(String database) { this.database=database; }
 
-    public static Map<String,Map<String,String>> inspect(JdbcTemplate db, ExecuteConfig config) {
-        if (!"2".equals(config.getApiServiceType())) return Collections.emptyMap();
-        String database=db.queryForObject("SELECT JSON_UNQUOTE(JSON_EXTRACT(datasource_config,'$.dbname')) "+
-                "FROM da_datasource WHERE id=? AND del_flag=0",String.class,Long.valueOf(config.getSourceId()));
-        return parse(config.getSqlText(),database);
+    public static Map<String,Map<String,String>> inspect(JdbcTemplate db, ExecuteConfig config,
+                                                          List<ResParam> fields) {
+        if(config==null || config.getSourceId()==null || !config.getSourceId().matches("[1-9][0-9]{0,17}")) throw invalid();
+        List<String[]> sources=db.query("SELECT datasource_type,datasource_config->>'$.dbname',datasource_config->>'$.sid' "+
+                "FROM da_datasource WHERE id=? AND del_flag=0 AND valid_flag=1",
+                (rs,i)->new String[]{rs.getString(1),rs.getString(2),rs.getString(3)},Long.valueOf(config.getSourceId()));
+        if(sources.size()!=1) throw invalid();
+        String[] source=sources.get(0);
+        String database=name(source[1]);
+        boolean split=Set.of("postgresql","kingbase8","sqlserver","sql_server").contains(source[0].toLowerCase(Locale.ROOT));
+        String schema=split ? name(source[2]) : database;
+        Map<String,Map<String,String>> result=new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        if("2".equals(config.getApiServiceType())) {
+            result.putAll(parse(config.getSqlText(),schema));
+        } else if("1".equals(config.getApiServiceType())) {
+            if(conflicts(config.getDbType(),source[0]) || conflicts(config.getDbName(),database)
+                    || split && conflicts(config.getSid(),schema) || fields==null) throw invalid();
+            String table=name(config.getTableName());
+            for(ResParam param:fields) {
+                if(param==null) throw invalid();
+                String column=name(param.getFieldName());
+                if(result.put(column,Map.of("schema",schema,"table",table,"column",column))!=null) throw invalid();
+            }
+        } else throw invalid();
+        if(split) result.replaceAll((alias,origin)->{
+            Map<String,String> qualified=new HashMap<>(origin);
+            qualified.put("database",database);
+            return qualified;
+        });
+        return result;
+    }
+
+    private static boolean conflicts(String value,String expected) {
+        return value!=null && !value.isBlank() && !expected.equals(value);
     }
 
     public static Map<String,Map<String,String>> parse(String sql,String database) {
@@ -125,6 +155,7 @@ public final class SqlOrigins {
             if(alias==null || !seen.add(alias))return false;
             Map<String,String> origin=origins.get(alias);
             if(origin==null)return false;
+            if(row.containsKey("database") && !origin.getOrDefault("database",origin.get("schema")).equals(row.getString("database")))return false;
             for(String key:origin.keySet()) if(!origin.get(key).equals(row.getString(key)))return false;
         }
         return true;

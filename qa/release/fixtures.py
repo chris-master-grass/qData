@@ -44,6 +44,11 @@ def seed(sql,port,password,encrypted,secret):
         '{{"enable":"1","times":60,"seconds":60}}','{req}','{res}',1,1,0);
         INSERT INTO ds_output_review SELECT id,api_version,7,config_json,req_params,res_params,'{mapping}','RC1',1,NOW(),1 FROM ds_api WHERE id=13;
         INSERT INTO att_client_api_rel(client_id,api_id,pv_flag,status,valid_flag,del_flag) SELECT 7801,id,1,1,1,0 FROM ds_api WHERE id IN (9,10,11,13);""")
+    # The isolated reader uses one database for ODS, DWD, DWS and ADS.
+    # Relocate the corresponding metadata together with its source configuration.
+    sql("""UPDATE mc_table t JOIN da_asset a ON a.table_id=t.id AND a.datasource_id=t.datasource_id
+            SET t.db_name='basin',t.schema_name=NULL
+            WHERE a.datasource_id IN (1,2,3,4) AND a.del_flag=0 AND LOWER(a.table_name)=LOWER(t.table_name)""")
     for key,meta in json.loads(Path('qa/p4/assets.json').read_text()).items():
         cols=meta['columns'].split(',')
         n=meta['total']

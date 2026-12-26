@@ -73,7 +73,8 @@ public class McTableServiceImpl extends ServiceImpl<McTableMapper,McTableDO> imp
         int size=pageReqVO.getPageSize();
         pageReqVO.setPageSize(-1);
         try {
-            return PhysicalInventory.page(mcTableMapper.selectPage(pageReqVO).getRows(),pageReqVO.getPageNum(),size);
+            return PhysicalInventory.page(mcTableMapper.selectPage(pageReqVO).getRows(),pageReqVO.getPageNum(),size,
+                    ids -> columnMapper.selectList(Wrappers.<McColumnDO>lambdaQuery().in(McColumnDO::getTableId,ids)));
         } finally {
             pageReqVO.setPageSize(size);
         }
@@ -264,6 +265,8 @@ public class McTableServiceImpl extends ServiceImpl<McTableMapper,McTableDO> imp
         if (table == null) throw new org.springframework.security.access.AccessDeniedException("Table unavailable");
         Long logId = null;
         if ("1".equals(status)) {
+            if (Integer.valueOf(1).equals(table.getHeaderPending()))
+                throw new tech.qiantong.qdata.common.exception.ServiceException("mc.header.pending", "表头已变更，请采集字段后再定版");
             logId = snapshotMapper.latest(id,table.getDbId(),table.getDatasourceId(),table.getTaskId());
             if (logId == null || snapshotMapper.complete(logId) != 1)
                 throw new tech.qiantong.qdata.common.exception.ServiceException("mc.snapshot.missing", "最新快照不完整，暂时无法定版");

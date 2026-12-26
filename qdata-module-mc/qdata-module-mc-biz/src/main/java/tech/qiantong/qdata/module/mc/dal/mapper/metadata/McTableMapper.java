@@ -27,6 +27,25 @@ import java.util.Set;
  */
 public interface McTableMapper extends BaseMapperX<McTableDO> {
 
+    @org.apache.ibatis.annotations.Update("UPDATE mc_table SET last_collected_at=NOW(6),header_pending=#{pending} " +
+            "WHERE id=#{id} AND del_flag='0'")
+    int observed(@Param("id") Long id, @Param("pending") int pending);
+
+    @org.apache.ibatis.annotations.Insert("INSERT INTO mc_table_header_event " +
+            "(table_id,task_id,instance_id,old_kind,new_kind,old_comment,new_comment) " +
+            "VALUES(#{table},#{task},#{instance},#{oldKind},#{newKind},#{oldComment},#{newComment})")
+    int headerEvent(@Param("table") Long table, @Param("task") Long task, @Param("instance") Long instance,
+                    @Param("oldKind") String oldKind, @Param("newKind") String newKind,
+                    @Param("oldComment") String oldComment, @Param("newComment") String newComment);
+
+    @Select("SELECT COUNT(*) FROM mc_table_header_event WHERE table_id=#{id} AND instance_id=#{instance}")
+    int hasHeaderEvent(@Param("id") Long id, @Param("instance") Long instance);
+
+    @Select("SELECT id,instance_id AS instanceId,task_id AS taskId,old_kind AS oldKind,new_kind AS newKind,"+
+            "old_comment AS oldComment,new_comment AS newComment,recorded_at AS recordedAt "+
+            "FROM mc_table_header_event WHERE table_id=#{id} ORDER BY id DESC LIMIT 100")
+    List<java.util.Map<String,Object>> headerEvents(@Param("id") Long id);
+
     // Resolve ownership from the current table and an active project membership, never request IDs.
     @Select("SELECT t.id,t.table_name AS tableName,t.db_name AS dbName,t.schema_name AS schemaName,t.datasource_id AS datasourceId, t.db_id AS dbId, t.status, t.released_log_id AS releasedLogId " +
             "FROM mc_table t JOIN mc_db d ON d.id=t.db_id AND d.datasource_id=t.datasource_id " +
@@ -47,6 +66,11 @@ public interface McTableMapper extends BaseMapperX<McTableDO> {
         Set<String> allowedColumns = Sets.newHashSet("id", "create_time", "update_time", "audit_time", "data_quality");
         MPJLambdaWrapperX<McTableDO> lambdaWrapperX = new MPJLambdaWrapperX<>();
         lambdaWrapperX.selectAll(McTableDO.class)
+                .select("job.name AS taskName","plan.cron_expression AS cronExpression",
+                        "plan.scheduler AS scheduleEngine","plan.status AS scheduleStatus")
+                .leftJoin("mc_task job ON job.id=t.task_id AND job.del_flag='0'")
+                .leftJoin("mc_task_scheduler plan ON plan.id=(SELECT MAX(sch.id) FROM mc_task_scheduler sch "+
+                          "WHERE sch.task_id=job.id AND sch.del_flag='0' AND sch.valid_flag='1')")
                 .select("d.source_system_id",
                         "d.source_system_name",
                         "(CASE WHEN da.ID IS NULL THEN '0' ELSE '1' END) AS dssetFlag"
@@ -172,6 +196,11 @@ public interface McTableMapper extends BaseMapperX<McTableDO> {
     default McTableDO findById(Long id) {
         MPJLambdaWrapperX<McTableDO> lambdaWrapperX = new MPJLambdaWrapperX<>();
         lambdaWrapperX.selectAll(McTableDO.class)
+                .select("job.name AS taskName","plan.cron_expression AS cronExpression",
+                        "plan.scheduler AS scheduleEngine","plan.status AS scheduleStatus")
+                .leftJoin("mc_task job ON job.id=t.task_id AND job.del_flag='0'")
+                .leftJoin("mc_task_scheduler plan ON plan.id=(SELECT MAX(sch.id) FROM mc_task_scheduler sch "+
+                          "WHERE sch.task_id=job.id AND sch.del_flag='0' AND sch.valid_flag='1')")
                 .select("(SELECT u.NICK_NAME FROM SYSTEM_USER u WHERE u.USER_ID = t.BUSINESS_LEADER) businessLeaderName")
                 .select("(SELECT n.NICK_NAME FROM SYSTEM_USER n WHERE n.USER_ID = t.TECH_LEADER) techLeaderName")
 //                .select("(SELECT s.SENSITIVE_LEVEL FROM DG_SENSITIVE_LEVEL s WHERE s.ID = t.SAFETY_LEVEL_ID) safetyLevelName")

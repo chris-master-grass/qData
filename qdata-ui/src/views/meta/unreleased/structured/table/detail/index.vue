@@ -34,6 +34,8 @@
           </div>
         </div>
 
+        <el-alert v-if="form.headerPending == 1" title="仅核验了表头，需采集字段后才可定版" type="warning" :closable="false"/>
+        <p>采集任务 {{ form.taskName || '—' }}（{{ form.taskId || '—' }}） · 调度 {{ form.cronExpression || '无定时计划' }} · 最近核验 {{ form.lastCollectedAt || '—' }}</p>
         <el-row :gutter="2">
           <el-col :span="8">
             <div class="infotop-row border-top">

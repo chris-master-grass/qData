@@ -61,18 +61,22 @@ public class ReviewedQueryPolicy implements QueryResultPolicy {
         }
         // Recheck physical names on every approval, publication, debug and client request.
         Map<String,Long> classification=new HashMap<>();
-        db.query("SELECT table_name,column_name,policy_category FROM dg_field_policy WHERE source_id=?",
-                rs -> { classification.put(rs.getString(1)+"."+rs.getString(2),rs.getLong(3)); },source);
+        Set<String> unresolved=new HashSet<>();
+        db.query("SELECT database_name,schema_name,table_name,column_name,policy_category,resolved "+
+                "FROM dg_scoped_field_policy WHERE source_id=?", rs -> {
+            String field=rs.getString(3)+"."+rs.getString(4);
+            if(!rs.getBoolean(6)) unresolved.add(field);
+            else classification.merge(rs.getString(1)+"."+rs.getString(2)+"."+field,rs.getLong(5),(a,b)->-1L);
+        },source);
         Set<String> mapped=new HashSet<>();
         Map<String,Long> categories=new LinkedHashMap<>();
         JSONArray mapping=JSON.parseArray(row[3]);
         if(mapping==null) return null;
-        if("2".equals(config.getApiServiceType())) {
-            try {
-                if(!SqlOrigins.matches(SqlOrigins.inspect(db,config),mapping))return null;
-            } catch(IllegalArgumentException unsupported) {
-                return null;
-            }
+        if(api.getApiServiceType()!=null && !api.getApiServiceType().equals(config.getApiServiceType())) return null;
+        try {
+            if(!SqlOrigins.matches(SqlOrigins.inspect(db,config,api.getResParamsList()),mapping))return null;
+        } catch(IllegalArgumentException unsupported) {
+            return null;
         }
         for(int i=0;i<mapping.size();i++) {
             JSONObject m=mapping.getJSONObject(i);
@@ -87,7 +91,10 @@ public class ReviewedQueryPolicy implements QueryResultPolicy {
                 categories.put(m.getString("alias"),m.getLong("categoryId"));
             else if(!"PUBLIC".equals(m.getString("decision")) || m.containsKey("categoryId")) return null;
             String field=(m.getString("table")+"."+m.getString("column")).toLowerCase(Locale.ROOT);
-            Long current=classification.get(field);
+            if(unresolved.contains(field)) return null;
+            String schema=m.getString("schema");
+            String database=m.containsKey("database")?m.getString("database"):schema;
+            Long current=classification.get((database+"."+schema+".").toLowerCase(Locale.ROOT)+field);
             if(current!=null && !current.equals(categories.getOrDefault(m.getString("alias"),0L))) return null;
         }
         if(!mapped.equals(fields)) return null;

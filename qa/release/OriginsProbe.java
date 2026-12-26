@@ -1,6 +1,11 @@
 import tech.qiantong.qdata.module.ds.service.api.impl.SqlOrigins;
 import com.alibaba.fastjson2.JSONArray;
 import java.util.Map;
+import java.util.List;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
+import tech.qiantong.qdata.module.ds.dal.dataobject.api.ExecuteConfig;
+import tech.qiantong.qdata.module.ds.dal.dataobject.dto.ResParam;
 
 public final class OriginsProbe {
     static void reject(String sql) {
@@ -8,7 +13,41 @@ public final class OriginsProbe {
         catch(IllegalArgumentException expected) { return; }
         throw new AssertionError("Ambiguous SQL accepted: "+sql);
     }
+    private static void wizard() {
+        JdbcTemplate db=new JdbcTemplate() {
+            @Override @SuppressWarnings("unchecked")
+            public <T> List<T> query(String sql,RowMapper<T> mapper,Object... args) {
+                assert args.length==1 && Long.valueOf(7).equals(args[0]);
+                return List.of((T)new String[]{"PostgreSQL","hydrology","public"});
+            }
+        };
+        var cfg=new ExecuteConfig();
+        cfg.setSourceId("7");
+        cfg.setApiServiceType("1");
+        cfg.setTableName("gauges");
+        ResParam field=new ResParam();
+        field.setFieldName("district");
+        var origins=SqlOrigins.inspect(db,cfg,List.of(field));
+        var mapping=JSONArray.parseArray("""
+            [{"database":"hydrology","schema":"public","table":"gauges","column":"district","alias":"district"}]
+            """);
+        assert SqlOrigins.matches(origins,mapping);
+        mapping.getJSONObject(0).put("database","archive");
+        assert !SqlOrigins.matches(origins,mapping);
+        mapping.getJSONObject(0).remove("database");
+        assert !SqlOrigins.matches(origins,mapping);
+        cfg.setSid("archive");
+        try { SqlOrigins.inspect(db,cfg,List.of(field)); throw new AssertionError("Incorrect schema accepted"); }
+        catch(IllegalArgumentException expected) { }
+        cfg.setSid("public");
+        cfg.setApiServiceType("2");
+        cfg.setSqlText("SELECT district FROM archive.gauges");
+        assert SqlOrigins.inspect(db,cfg,List.of(field)).get("district").equals(
+                Map.of("database","hydrology","schema","archive","table","gauges","column","district"));
+        System.out.println("P1-FIX-46 OK wizard and SQL database/schema separation, forged or missing scope rejected");
+    }
     public static void main(String[] args) {
+        wizard();
         String joins=" FROM gauges g JOIN events e ON e.id=g.id";
         Map<String,Map<String,String>> refs=SqlOrigins.parse("SELECT g.id AS station_id,e.id AS event_id"+joins,"basin");
         assert refs.get("event_id").get("table").equals("events");

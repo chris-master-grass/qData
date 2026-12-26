@@ -7,6 +7,12 @@ SELECT 'D0.release_columns',COUNT(*) FROM information_schema.columns WHERE table
 UNION ALL SELECT 'D2.collection_columns',COUNT(*) FROM information_schema.columns WHERE table_schema=database()
   AND (table_name,column_name) IN (('mc_task','object_types'),('mc_task','sync_actions'),('mc_task','missing_action'),
   ('mc_table','object_kind'),('mc_table','missing_status'))
+UNION ALL SELECT 'D5.catalog_tables',COUNT(*) FROM information_schema.tables WHERE table_schema=database()
+  AND table_name IN ('ai_analysis_dataset','ai_analysis_role')
+UNION ALL SELECT 'D2.header_columns',COUNT(*) FROM information_schema.columns WHERE table_schema=database()
+  AND table_name='mc_table' AND column_name IN ('last_collected_at','header_pending')
+UNION ALL SELECT 'D6.scoped_views',COUNT(*) FROM information_schema.views WHERE table_schema=database()
+  AND table_name IN ('dg_asset_origin','dg_scoped_field_policy') AND security_type='INVOKER'
 UNION ALL SELECT 'D0.strategy_keys',COUNT(DISTINCT strategy_key) FROM att_audit_rule WHERE del_flag='0' AND valid_flag='1'
 UNION ALL SELECT 'D0.review_table',COUNT(*) FROM information_schema.tables WHERE table_schema=database() AND table_name='ds_output_review'
 UNION ALL SELECT 'D5.registered',COUNT(*) FROM ai_model WHERE del_flag='0'

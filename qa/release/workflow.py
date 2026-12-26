@@ -32,7 +32,7 @@ def reviews(sql, stack, admin, guest):
     call(prefix+'mapping',dict(body,mapping=[]),ok=False)
     require(info['origins']['water_level_m']==dict(schema='basin',table='water_observation',column='water_level_m'),
             'Wrong SQL source')
-    for field in ('schema','table','column'):
+    for field in ('database','schema','table','column'):
         wrong=dict(doc['review'][0])
         wrong[field]='unrelated'
         call(prefix+'mapping',dict(body,mapping=[wrong],submit=True),ok=False)
@@ -79,6 +79,28 @@ def reviews(sql, stack, admin, guest):
         require(not call('api/serviceTesting',draft,ok=False),'Debug disclosed reclassified values')
         denied=stack.request(url)
         require(denied['code']==403 and not denied.get('data'),'Previously public API still returned values')
+    # Same source and field, independent approved database. Broken links deny access conservatively.
+    sql("""INSERT INTO mc_table(task_id,datasource_id,table_name,db_name,schema_name)
+             VALUES(89,7,'water_observation','reservoir','reservoir');
+           SET @other=LAST_INSERT_ID();
+           INSERT INTO da_asset(id,name,cat_code,datasource_id,table_name,table_comment,data_count,field_count,
+             status,valid_flag,del_flag,source,type,create_type,table_type,table_id)
+             VALUES(94,'水库断面观测','A04A03',7,'water_observation','库区观测水位',72,1,2,1,0,3,1,2,1,@other);
+           INSERT INTO da_asset_column(asset_id,column_name,column_type,sensitive_level_id,valid_flag,del_flag)
+             VALUES(94,'water_level_m','DECIMAL',3,1,0)""")
+    other=sql("SELECT table_id FROM da_asset WHERE id=94")
+    try:
+        require(sql("SELECT policy_category FROM dg_scoped_field_policy WHERE asset_id=94")=='-1','Wrong classification')
+        require(len(call('api/serviceTesting',draft))==3 and stack.request(url)['code']==200,'Cross-database policy collision')
+        sql("UPDATE mc_table SET schema_name='basin' WHERE id="+other)
+        require(stack.request(url)['code']==200,'Database was ignored')
+        sql("UPDATE mc_table SET db_name='basin' WHERE id="+other)
+        blocked()
+        sql("UPDATE mc_table SET del_flag=1 WHERE id="+other)
+        blocked()
+    finally:
+        sql("DELETE FROM da_asset_column WHERE asset_id=94; DELETE FROM da_asset WHERE id=94; DELETE FROM mc_table WHERE id="+other)
+    print('P1-FIX-46 OK distinct databases, duplicate classification and stale metadata links')
     sql(level.format(3))
     try:
         blocked()

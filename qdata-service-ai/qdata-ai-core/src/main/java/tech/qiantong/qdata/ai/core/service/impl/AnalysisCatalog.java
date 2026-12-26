@@ -101,13 +101,24 @@ public class AnalysisCatalog {
         if (candidates.isEmpty()) return candidates;
         // A later classification also invalidates cached answers and joins using the field.
         Set<String> restricted=new HashSet<>(metadata.query("""
-            SELECT f.source_id,f.table_name,f.column_name
-            FROM dg_field_policy f WHERE f.policy_category<>0 AND EXISTS (SELECT 1 FROM ai_analysis_dataset d
+            SELECT f.source_id,f.table_name,f.column_name,f.database_name,f.schema_name,f.resolved
+            FROM dg_scoped_field_policy f WHERE f.policy_category<>0 AND EXISTS (SELECT 1 FROM ai_analysis_dataset d
                 WHERE d.project_id=? AND d.datasource_id=f.source_id AND d.valid_flag=1)
-            """,(rs,i)->(rs.getString(1)+"."+rs.getString(2)+"."+rs.getString(3)).toLowerCase(Locale.ROOT),project));
-        return candidates.stream().filter(d->d.definition().tables().stream().noneMatch(t->
-                t.fields().stream().anyMatch(f->restricted.contains(
-                        (d.source()+"."+t.name()+"."+f.name()).toLowerCase(Locale.ROOT))))).toList();
+            """,(rs,i)->rs.getString(1)+"."+(rs.getBoolean(6)?rs.getString(4)+"."+rs.getString(5):"*")
+                +"."+rs.getString(2)+"."+rs.getString(3),project));
+        return candidates.stream().filter(d->{
+            String database;
+            try {
+                database=ObservationScope.database(env.getProperty("QDATA_AI_SOURCE_"+d.source()+"_URL",""));
+            } catch (RuntimeException unavailable) {
+                return false;
+            }
+            String scope=d.source()+"."+database+"."+database;
+            return d.definition().tables().stream().noneMatch(t->t.fields().stream().anyMatch(f->{
+                String field=("."+t.name()+"."+f.name()).toLowerCase(Locale.ROOT);
+                return restricted.contains(scope+field) || restricted.contains(d.source()+".*"+field);
+            }));
+        }).toList();
     }
 
     Scope resolve(Long actor, Long project, Long source, String root, String selection, boolean saved) {

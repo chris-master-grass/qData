@@ -19,7 +19,7 @@
         </el-select>
         <el-button type="primary" :disabled="!base || !target || base===target" @click="compare">{{ labels.compare }}</el-button>
         <el-popconfirm :title="labels.confirm" @confirm="publish">
-          <template #reference><el-button v-hasPermi="['mc:metadata:table:edit']" :disabled="!choices.length">{{ labels.publish }}</el-button></template>
+          <template #reference><el-button v-hasPermi="['mc:metadata:table:edit']" :disabled="!choices.length || props.detail.headerPending == 1">{{ labels.publish }}</el-button></template>
         </el-popconfirm>
       </el-space>
       <el-alert v-if="error" :title="error" type="error" @close="error=''" />

@@ -1251,6 +1251,8 @@ public class McTaskServiceImpl extends ServiceImpl<McTaskMapper, McTaskDO> imple
         if ((current==null && !policy.add) || (current!=null && !policy.update))
             return new TableProcessResult(0L,0L,1L,new ArrayList<>());
         if (!policy.fields) {
+            if (current!=null && mcTableMapper.hasHeaderEvent(current.getId(),instanceId)>0)
+                return new TableProcessResult(0L,0L,1L,new ArrayList<>());
             // A table-only scan may refresh the header, never clear previously collected columns.
             if (current==null) {
                 table.setColumnCount(0L);
@@ -1264,6 +1266,14 @@ public class McTaskServiceImpl extends ServiceImpl<McTaskMapper, McTaskDO> imple
                         .set(McTableDO::getObjectKind,table.getObjectKind()))!=1) throw new IllegalStateException("Table changed");
                 updateCount++;
             }
+            Long id=current==null ? table.getId() : current.getId();
+            boolean changed=current==null || updateCount>0;
+            if (changed) {
+                mcTableMapper.headerEvent(id,taskId,instanceId,current==null?null:current.getObjectKind(),
+                        table.getObjectKind(),current==null?null:current.getTableComment(),table.getTableComment());
+            }
+            // Never advance the complete snapshot pointer on header-only scans.
+            mcTableMapper.observed(id,changed || Integer.valueOf(1).equals(current.getHeaderPending()) ? 1 : 0);
             return new TableProcessResult(addCount,updateCount,1L,new ArrayList<>());
         }
         if (mcTableLogService.hasSnapshot(instanceId, table)) {
@@ -1307,10 +1317,11 @@ public class McTaskServiceImpl extends ServiceImpl<McTaskMapper, McTaskDO> imple
             } else {
                 // Old releases had no expected field count. Re-observe once under the table lock,
                 // preserving live column IDs, structural version and any existing release pointer.
-                if (mcTableLogService.needsBaseline(table) || policy.full) {
+                if (mcTableLogService.needsBaseline(table) || policy.full || Integer.valueOf(1).equals(current.getHeaderPending())) {
                     table.setVersion(matched.getVersion());
                     table.setUpdateType("0");
-                    table.setUpdateMsg(policy.full ? "全量复核表结构" : "首次核验存量表结构");
+                    table.setUpdateMsg(Integer.valueOf(1).equals(current.getHeaderPending()) ? "表头变更后复核字段" :
+                            policy.full ? "全量复核表结构" : "首次核验存量表结构");
                     Long baseline = mcTableLogService.createSnapshot(table, instanceId, columnReqDTOS.size());
                     List<McColumnDO> fields = BeanUtils.toBean(mcColumnRespDTOList, McColumnDO.class);
                     fields.forEach(field -> field.setMcTableLogId(baseline));
@@ -1318,6 +1329,7 @@ public class McTaskServiceImpl extends ServiceImpl<McTaskMapper, McTaskDO> imple
                     mcTableLogService.verifySnapshot(baseline);
                     safeLog(instanceId, taskId, "Verified baseline " + baseline);
                 }
+                mcTableMapper.observed(table.getId(),0);
                 safeLog(instanceId, taskId, MessageUtils.messageEn("mc.log.table.unchanged", table.getTableName()));
                 successCount++;
                 return new TableProcessResult(addCount, updateCount, successCount, new ArrayList<>());
@@ -1351,6 +1363,7 @@ public class McTaskServiceImpl extends ServiceImpl<McTaskMapper, McTaskDO> imple
                 || !mcTableLogId.equals(c.getMcTableLogId()))) throw new IllegalStateException("Incomplete field set");
         mcColumnLogService.createMcColumnLog(saved);
         mcTableLogService.verifySnapshot(mcTableLogId);
+        mcTableMapper.observed(table.getId(),0);
         safeLog(instanceId, taskId, "Snapshot " + mcTableLogId + ", fields " + saved.size());
         safeLog(instanceId, taskId, MessageUtils.messageEn("mc.log.table.columns.processed", table.getTableName(), columnReqDTOS.size()));
 

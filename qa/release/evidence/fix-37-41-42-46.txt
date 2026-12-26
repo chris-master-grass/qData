@@ -1,0 +1,34 @@
+第七批修复技术复测 · 2026-12-26
+基线 2c8d18fa8 · 独立工作副本 · JDK 17 · MySQL 8 · 本地模型协议端点
+
+构建与回归
+qa/ci/java.py                41 个 JUnit 用例通过（att 3，dpp 2，ds 9，mc 5，system 3，quality 19）
+qa/ci/test_scope.py          4 项通过
+qa/ci/test_migrations.py     1 项通过，含 4 组上下行脚本摘要及初始化顺序的反向检查
+qa/release/test_signoff.py   8 项通过
+qa/ci/fixtures.sha256        4 个基准文件摘要通过
+qa/p3/run.py                 快照、定版、差异、接口 9–12、工作簿、问数追问及历史权限通过
+qdata-ui build:prod          构建通过
+Node 独立运行                 17 项通过，两个登录套件延至服务启动后运行
+Node 登录套件                 20 项通过，0 项跳过
+
+专项检查
+P1-FIX-46 OK wizard and SQL database/schema separation, forged or missing scope rejected
+P1-FIX-46 OK distinct databases, duplicate classification and stale metadata links
+P1-FIX-46 OK analysis and export follow the reader database and current field scope
+P1-FIX-42 OK header history, permissions, no duplicate, stale release blocked, reconciliation and release
+P1-FIX-41 OK latest collection, task and schedule, distinct sources and endpoint privacy
+P1-FIX-46 UI wizard rejects unrelated schema
+P1-FIX-41/42 UI source selection and header history OK
+All six service checks passed
+元数据调度列单独复测通过，无计划、未上线、已上线、草稿共 4 种状态。调整文案后重新构建通过。
+
+迁移演练
+FIX-37 catalog adoption, incomplete schema and non-empty rollback guard OK
+FIX-42 duplicate-event index drift and non-empty rollback guard OK
+FIX-26/28/29/37/42/46 existing P1 upgrade and replay OK
+FIX-07 existing P1 database upgrade and replay OK
+FIX-01 check, upgrade, replay, drift refusal OK
+fresh installation, seventeen steps, replay and downgrade OK
+historical upgrade, replay, stop before destructive rollback and eight-table comparison OK
+restore into separate schema, eight-table comparison and re-upgrade OK

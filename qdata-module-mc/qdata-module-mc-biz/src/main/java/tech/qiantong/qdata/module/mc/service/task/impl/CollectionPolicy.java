@@ -42,12 +42,31 @@ final class CollectionPolicy {
         try(Connection connection=context.getDbQuery().getConnection()) {
             DatabaseMetaData meta=connection.getMetaData();
             boolean mysql="MySql".equalsIgnoreCase(context.getProperty().getDbType());
-            String scope=mysql?null:(schema==null || schema.isEmpty()?database:schema);
+            // Connector/J may omit REMARKS unless useInformationSchema is set.
+            if(mysql) {
+                try(PreparedStatement query=connection.prepareStatement(
+                        "SELECT TABLE_NAME,TABLE_TYPE,TABLE_COMMENT FROM information_schema.tables WHERE table_schema=? ORDER BY TABLE_NAME")) {
+                    query.setString(1,database);
+                    try(ResultSet rows=query.executeQuery()) {
+                        while(rows.next()) {
+                            String type="BASE TABLE".equals(rows.getString(2))?"TABLE":rows.getString(2);
+                            if(!covers(type)) continue;
+                            DbTable table=new DbTable();
+                            table.setTableName(rows.getString(1));
+                            table.setTableComment(rows.getString(3));
+                            if(found.put(table.getTableName(),type)!=null) throw new IllegalStateException("重复的元数据对象");
+                            result.add(table);
+                        }
+                    }
+                }
+                return result;
+            }
+            String scope=(schema==null || schema.isEmpty()?database:schema);
             String pattern=scope==null?null:scope.replace("_",meta.getSearchStringEscape()+"_");
-            try(ResultSet rows=meta.getTables(mysql?database:connection.getCatalog(),pattern,"%",new String[]{"TABLE","BASE TABLE","VIEW"})) {
+            try(ResultSet rows=meta.getTables(connection.getCatalog(),pattern,"%",new String[]{"TABLE","BASE TABLE","VIEW"})) {
                 while(rows.next()) {
-                    String owner=rows.getString(mysql?"TABLE_CAT":"TABLE_SCHEM");
-                    if(owner==null || !owner.equals(mysql?database:scope))continue;
+                    String owner=rows.getString("TABLE_SCHEM");
+                    if(owner==null || !owner.equals(scope))continue;
                     String type=rows.getString("TABLE_TYPE");
                     if("BASE TABLE".equals(type))type="TABLE";
                     if(!covers(type))continue;

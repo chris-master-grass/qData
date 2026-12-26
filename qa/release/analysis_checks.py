@@ -58,7 +58,7 @@ class PlanEndpoint(Endpoint):
 
 
 def run(sql,stack,admin,guest,server,start,port,password,url):
-    sql(Path('sql/changes/ai/mysql/20261225_analysis_dataset.sql').read_text())
+    require(sql("SELECT COUNT(*) FROM ai_analysis_dataset")=='0','Expected initialized catalog')
     sql("""CREATE TABLE basin.river_day(site VARCHAR(12), network CHAR(2), day DATE, level DECIMAL(6,2), rain DECIMAL(6,2));
         CREATE TABLE basin.river_site(site VARCHAR(12), network CHAR(2), area CHAR(2), warning DECIMAL(6,2));
         CREATE TABLE basin.river_area(area CHAR(2), name VARCHAR(12));
@@ -187,10 +187,21 @@ def run(sql,stack,admin,guest,server,start,port,password,url):
     require(not call('message/verify'+query,user=guest).get('data'),'Guest download')
     sql("""INSERT INTO da_asset(id,name,cat_code,datasource_id,table_name,table_comment,data_count,field_count,
          status,valid_flag,del_flag,source,type,create_type,table_type,table_id)
-         VALUES(87,'青溪河道日测','A04A03',7,'river_day','河道日测',40,5,2,1,0,3,1,2,1,87);
+         VALUES(87,'青溪河道日测','A04A03',7,'river_day','河道日测',40,5,2,1,0,3,1,2,1,NULL);
          INSERT INTO da_asset_column(asset_id,column_name,column_type,sensitive_level_id,valid_flag,del_flag)
          VALUES(87,'RAIN','DECIMAL',3,1,0)""")
     require(not allowed() and not export(),'Level-only classification ignored')
+    sql("""INSERT INTO mc_table(task_id,datasource_id,table_name,db_name,schema_name)
+           VALUES(75,7,'river_day','reservoir','reservoir');
+           UPDATE da_asset SET table_id=LAST_INSERT_ID() WHERE id=87""")
+    linked=sql("SELECT table_id FROM da_asset WHERE id=87")
+    try:
+        require(allowed() and export(),'Unrelated database blocked approved query')
+        sql("UPDATE mc_table SET db_name='basin',schema_name='basin' WHERE id="+linked)
+        require(not allowed() and not export(),'Reader database restrictions ignored')
+    finally:
+        sql("UPDATE da_asset SET table_id=NULL WHERE id=87; DELETE FROM mc_table WHERE id="+linked)
+    print('P1-FIX-46 OK analysis and export follow the reader database and current field scope')
     require(not call(f'message/list-by-conversation-id?conversationId={cid}').get('data'),'Classified history')
     require([d['id'] for d in call('conversation/catalog')['data']]==['88'],'Classified dataset listed')
     ask('各站平均水位前三名',False)

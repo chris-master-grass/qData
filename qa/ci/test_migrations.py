@@ -23,10 +23,12 @@ class MigrationTest(unittest.TestCase):
             try:
                 os.chdir(directory)
                 check_files()
-                migration = STEPS['FIX_29']
-                for path, message in [(migration,'Migration changed'),
-                     (migration.parent/'rollback'/migration.name,'Rollback changed'),
-                     (Path('dev/03-phase1.sql'),'Dev SQL order drift')]:
+                checks = [(Path('dev/03-phase1.sql'),'Dev SQL order drift')]
+                for step in ('FIX_29','FIX_37','FIX_42','FIX_46'):
+                    migration = STEPS[step]
+                    checks.extend([(migration,'Migration changed'),
+                                   (migration.parent/'rollback'/migration.name,'Rollback changed')])
+                for path, message in checks:
                     with self.subTest(path=path):
                         original = path.read_bytes()
                         path.write_bytes(original+b'\nSOURCE unexpected.sql;\n')
