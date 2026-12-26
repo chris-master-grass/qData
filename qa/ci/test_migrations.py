@@ -24,7 +24,7 @@ class MigrationTest(unittest.TestCase):
                 os.chdir(directory)
                 check_files()
                 checks = [(Path('dev/03-phase1.sql'),'Dev SQL order drift')]
-                for step in ('FIX_29','FIX_37','FIX_42','FIX_46'):
+                for step in ('FIX_29','FIX_37','FIX_42','FIX_46','FIX_49'):
                     migration = STEPS[step]
                     checks.extend([(migration,'Migration changed'),
                                    (migration.parent/'rollback'/migration.name,'Rollback changed')])

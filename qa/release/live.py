@@ -75,6 +75,14 @@ def run(work,cleanup,approved=None,browser=False):
     cleanup.callback(subprocess.run,compose+['down','-v'],cwd=work,env=env,check=True)
     services=['--no-deps','redis','rabbit','graph','mongo']
     subprocess.run(compose+['up','-d',*services],cwd=work,env=env,check=True)
+    dm=None
+    if browser and os.environ.get('QDATA_DM_IMAGE'):
+        import reference_live
+        dm_env=dict(env,SYSDBA_PWD='Qd7'+secrets.token_hex(12),SYSAUDITOR_PWD='Qt9'+secrets.token_hex(12),
+                    REPORT_PASSWORD='Qx8'+secrets.token_hex(12))
+        dm,dm_env['PEER_DM_PORT']=reference_live.start(cleanup,dm_env,env['QDATA_DM_IMAGE'],5236,
+            ['--shm-size=512m','-e','SYSDBA_PWD','-e','SYSAUDITOR_PWD','-e','BUFFER=128',
+             '-e','CHARSET=1','-e','CASE_SENSITIVE=1'])
     port=13306+offset
     cid=subprocess.check_output(['docker','run','-d','--rm','--tmpfs','/var/lib/mysql',
         '-e','MYSQL_ROOT_PASSWORD','-e','MYSQL_PASSWORD','-e','MYSQL_USER=qdev','-e','MYSQL_DATABASE=qdata',
@@ -205,8 +213,14 @@ def run(work,cleanup,approved=None,browser=False):
     import policy_checks
     policy_checks.run(sql,stack,admin,guest)
     if browser:
+        import operations
+        operations.graph(compose,work,env,port,stack,admin,guest,table,sql)
+        operations.publication_permissions(stack,guest)
+        batch=operations.batch(sql,stack,admin,8083+offset)
+        if dm: operations.dm_seed(sql,dm_env,encrypt)
+        else: print('P1-FIX-44 DM8 browser checks skipped (QDATA_DM_IMAGE unset)')
         subprocess.run(['node','qa/release/browser/run.mjs'],check=True,text=True,
-            input=json.dumps(dict(main=stack.main,ai=stack.ai,admin=admin,cid=cid)))
+            input=json.dumps(dict(main=stack.main,ai=stack.ai,admin=admin,cid=cid,dm=bool(dm),table=table,batch=batch)))
     for path in work.glob('*.log'):
         require(b'55580126' not in path.read_bytes() and key.encode() not in path.read_bytes(),'Restricted data in '+path.name)
     print('Model route:', 'external HTTPS' if approved else 'local SSE')

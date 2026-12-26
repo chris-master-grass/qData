@@ -50,6 +50,7 @@ import tech.qiantong.qdata.common.database.core.DbColumn;
 import tech.qiantong.qdata.common.database.core.FileInfo;
 import tech.qiantong.qdata.common.database.exception.DataQueryException;
 import tech.qiantong.qdata.common.exception.ServiceException;
+import tech.qiantong.qdata.module.da.service.asset.AssetPublicationService;
 import tech.qiantong.qdata.common.utils.ExcelToCsvUtil;
 import tech.qiantong.qdata.common.utils.MessageUtils;
 import tech.qiantong.qdata.common.utils.PageUtil;
@@ -158,6 +159,8 @@ import java.util.stream.Collectors;
 @Service
 @Transactional(rollbackFor = Exception.class)
 public class DaAssetServiceImpl extends ServiceImpl<DaAssetMapper, DaAssetDO> implements IDaAssetService, IDaAssetApiOutService {
+    @Resource
+    private AssetPublicationService publications;
     @Value("${ds.resource_url:}")
     private String resourceUrl;
     @Value("${qdata.profile}")
@@ -1586,6 +1589,12 @@ public class DaAssetServiceImpl extends ServiceImpl<DaAssetMapper, DaAssetDO> im
 
     @Override
     public int updateDaAssetNew(DaAssetSaveReqVO daAsset) {
+        if (daAsset.getStatus() != null) {
+            DaAssetDO saved = getById(daAsset.getId());
+            if (saved == null || !daAsset.getStatus().equals(saved.getStatus())) {
+                throw new ServiceException("da.publication.required", "请通过发布或撤销发布操作变更状态");
+            }
+        }
         //1: database table  2: external API 3: geospatial service 4: vector data 5: video data
         String type = daAsset.getType();
         if (StringUtils.equals("1", type)) {
@@ -1794,12 +1803,8 @@ public class DaAssetServiceImpl extends ServiceImpl<DaAssetMapper, DaAssetDO> im
 
     @Override
     public LineageDTO dataLineage(Long id) {
-        // Get asset info
-        DaAssetDO daAsset = this.getById(id);
-        if (!StringUtils.equals("1", daAsset.getType())) {
-            throw new ServiceException("da.error.asset.type.wrong", "Asset type error");
-        }
-        Long datasourceId = daAsset.getDatasourceId();
+        Map<String,Object> origin = publications.lineageOrigin(id);
+        Long datasourceId = Long.valueOf(origin.get("sourceId").toString());
         // Get datasource connection info
         DaDatasourceDO datasource = iDaDatasourceService.getById(datasourceId);
         if (datasource == null) {
@@ -1807,15 +1812,18 @@ public class DaAssetServiceImpl extends ServiceImpl<DaAssetMapper, DaAssetDO> im
         }
         DbQueryProperty dbProperty = new DbQueryProperty(datasource.getDatasourceType(), datasource.getIp(), datasource.getPort(), datasource.getDatasourceConfig());
         DbDialect dbDialect = DialectFactory.getDialect(DbType.getDbType(dbProperty.getDbType()));
-        String tableName = dbDialect.getTableName(dbProperty,daAsset.getTableName());
+        if (origin.get("databaseName")!=null) dbProperty.setDbName(origin.get("databaseName").toString());
+        if (origin.get("schemaName")!=null) dbProperty.setSid(origin.get("schemaName").toString());
+        String tableName = dbDialect.getTableName(dbProperty,origin.get("physicalName").toString());
 
         LineageDTO lineageDTO = lineageDataService.lineage(dbProperty.trainToHostPort(), tableName);
         // Query the latest status of the current task based on task
         if (lineageDTO.getTasks() != null && lineageDTO.getTasks().size() > 0) {
-            List<Long> ipList = lineageDTO.getTasks().stream().map(TaskNode::getTaskId).collect(Collectors.toList());
+            List<Long> ipList = lineageDTO.getTasks().stream().map(TaskNode::getTaskId).filter(java.util.Objects::nonNull).distinct().collect(Collectors.toList());
+            if (ipList.isEmpty()) return lineageDTO;
             Map<Long, TaskNode> taskNodeMap = lineageDTO.getTasks()
                     .stream()
-                    .collect(Collectors.toMap(k -> k.getTaskId(), v -> v));
+                    .collect(Collectors.toMap(TaskNode::getTaskId, v -> v, (a,b) -> a));
             dppEtlTaskInstanceService.getLastTaskInstance(ipList).forEach(taskInstance -> {
                 TaskNode taskNode = taskNodeMap.get(taskInstance.getTaskId());
                 if (taskNode != null) {

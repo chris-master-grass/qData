@@ -56,7 +56,12 @@ def rehearse(cid):
     else: raise AssertionError('Header history lost')
     sql('DELETE FROM mc_table_header_event WHERE table_id=10 AND instance_id=7001')
     print('FIX-42 duplicate-event index drift and non-empty rollback guard OK')
-    for key in ('FIX_46','FIX_42','FIX_37','FIX_29','FIX_28','FIX_26'):
+    sql("INSERT INTO da_asset_publication VALUES(76,1,'测站日报','DAILY','READY','TABLE','日均水位',1,1,NOW())")
+    try: rollback(sql)
+    except RuntimeError as exc: require('Archive new data' in str(exc),'Publication guard')
+    else: raise AssertionError('Publication data lost')
+    sql('DELETE FROM da_asset_publication WHERE asset_id=76')
+    for key in ('FIX_49','FIX_46','FIX_42','FIX_37','FIX_29','FIX_28','FIX_26'):
         path=STEPS[key]
         sql((path.parent/'rollback'/path.name).read_text())
         sql(f"DELETE FROM qa_release_ledger WHERE step='{key}'")
@@ -64,7 +69,7 @@ def rehearse(cid):
     except RuntimeError as e: require('FIX_26 pending' in str(e),'Expected previous P1 installation')
     else: raise AssertionError('Missing field policy accepted')
     require(ensure(sql,True) and ensure(sql),'Existing P1 database upgrade')
-    print('FIX-26/28/29/37/42/46 existing P1 upgrade and replay OK')
+    print('FIX-26/28/29/37/42/46/49 existing P1 upgrade and replay OK')
     path=STEPS['FIX_07']
     sql((path.parent/'rollback'/path.name).read_text())
     sql("DELETE FROM qa_release_ledger WHERE step='FIX_07'")
@@ -83,7 +88,7 @@ def rehearse(cid):
     preflight(sql)
     require(upgrade(sql)==list(STEPS) and not upgrade(sql),'Fresh deployment replay failed')
     rollback(sql)
-    print('fresh installation, seventeen steps, replay and downgrade OK')
+    print('fresh installation, eighteen steps, replay and downgrade OK')
     sql("""INSERT INTO ai_chat_message(conversation_id,user_id,type,content)
         VALUES(4103,1,'1','青溪断面上周的平均水位是多少？'),(4103,1,'2','{"result":"3.20 m"}')""")
     backup=run('mysqldump -uroot --hex-blob --single-transaction --no-tablespaces --set-gtid-purged=OFF qdata')

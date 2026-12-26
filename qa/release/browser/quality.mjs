@@ -35,30 +35,31 @@ export async function edit({page,goto,button}) {
   await button('确定并退出').waitFor()
 }
 
-export async function fill({page,button,dialog,field,choose},from=0,until=rules.length) {
+export async function fill({page,button,dialog,field,choose},from=0,until=rules.length,options={}) {
+  const column = name => options.uppercase ? name.toUpperCase() : name
   const select = label => field(label,dialog).locator('.el-select')
-  for (const [code,name,cols] of rules.slice(from,until)) {
+  for (const [code,name,cols] of options.rules || rules.slice(from,until)) {
     await button('新增').click()
     await dialog.getByText(name,{exact:true}).first().click()
-    await dialog.getByPlaceholder('请输入评测名称').fill('日测'+code+name)
-    await choose(select('评测对象'),'青溪日测记录')
+    await dialog.getByPlaceholder('请输入评测名称').fill((options.prefix || '日测')+code+name)
+    await choose(select('评测对象'),options.target || '青溪日测记录')
     if (code===115) {
-      await choose(dialog.locator('.el-select').nth(2),'start_at')
+      await choose(dialog.locator('.el-select').nth(2),column('start_at'))
       await page.locator('.el-select-dropdown:visible').waitFor({state:'hidden'})
-      await choose(dialog.locator('.el-select').last(),'end_at')
+      await choose(dialog.locator('.el-select').last(),column('end_at'))
     } else {
       await select('检查字段').click()
       for (const col of cols.split(',')) {
-        await page.locator('.el-select-dropdown__item:visible').getByText(col,{exact:true}).first().click()
+        await page.locator('.el-select-dropdown__item:visible').getByText(column(col),{exact:true}).first().click()
       }
       if (cols.includes(',') || [112,404].includes(code)) await page.keyboard.press('Escape')
     }
     if ([112,403,404].includes(code)) {
       await dialog.locator('.el-checkbox').filter({hasText:'自定义同源参考表'}).click()
-      const options=code===403 ? ['qx_review','site_id','obs_day','review_level','record_status']
+      const mapping=code===403 ? ['qx_review','site_id','obs_day','review_level','record_status']
         : code===112 ? ['station_registry','station_code','active_flag'] : ['station_registry','station_code']
-      for (const [index,name] of options.entries()) {
-        await choose(dialog.locator('.mapping .el-select').nth(index),name)
+      for (const [index,name] of mapping.entries()) {
+        await choose(dialog.locator('.mapping .el-select').nth(index),column(name))
         await page.locator('.el-select-dropdown:visible').first().waitFor({state:'hidden'})
       }
       if (code!==404) await dialog.locator('.mapping input[maxlength="64"]').fill(code===403?'VALID':'1')

@@ -23,6 +23,7 @@ STEPS['FIX_29']=ROOT/'metadata/mysql/20261225_P1_FIX_29.sql'
 STEPS['FIX_37']=ROOT/'ai/mysql/20261225_analysis_dataset.sql'
 STEPS['FIX_42']=ROOT/'metadata/mysql/20261226_P1_FIX_42.sql'
 STEPS['FIX_46']=ROOT/'asset-security/mysql/20261226_P1_FIX_46.sql'
+STEPS['FIX_49']=ROOT/'asset-security/mysql/20261226_P1_FIX_49.sql'
 
 def catalog_ready(sql):
     # A previously installed optional catalog can be adopted only if both tables match.
@@ -58,6 +59,16 @@ def headers_ready(sql):
             ('id','table_id','task_id','instance_id','old_kind','new_kind','old_comment','new_comment','recorded_at')))""").split()
     require(shape in (['0','0','NULL'],['11','1','table_id,instance_id']),'Partial metadata header migration')
     return shape[0]=='11'
+
+def publication_ready(sql):
+    columns=sql('''SELECT GROUP_CONCAT(column_name ORDER BY ordinal_position) FROM information_schema.columns
+        WHERE table_schema=DATABASE() AND table_name='da_asset_publication' ''')
+    if columns=='NULL': return False
+    require(columns=='asset_id,category_id,display_name,update_frequency,delivery_status,delivery_form,description,revision,changed_by,changed_at'
+            and sql('''SELECT GROUP_CONCAT(column_name ORDER BY seq_in_index) FROM information_schema.statistics
+            WHERE table_schema=DATABASE() AND table_name='da_asset_publication' AND index_name='PRIMARY' ''')=='asset_id',
+            'Partial publication migration')
+    return True
 
 def scoped_policy_ready(sql):
     shape=sql("""SELECT COUNT(*),(SELECT COUNT(*) FROM information_schema.views WHERE table_schema=DATABASE()
@@ -111,7 +122,7 @@ def collection_ready(sql):
     return count=='5'
 
 EXTENSIONS={'FIX_07':workflow_ready,'FIX_26':field_policy_ready,'FIX_28':callback_ready,'FIX_29':collection_ready,
-            'FIX_37':catalog_ready,'FIX_42':headers_ready,'FIX_46':scoped_policy_ready}
+            'FIX_37':catalog_ready,'FIX_42':headers_ready,'FIX_46':scoped_policy_ready,'FIX_49':publication_ready}
 
 def require(condition, message):
     if not condition: raise RuntimeError(message)
@@ -120,6 +131,7 @@ def preflight(sql):
     catalog_ready(sql)
     headers_ready(sql)
     scoped_policy_ready(sql)
+    publication_ready(sql)
     require(sql("SELECT COUNT(*) FROM dg_desensitize_whitelist WHERE del_flag=0 AND valid_flag=1")=="0",
             "Stop. Downgrade would disable existing whitelist entries.")
     require(sql("SELECT COUNT(*) FROM dg_desensitize_rule WHERE replace_rule='NULL'")=="0","Incompatible legacy policy")
@@ -170,7 +182,7 @@ def upgrade(sql):
 def rollback(sql):
     verify(sql,True)
     for key,check in EXTENSIONS.items(): require(check(sql),"Missing "+key)
-    for table in ('ai_analysis_role','ai_analysis_dataset','mc_table_header_event'):
+    for table in ('da_asset_publication','ai_analysis_role','ai_analysis_dataset','mc_table_header_event'):
         require(sql('SELECT COUNT(*) FROM '+table)=='0','Archive new data and stop writers before rollback')
     require(sql('SELECT COUNT(*) FROM mc_table WHERE header_pending<>0 OR last_collected_at IS NOT NULL')=='0',
             'Archive new data and stop writers before rollback')

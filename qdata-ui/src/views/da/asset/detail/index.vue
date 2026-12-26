@@ -289,7 +289,7 @@ const tabPanes = computed(() => {
         { label: td('da.assetDetail.detail.assetFields'), name: "0", component: ComponentOne },
         { label: td('da.assetDetail.detail.assetPreview'), name: "2", component: ComponentTwo },
         { label: td('da.assetDetail.detail.assetQuality'), name: '3', component: DataQualityControl },
-        // { label: 'Asset Lineage', name: '4', component: lineage },
+        { label: '表级血缘', name: '4', component: lineage },
         { label: td('da.assetDetail.detail.assetOverview'), name: "5", component: info },
       ];
     case "2":

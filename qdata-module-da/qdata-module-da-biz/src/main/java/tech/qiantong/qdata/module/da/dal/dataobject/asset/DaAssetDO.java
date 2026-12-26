@@ -143,6 +143,8 @@ public class DaAssetDO extends BaseEntity {
     private String source;
 
     /** Status */
+    // Only the transactional publication endpoint may change the public state.
+    @TableField(insertStrategy = FieldStrategy.NEVER, updateStrategy = FieldStrategy.NEVER)
     private String status;
 
     /** Description */

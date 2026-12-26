@@ -389,7 +389,9 @@
                           warn: item.status != 2,
                         }"
                         v-if="unregistered(item)"
-                        @click="handleStatusChange(item)"
+                        v-hasPermi="['da:asset:edit']"
+                        :data-publication="item.id"
+                        @click="publication.open(item)"
                       >
                         <img
                           v-if="item.status == 2"
@@ -763,11 +765,14 @@
         </div>
       </template>
     </el-dialog>
+    <PublicationDialog ref="publication" @saved="getList" />
     <tagForm v-model="tagOpened" @confirm="getListTag" ref="addTagFormRef" />
   </div>
 </template>
 
 <script setup name="Asset">
+import PublicationDialog from './PublicationDialog.vue'
+const publication = ref()
 import { onActivated, onDeactivated, onBeforeUnmount } from "vue";
 import { checkPermi } from "@/utils/permission";
 import { getQualityTaskAsset } from "@/api/da/quality/qualityTask";
@@ -779,7 +784,6 @@ import {
   getDaAsset,
   delDaAsset,
   addDaAsset,
-  updateDaAsset,
   listDppAsset,
   startDaDiscoveryTask,
   getTreeData,
@@ -1256,20 +1260,6 @@ const themeNames = (item) => {
   return "-";
 };
 /** Toggle enable status value */
-function handleStatusChange(row) {
-  const text = row.status === "2" ? td('da.asset.revokePublish') : td('da.asset.publish');
-  const status = row.status === "2" ? "1" : "2";
-  proxy.$modal
-      .confirm(td('da.asset.confirmStatusChange', '', {text, name: row.name}))
-      .then(function () {
-        updateDaAsset({id: row.id, status: status}).then((res) => {
-        if (res.code == 200) {
-          proxy.$modal.msgSuccess(td('da.asset.statusSuccess', '', { text: text }));
-          getList();
-        }
-      });
-    });
-}
 queryParams.value.orderByColumn = defaultSort.value.prop;
 queryParams.value.isAsc = defaultSort.value.order;
 getList();

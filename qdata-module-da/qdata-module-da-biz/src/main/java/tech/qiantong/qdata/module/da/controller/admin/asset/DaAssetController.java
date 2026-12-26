@@ -45,6 +45,7 @@ import tech.qiantong.qdata.common.core.page.PageResult;
 import tech.qiantong.qdata.common.core.text.Convert;
 import tech.qiantong.qdata.common.enums.BusinessType;
 import tech.qiantong.qdata.common.exception.ServiceException;
+import tech.qiantong.qdata.module.da.service.asset.AssetPublicationService;
 import tech.qiantong.qdata.common.utils.StringUtils;
 import tech.qiantong.qdata.common.utils.object.BeanUtils;
 import tech.qiantong.qdata.common.utils.poi.ExcelUtil;
@@ -81,6 +82,8 @@ import java.util.stream.Collectors;
 @RequestMapping("/da/asset")
 @Validated
 public class DaAssetController extends BaseController {
+    @Resource
+    private AssetPublicationService publications;
     @Resource
     private IDaAssetService daAssetService;
 
@@ -428,6 +431,27 @@ public class DaAssetController extends BaseController {
     }
 
 
+    @GetMapping("/{id}/publication")
+    @PreAuthorize("@ss.hasPermi('da:asset:query')")
+    public CommonResult<java.util.Map<String,Object>> publication(@PathVariable Long id) {
+        return CommonResult.success(publications.read(id));
+    }
+
+    @PostMapping("/{id}/publication")
+    @PreAuthorize("@ss.hasPermi('da:asset:edit')")
+    @Log(title = "资产发布", businessType = BusinessType.UPDATE)
+    public CommonResult<Long> publish(@PathVariable Long id, @RequestBody AssetPublicationService.Request request) {
+        return CommonResult.success(publications.change(id,request,true));
+    }
+
+    @PostMapping("/{id}/publication/withdraw")
+    @PreAuthorize("@ss.hasPermi('da:asset:edit')")
+    @Log(title = "撤销发布", businessType = BusinessType.UPDATE)
+    public CommonResult<Long> withdraw(@PathVariable Long id, @RequestBody AssetPublicationService.Request request) {
+        return CommonResult.success(publications.change(id,request,false));
+    }
+
+    @PreAuthorize("@ss.hasPermi('da:asset:query')")
     @GetMapping("/dataLineage/{id}")
     public CommonResult<LineageDTO> dataLineage(@PathVariable Long id) {
         return CommonResult.success(daAssetService.dataLineage(id));

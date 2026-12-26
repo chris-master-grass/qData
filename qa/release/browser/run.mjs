@@ -1,5 +1,6 @@
 import {readFileSync} from 'node:fs'
 import {execFileSync} from 'node:child_process'
+import {assets,multi,ignore} from './operations.mjs'
 import {open} from './driver.mjs'
 import {reconcile} from './dashboard.mjs'
 import {verify as quality} from './quality.mjs'
@@ -14,10 +15,10 @@ function sql(input) {
     {input,encoding:'utf8'}).trim()
 }
 
-for (const test of [analysis,reconcile,quality,services,metadata]) {
+for (const test of [analysis,reconcile,quality,services,metadata,assets,ignore,...(config.dm?[multi]:[])]) {
   const driver=await open(config)
   try {
-    await test(driver,sql)
+    await test(driver,sql,config)
   } finally {
     await driver.close()
   }

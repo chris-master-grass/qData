@@ -389,4 +389,15 @@
           AND ti.DEL_FLAG = 0
         ORDER BY ni.START_TIME DESC
     </select>
+
+    <!-- One deterministic latest run per graph task, even for equal start times. -->
+    <select id="getLastTaskInstance" resultType="tech.qiantong.qdata.module.dpp.dal.dataobject.etl.DppEtlTaskInstanceDO">
+        SELECT task_id, start_time, status FROM (
+            SELECT task_id, start_time, status,
+                   ROW_NUMBER() OVER (PARTITION BY task_id ORDER BY start_time DESC, id DESC) AS rn
+            FROM dpp_etl_task_instance
+            WHERE del_flag='0' AND task_id IN
+            <foreach collection="taskIdList" item="task" open="(" separator="," close=")">#{task}</foreach>
+        ) latest WHERE rn=1
+    </select>
 </mapper>

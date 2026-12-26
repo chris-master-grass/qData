@@ -20,7 +20,7 @@ package tech.qiantong.qdata.neo4j.service;
 
 import com.alibaba.fastjson.JSONObject;
 import org.neo4j.driver.*;
-import org.neo4j.driver.Record;
+import org.neo4j.driver.types.Node;
 import org.neo4j.driver.types.Relationship;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -59,70 +59,56 @@ public class LineageDataService {
     private Neo4jProperties neo4jProperties;
 
 
-    @Transactional("neo4jTransactionManager")
+    // Read the graph in one statement. Only complete, directed table-task-table paths
+    // count. A task shared by several sources must not join unrelated tables.
+    private static final String ROOT =
+            "MATCH (root:Table {datasourceHostPort:$address,tableName:$name}) ";
+    private static final String PATH_FILTER =
+            " WHERE all(n IN nodes(p) WHERE n:Task OR (n:Table AND n.datasourceHostPort=$address)) " +
+            "RETURN id(root) AS origin, nodes(p) AS vertices, relationships(p) AS edges ";
+
     public LineageDTO lineage(String datasourceHostPort, String tableName) {
-        LineageDTO lineageDto = tableRepository.findLineage(datasourceHostPort, tableName)
-                .orElse(null);
-        if (lineageDto == null) {
-            return new LineageDTO();
-        }
-
-        //Query relational data
-        getRels(lineageDto, datasourceHostPort, tableName);
-        return lineageDto;
-    }
-
-    /**
-     * Query relational data
-     *
-     * @param lineageDto
-     * @param datasourceHostPort
-     * @param tableName
-     */
-    void getRels(LineageDTO lineageDto, String datasourceHostPort, String tableName) {
-        // Create driver
-        Driver driver = GraphDatabase.driver(neo4jProperties.getUri(),
+        String query = ROOT + "MATCH p=(root)-[:TABLE_TO_TASK|TASK_TO_TABLE*0..6]->(:Table)" + PATH_FILTER
+                + "UNION ALL " + ROOT + "MATCH p=(root)<-[:TABLE_TO_TASK|TASK_TO_TABLE*2..6]-(:Table)" + PATH_FILTER;
+        Map<Long, TableNode> tables = new LinkedHashMap<>();
+        Map<Long, TaskNode> tasks = new LinkedHashMap<>();
+        Map<String, JSONObject> edges = new LinkedHashMap<>();
+        LineageDTO dto = new LineageDTO();
+        try (Driver driver = GraphDatabase.driver(neo4jProperties.getUri(),
                 AuthTokens.basic(neo4jProperties.getUsername(), neo4jProperties.getPassword()));
-
-        // Open an automatically closed session
-        try (Session session = driver.session(SessionConfig.forDatabase("neo4j"))) {
-            // 3. Execute Cypher and return a record
-            Result result = session.run(
-                    "MATCH (currentTable:Table {datasourceHostPort: $datasourceHostPort,tableName: $tableName})   " +
-                            "OPTIONAL MATCH (currentTable)<-[r1:TASK_TO_TABLE]-(sourceTask:Task)   " +
-                            "OPTIONAL MATCH (sourceTask)<-[r2:TABLE_TO_TASK]-(sourceTable:Table)   " +
-                            "OPTIONAL MATCH (currentTable)-[r3:TABLE_TO_TASK]->(targetTask:Task)   " +
-                            "OPTIONAL MATCH (targetTask)-[r4:TASK_TO_TABLE]->(targetTable:Table)   " +
-                            "RETURN     " +
-                            "collect(DISTINCT sourceTask) + collect(DISTINCT targetTask) AS tasks,   " +
-                            "currentTable + collect(DISTINCT sourceTable) + collect(DISTINCT targetTable)  AS tables,   " +
-                            "collect(DISTINCT r1) + collect(DISTINCT r2) +collect(DISTINCT r3) + collect(DISTINCT r4) AS  rels ",
-                    Values.parameters("datasourceHostPort", datasourceHostPort, "tableName", tableName)
-            );
-            if (result.hasNext()) {
-                Record row = result.single();
-                List<Relationship> rels = row.get("rels").asList(v -> v.asRelationship());
-                List<JSONObject> relsList = new ArrayList<>();
-                for (Relationship rel : rels) {
-                    JSONObject relObj = new JSONObject();
-                    relObj.put("startNodeId", rel.startNodeId());
-                    relObj.put("endNodeId", rel.endNodeId());
-                    relObj.put("type", rel.type());
-                    JSONObject properties = new JSONObject();
-                    properties.put("taskId", rel.get("taskId").asLong());
-                    properties.put("taskCode", rel.get("taskCode").asString());
-                    properties.put("datasourceHostPort", rel.get("datasourceHostPort").asString());
-                    properties.put("tableName", rel.get("tableName").asString());
-                    relObj.put("properties", properties);
-                    relsList.add(relObj);
+             Session session = driver.session(SessionConfig.forDatabase("neo4j"))) {
+            Result result = session.run(query, Values.parameters("address", datasourceHostPort, "name", tableName));
+            while (result.hasNext()) {
+                org.neo4j.driver.Record row = result.next();
+                for (Node n : row.get("vertices").asList(v -> v.asNode())) {
+                    if (n.hasLabel("Table")) {
+                        tables.computeIfAbsent(n.id(), id -> TableNode.builder().id(id)
+                                .name(n.get("name").asString(n.get("tableName").asString("")))
+                                .tableName(n.get("tableName").asString(""))
+                                .dbName(n.get("dbName").asString(""))
+                                .datasourceName(n.get("datasourceName").asString(""))
+                                .datasourceType(n.get("datasourceType").asString("")).build());
+                    } else {
+                        tasks.computeIfAbsent(n.id(), id -> TaskNode.builder().id(id)
+                                .name(n.get("name").asString("ETL"))
+                                .taskId(n.get("taskId").isNull() ? null : n.get("taskId").asLong())
+                                .type(n.get("type").asString("")).taskType(n.get("taskType").asString("")).build());
+                    }
                 }
-                lineageDto.setRels(relsList);
-            }
-        } finally {
-            if (driver != null) {
-                driver.close();
+                dto.setCurrentTable(tables.get(row.get("origin").asLong()));
+                for (Relationship r : row.get("edges").asList(v -> v.asRelationship())) {
+                    JSONObject edge = new JSONObject();
+                    edge.put("startNodeId", r.startNodeId());
+                    edge.put("endNodeId", r.endNodeId());
+                    edge.put("type", r.type());
+                    edges.put(r.startNodeId() + ":" + r.endNodeId(), edge);
+                }
             }
         }
+        dto.setTables(new ArrayList<>(tables.values()));
+        dto.setTasks(new ArrayList<>(tasks.values()));
+        dto.setRels(new ArrayList<>(edges.values()));
+        return dto;
     }
 
     /**

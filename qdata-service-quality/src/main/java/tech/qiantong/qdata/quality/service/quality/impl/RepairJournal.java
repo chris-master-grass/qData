@@ -105,7 +105,8 @@ final class RepairJournal {
                 }
             }
             // Reserve while the row is locked. A concurrent ignore/repair winning the CAS forces rollback.
-            Query free = issueQuery().addCriteria(Criteria.where("repair_state").nin("PENDING", "CONFLICT"));
+            Query free = issueQuery().addCriteria(Criteria.where("repair_state").nin("PENDING", "CONFLICT")
+                    .and("ignore_batch").exists(false));
             if (!change(free, new Update().set("repair_state", "PENDING").set("repair_attempt", attempt)
                     .set("repair_checked", new java.util.Date()).set("repair_target", target)
                     .set("repair_source", source).set("repair_table", name))) {

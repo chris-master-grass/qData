@@ -113,10 +113,10 @@ const defaultForm = {
 }
 
 const resetForm = () => {
-    Object.assign(form.value, JSON.parse(JSON.stringify(defaultForm)))
+    form.value = { ...defaultForm }
     tableOptions.value = []
     columnList.value = []
-    formRef.value?.resetFields()
+    formRef.value?.clearValidate()
 }
 
 const formRules = {
@@ -148,12 +148,9 @@ const onDatasourceChange = async (id) => {
     if (selected) {
         form.value.datasourceType = selected.datasourceType
         form.value.datasourceName = selected.datasourceName
-        form.value.datasourceConfig = selected.datasourceConfig
-        let safeJson = JSON.parse(selected.datasourceConfig);
-        form.value.dbname = safeJson.dbname
-
-        console.log("🚀 ~ onDatasourceChange ~ selected:", selected)
-
+        const config = selected.datasourceConfig
+        form.value.dbname = (typeof config === 'string' ? JSON.parse(config || '{}') : config)?.dbname || ''
+        form.value.datasourceConfig = JSON.stringify({ dbname: form.value.dbname })
     }
     form.value.tableName = ''
     tableOptions.value = []
@@ -174,17 +171,18 @@ const onTableChange = async (val) => {
 
 const loadTablesByDatasourceId = async (id) => {
     tableLoading.value = true
-    const res = await getTablesByDataSourceId({ datasourceId: id })
-    if (res.code == '200') {
-        tableOptions.value = res.data
+    const target = form.value
+    try {
+        const res = await getTablesByDataSourceId({ datasourceId: id })
+        if (form.value === target && target.datasourceId == id && res.code == 200) tableOptions.value = res.data
+    } finally {
+        if (form.value === target && target.datasourceId == id) tableLoading.value = false
     }
-    tableLoading.value = false
 }
 let mode = ref()
 const dialogTitle = ref('')
 const openDialog = async (record, index) => {
     mode.value = index
-    console.log("🚀 ~ openDialog ~ mode.value:", mode.value)
     dialogTitle.value = mode.value ? td('da.qualityTask.targetComponent.editTitle') : td('da.qualityTask.targetComponent.addTitle')
     await loadDatasourceOptions()
     resetForm()
@@ -197,7 +195,7 @@ const openDialog = async (record, index) => {
             await loadTablesByDatasourceId(temp.datasourceId)
         }
         if (temp.tableName) {
-            await onTableChange()
+            await onTableChange(temp.tableName)
         }
     }
 }

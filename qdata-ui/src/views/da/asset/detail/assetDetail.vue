@@ -201,12 +201,7 @@ const tabPanes = computed(() => {
           //   content: "View the data quality indicators of this asset, such as completeness, accuracy, consistency, etc.",
           // },
         },
-        // {
-        //   label: "Asset Lineage",
-        //   name: "4",
-        //   component: lineage,
-        //   // tip: { content: "View the data source and destination of the asset, and understand its upstream and downstream dependencies" },
-        // },
+        { label: '表级血缘', name: '4', component: lineage },
         {
           label: td('dpp.asset.detail.index.tabOverview'),
           name: "5",

@@ -67,71 +67,28 @@ public class DM8Dialect extends AbstractDbDialect {
                 "atc.DATA_LENGTH AS DATALENGTH, " +
                 "atc.DATA_PRECISION AS DATAPRECISION, " +
                 "atc.DATA_SCALE AS DATASCALE, " +
-                "(CASE WHEN ac.CONSTRAINT_TYPE = 'p' THEN 1 ELSE 0 END) AS COLKEY, " +
-                "acc.COMMENTS AS COLCOMMENT " +
-                "FROM " +
-                "ALL_TAB_COLUMNS atc " +
-                "INNER JOIN ALL_COL_COMMENTS acc ON acc.COLUMN_NAME = atc.COLUMN_NAME AND acc.Table_Name = atc.Table_Name AND acc.OWNER = atc.OWNER " +
-                "LEFT JOIN DBA_CONS_COLUMNS dcc ON dcc.COLUMN_NAME = atc.COLUMN_NAME AND dcc.Table_Name = atc.Table_Name AND dcc.OWNER = atc.OWNER " +
-                "LEFT JOIN ALL_CONSTRAINTS ac ON ac.CONSTRAINT_NAME = dcc.CONSTRAINT_NAME AND ac.Table_Name = atc.Table_Name AND ac.OWNER = atc.OWNER " +
-                "WHERE " +
-                "atc.OWNER =  '" + dbName + "'" +
-                "AND atc.TABLE_NAME = '" + tableName + "' " +
-                "ORDER BY atc.COLUMN_ID ASC";
-    }
-//
-//    @Override
-//    public String columns(DbQueryProperty dbQueryProperty, String tableName) {
-//        return "SELECT " +
-//                "atc.COLUMN_NAME AS COLNAME, " +
-//                "atc.COLUMN_ID AS COLPOSITION, " +
-//                "atc.DATA_DEFAULT AS DATADEFAULT, " +
-//                "atc.NULLABLE AS NULLABLE, " +
-//                "atc.DATA_TYPE AS DATATYPE, " +
-//                "atc.DATA_LENGTH AS DATALENGTH, " +
-//                "atc.DATA_PRECISION AS DATAPRECISION, " +
-//                "atc.DATA_SCALE AS DATASCALE, " +
-//                "(CASE WHEN ac.CONSTRAINT_TYPE = 'p' THEN 1 ELSE 0 END) AS COLKEY, " +
-//                "acc.COMMENTS AS COLCOMMENT " +
-//                "FROM " +
-//                "ALL_TAB_COLUMNS atc " +
-//                "INNER JOIN ALL_COL_COMMENTS acc ON acc.COLUMN_NAME = atc.COLUMN_NAME AND acc.Table_Name = atc.Table_Name AND acc.OWNER = atc.OWNER " +
-//                "LEFT JOIN DBA_CONS_COLUMNS dcc ON dcc.COLUMN_NAME = atc.COLUMN_NAME AND dcc.Table_Name = atc.Table_Name AND dcc.OWNER = atc.OWNER " +
-//                "LEFT JOIN ALL_CONSTRAINTS ac ON ac.CONSTRAINT_NAME = dcc.CONSTRAINT_NAME AND ac.Table_Name = atc.Table_Name AND ac.OWNER = atc.OWNER " +
-//                "WHERE " +
-//                "atc.OWNER =  '" + dbQueryProperty.getDbName() + "'" +
-//                "AND atc.TABLE_NAME = '" + tableName + "' " +
-//                "ORDER BY atc.COLUMN_ID ASC";
-//    }
-
-    @Override
-    public String columns(DbQueryProperty dbQueryProperty, String tableName) {
-        return "SELECT " +
-                "atc.COLUMN_NAME AS COLNAME, " +
-                "atc.COLUMN_ID AS COLPOSITION, " +
-                "atc.DATA_DEFAULT AS DATADEFAULT, " +
-                "atc.NULLABLE AS NULLABLE, " +
-                "atc.DATA_TYPE AS DATATYPE, " +
-                "atc.DATA_LENGTH AS DATALENGTH, " +
-                "atc.DATA_PRECISION AS DATAPRECISION, " +
-                "atc.DATA_SCALE AS DATASCALE, " +
-                "MAX(CASE WHEN ac.CONSTRAINT_TYPE = 'p' THEN 1 ELSE 0 END) AS COLKEY, " +
+                "MAX(CASE WHEN UPPER(ac.CONSTRAINT_TYPE) = 'P' THEN 1 ELSE 0 END) AS COLKEY, " +
                 "acc.COMMENTS AS COLCOMMENT " +
                 "FROM ALL_TAB_COLUMNS atc " +
-                "INNER JOIN ALL_COL_COMMENTS acc ON acc.COLUMN_NAME = atc.COLUMN_NAME " +
+                "LEFT JOIN ALL_COL_COMMENTS acc ON acc.COLUMN_NAME = atc.COLUMN_NAME " +
                 "AND acc.Table_Name = atc.Table_Name " +
                 "AND acc.OWNER = atc.OWNER " +
-                "LEFT JOIN DBA_CONS_COLUMNS dcc ON dcc.COLUMN_NAME = atc.COLUMN_NAME " +
+                "LEFT JOIN ALL_CONS_COLUMNS dcc ON dcc.COLUMN_NAME = atc.COLUMN_NAME " +
                 "AND dcc.Table_Name = atc.Table_Name " +
                 "AND dcc.OWNER = atc.OWNER " +
                 "LEFT JOIN ALL_CONSTRAINTS ac ON ac.CONSTRAINT_NAME = dcc.CONSTRAINT_NAME " +
                 "AND ac.Table_Name = atc.Table_Name " +
                 "AND ac.OWNER = atc.OWNER " +
-                "WHERE atc.OWNER = '" + dbQueryProperty.getDbName() + "' " +
-                "AND atc.TABLE_NAME = '" + tableName + "' " +
+                "WHERE atc.OWNER = '" + dbName.replace("'", "''") + "' " +
+                "AND atc.TABLE_NAME = '" + tableName.replace("'", "''") + "' " +
                 "GROUP BY atc.COLUMN_NAME, atc.COLUMN_ID, atc.DATA_DEFAULT, atc.NULLABLE, " +
                 "atc.DATA_TYPE, atc.DATA_LENGTH, atc.DATA_PRECISION, atc.DATA_SCALE, acc.COMMENTS " +
                 "ORDER BY atc.COLUMN_ID ASC";
+    }
+
+    @Override
+    public String columns(DbQueryProperty dbQueryProperty, String tableName) {
+        return columns(dbQueryProperty.getDbName(), tableName);
     }
 
     @Override
@@ -146,13 +103,13 @@ public class DM8Dialect extends AbstractDbDialect {
                 "atc.DATA_LENGTH AS DATALENGTH, " +
                 "atc.DATA_PRECISION AS DATAPRECISION, " +
                 "atc.DATA_SCALE AS DATASCALE, " +
-                "MAX(CASE WHEN ac.CONSTRAINT_TYPE = 'p' THEN 1 ELSE 0 END) AS COLKEY, " +
+                "MAX(CASE WHEN UPPER(ac.CONSTRAINT_TYPE) = 'P' THEN 1 ELSE 0 END) AS COLKEY, " +
                 "acc.COMMENTS AS COLCOMMENT " +
                 "FROM ALL_TAB_COLUMNS atc " +
-                "INNER JOIN ALL_COL_COMMENTS acc ON acc.COLUMN_NAME = atc.COLUMN_NAME " +
+                "LEFT JOIN ALL_COL_COMMENTS acc ON acc.COLUMN_NAME = atc.COLUMN_NAME " +
                 "AND acc.Table_Name = atc.Table_Name " +
                 "AND acc.OWNER = atc.OWNER " +
-                "LEFT JOIN DBA_CONS_COLUMNS dcc ON dcc.COLUMN_NAME = atc.COLUMN_NAME " +
+                "LEFT JOIN ALL_CONS_COLUMNS dcc ON dcc.COLUMN_NAME = atc.COLUMN_NAME " +
                 "AND dcc.Table_Name = atc.Table_Name " +
                 "AND dcc.OWNER = atc.OWNER " +
                 "LEFT JOIN ALL_CONSTRAINTS ac ON ac.CONSTRAINT_NAME = dcc.CONSTRAINT_NAME " +

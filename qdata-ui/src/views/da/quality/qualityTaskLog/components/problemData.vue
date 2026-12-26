@@ -234,6 +234,7 @@ async function handleUpdateErrorData(params) {
             await getList()
             return false
         }
+        if (params.updateType === '3') ElMessage.success('已忽略 ' + params.errorDataId.length + ' 条异常记录')
         await getList()
         return true
     } finally {
@@ -306,18 +307,19 @@ function handleSelectionChange(val) {
 
 // Ignore data
 async function addIgnore(row) {
-    let errorDataId = row?.id ? [row.id] : selectedRows.value
+    const errorDataId = row?.id ? [row.id] : [...selectedRows.value]
+    const reportId = obj.value.id
+    if (!errorDataId.length || !reportId) return
     const isBatch = errorDataId.length > 1
     const message = isBatch
-        ? td('da.qualityTaskLog.problemData.confirmBatchIgnore', { count: errorDataId.length })
+        ? td('da.qualityTaskLog.problemData.confirmBatchIgnore', '确认忽略 {count} 条异常记录？', { count: errorDataId.length })
         : td('da.qualityTaskLog.problemData.confirmSingleIgnore')
 
-    proxy.$modal.confirm(message, td('common.message.prompt'), {
-        dangerouslyUseHTMLString: true,
-    }).then(() => {
-        handleUpdateErrorData({
+    proxy.$modal.confirm(message, td('common.message.prompt')).then(() => {
+        if (reportId !== obj.value.id) return
+        return handleUpdateErrorData({
             errorDataId,
-            reportId: obj.value.id,
+            reportId,
             updateType: '3',
         })
     })

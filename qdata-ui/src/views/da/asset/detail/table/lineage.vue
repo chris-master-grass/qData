@@ -18,7 +18,11 @@
 
 <template>
   <!-- Asset lineage tab -->
-  <div class="containerServer" v-loding="loding">
+  <div class="containerServer" v-loading="loading">
+    <el-alert v-if="error" type="error" title="血缘查询失败，请稍后重试" :closable="false" />
+    <div class="lineage-summary" v-if="summary" aria-live="polite">
+      上游 {{ summary.up }} 张表 → <strong>{{ summary.name }}</strong> → 下游 {{ summary.down }} 张表
+    </div>
     <el-empty :description="td('common.noAssetLineage')" v-if="noData">
     </el-empty>
     <div id="containerServer-container" ref="graphContainer"></div>
@@ -125,58 +129,36 @@ register({
 
 const TeleportContainer = getTeleport();
 
-// ====================== Node/Edge status ======================
-const nodeStatusList = [
-  { id: "node-0", status: "success" },
-  { id: "node-1", status: "success" },
-  { id: "node-2", status: "success" },
-  { id: "node-3", status: "success" },
-  { id: "node-4", status: "error", statusMsg: "错误信息示例" },
-];
-
-const edgeStatusList = [
-  { id: "edge-0", status: "success" },
-  { id: "edge-1", status: "success" },
-  { id: "edge-2", status: "success" },
-  { id: "edge-3", status: "success" },
-];
-
-const showNodeStatus = () => {
-  nodeStatusList.forEach((item) => {
-    const node = graph.getCellById(item.id);
-    if (!node) return;
-    const data = node.getData();
-    node.setData({ ...data, status: item.status, statusMsg: item.statusMsg });
-  });
-};
-
-const excuteAnimate = () => {
-  graph.getEdges().forEach((edge) => {
-    edge.attr({ line: { stroke: "#3471F9" } });
-    edge.attr("line/strokeDasharray", 5);
-    edge.attr("line/style/animation", "running-line 30s infinite linear");
-  });
-};
-
-const stopAnimate = () => {
-  graph.getEdges().forEach((edge) => {
-    edge.attr("line/strokeDasharray", 0);
-    edge.attr("line/style/animation", "");
-  });
-  edgeStatusList.forEach((item) => {
-    const edge = graph.getCellById(item.id);
-    if (!edge) return;
-    if (item.status === "success") edge.attr("line/stroke", "#52c41a");
-    if (item.status === "error") edge.attr("line/stroke", "#ff4d4f");
-  });
-};
-let noData = ref(false);
-const loading = ref(false);
-const getData = async () => {
-  const defaultData = props.metadataId
-    ? await request({url: "/mc/table/" + props.metadataId + "/lineage"})
-    : await dataLineage(props.form1.id);
-
+const noData = ref(false)
+const error = ref(false)
+const loading = ref(false)
+const summary = ref(null)
+let version = 0
+function reachable(root, tables, edges, from, to) {
+  const seen = new Set([String(root)])
+  for (const id of seen) {
+    for (const edge of edges) if (String(edge[from]) === id) seen.add(String(edge[to]))
+  }
+  return tables.filter(t => String(t.id) !== String(root) && seen.has(String(t.id))).length
+}
+async function getData() {
+  const requestId = ++version
+  graph.clearCells()
+  summary.value = null
+  error.value = noData.value = false
+  loading.value = true
+  try {
+    const response = props.metadataId
+      ? await request({url: "/mc/table/" + props.metadataId + "/lineage"})
+      : await dataLineage(props.form1.id)
+    if (requestId === version) renderGraph(response)
+  } catch {
+    if (requestId === version) error.value = true
+  } finally {
+    if (requestId === version) loading.value = false
+  }
+}
+function renderGraph(defaultData) {
   const nodes = [];
   const edges = [];
   const tasks = defaultData?.data?.tasks || [];
@@ -191,7 +173,13 @@ const getData = async () => {
   }
   loading.value = false;
   noData.value = false;
-  defaultData.data.tasks.forEach(task => {
+  const root = defaultData.data.currentTable
+  summary.value = {
+    name: root.name || root.tableName,
+    up: reachable(root.id, tables, rels, 'endNodeId', 'startNodeId'),
+    down: reachable(root.id, tables, rels, 'startNodeId', 'endNodeId')
+  }
+  tasks.forEach(task => {
     nodes.push({
       id: String(task.id),
       shape: 'data-processing-dag-node',
@@ -238,7 +226,7 @@ const getData = async () => {
     node.data.collapsed = true
   })
   if (nodes.length === 1) {
-    await graph.fromJSON({ nodes, edges });
+    graph.fromJSON({ nodes, edges });
     graph.zoomTo(1, { absolute: true, minScale: 0.5, maxScale: 1.5 });
     return;
   }
@@ -263,48 +251,40 @@ const getData = async () => {
       // highlighting: { magnetAdsorbed: { name: "stroke", args: { attrs: { fill: "#fff", stroke: "#31d0c6", strokeWidth: 4 } } } },
     }
   });
-  await graph.fromJSON({ nodes, edges });
+  graph.fromJSON({ nodes, edges });
   if (nodes.length != 1) {
     graph.zoomToFit({ padding: 50 });
   }
 
-  excuteAnimate();
-
-  const activeNode = nodes.find(n => n.data.type === 'TASK');
-  if (activeNode) graph.select(activeNode.id);
-
-  setTimeout(() => {
-    showNodeStatus();
-    stopAnimate();
-  }, 2000);
-};
-
-
+  graph.select(String(root.id))
+}
 
 onMounted(() => {
-  nextTick(() => {
-    initGraph();
-    getData();
-  });
-});
+  initGraph()
+  if (props.metadataId || props.form1?.id) getData()
+})
+watch(() => props.metadataId || props.form1?.id, id => {
+  if (graph && id) getData()
+})
+onBeforeUnmount(() => {
+  version++
+  graph?.dispose()
+  graph = null
+})
 </script>
 
-<style lang="scss">
-@keyframes running-line {
-  to {
-    stroke-dashoffset: -1000;
-  }
-}
-</style>
-
 <style lang="scss" scoped>
+.lineage-summary { padding: 10px; text-align: center; background: var(--el-fill-color-light); }
 .containerServer {
   width: 100%;
   height: 620px;
+  display: flex;
+  flex-direction: column;
 
   #containerServer-container {
     width: 100%;
-    height: 100%;
+    flex: 1;
+    min-height: 0;
   }
 }
 </style>

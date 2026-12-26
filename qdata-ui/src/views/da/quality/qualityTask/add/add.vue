@@ -171,7 +171,6 @@
                     value-key="ID"
                     :placeholder="td('da.qualityTask.responsiblePersonPlaceholder')"
                     check-strictly
-                    @change="handleContactChange"
                   />
                 </el-form-item>
               </el-col>

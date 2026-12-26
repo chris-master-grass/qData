@@ -562,31 +562,46 @@ public class QualityTaskExecutorServiceImpl implements QualityTaskExecutorServic
                 update.set("remark", dto.getRemark() == null ? "" : dto.getRemark());
                 break;
 
-            case "3": // Modify status (repair field)
-                if (CollectionUtils.isEmpty(dto.getErrorDataId())) {
+            case "3":
+                if (CollectionUtils.isEmpty(dto.getErrorDataId()) || dto.getErrorDataId().size() > 500) {
                     return false;
                 }
                 Set<String> ids = new HashSet<>(dto.getErrorDataId());
                 if (ids.size() != dto.getErrorDataId().size() || ids.stream().anyMatch(StringUtils::isBlank)) {
                     return false;
                 }
-                query.addCriteria(Criteria.where("id").in(ids));
-                query.addCriteria(Criteria.where("repair").nin(1, 2).and("repair_state").nin("PENDING", "CONFLICT"));
-                if (mongoTemplate.count(query, CheckErrorData.class) != ids.size()) {
-                    return false;
-                }
-                update.set("repair", 2);
-                break;
+                return ignoreBatch(dto.getReportId(), ids);
 
             default:
                 return false;
         }
 
-        UpdateResult result = "3".equals(updateType)
-                ? mongoTemplate.updateMulti(query, update, CheckErrorData.class)
-                : mongoTemplate.updateFirst(query, update, CheckErrorData.class);
-        long expected = "3".equals(updateType) ? dto.getErrorDataId().size() : 1;
-        return result.getMatchedCount() == expected && result.getModifiedCount() == expected;
+        UpdateResult result = mongoTemplate.updateFirst(query, update, CheckErrorData.class);
+        return result.getMatchedCount() == 1 && result.getModifiedCount() == 1;
+    }
+
+    // Standalone MongoDB has no multi-document transactions. Reserve eligible issues
+    // before changing repair, and release only the rows owned by this request.
+    private boolean ignoreBatch(String report, Set<String> ids) {
+        String token = java.util.UUID.randomUUID().toString();
+        Query free = Query.query(Criteria.where("reportId").is(report).and("id").in(ids)
+                .and("repair").nin(1, 2).and("repair_state").nin("PENDING", "CONFLICT")
+                .and("ignore_batch").exists(false));
+        Query owned = Query.query(Criteria.where("reportId").is(report).and("ignore_batch").is(token));
+        boolean complete = false;
+        try {
+            UpdateResult claimed = mongoTemplate.updateMulti(free, new Update().set("ignore_batch", token), CheckErrorData.class);
+            if (claimed.getModifiedCount() != ids.size()) return false;
+            UpdateResult applied = mongoTemplate.updateMulti(owned, new Update().set("repair", 2), CheckErrorData.class);
+            complete = applied.getModifiedCount() == ids.size();
+            return complete;
+        } finally {
+            if (!complete) {
+                Query partial = Query.query(Criteria.where("reportId").is(report).and("ignore_batch").is(token).and("repair").is(2));
+                mongoTemplate.updateMulti(partial, new Update().set("repair", 0), CheckErrorData.class);
+            }
+            mongoTemplate.updateMulti(owned, new Update().unset("ignore_batch"), CheckErrorData.class);
+        }
     }
 
     private boolean updatePhysicalTable(CheckErrorDataReqDTO dto, CheckErrorData stored, String target) {
