@@ -100,7 +100,7 @@ async function publish(driver,spec) {
   return {...spec,id,path:'v1'+spec.path}
 }
 
-const legacy=[
+export const legacy=[
   {id:9,name:'站点元数据服务',path:'v1.0.0/api/water/stations',params:{STATION_CODE:'ST0060'}},
   {id:10,name:'水文监测水位日报查询服务',path:'2.0.0/api/water/level/station/daily/list',
     params:{STATION_CODE:'ST0060',STAT_DATE:'2026-11-16'}},

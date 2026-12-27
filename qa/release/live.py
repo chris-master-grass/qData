@@ -46,7 +46,11 @@ def restore(cid,sql):
     print('FIX-23 qdata restored before restart, counts and migrations verified')
 
 
-def run(work,cleanup,approved=None,browser=False):
+def run(work,cleanup,approved=None,browser=False,project=None):
+    if project:
+        import project_data, project_checks
+        require(not approved and browser and os.environ.get('QDATA_DM_IMAGE'),'Project copy requires local DM8 and browser')
+        project_data.check(project)
     for key,_,_ in APPS.values():
         require(os.environ.get(key) and all(Path(p).is_absolute() for p in os.environ[key].split(os.pathsep)),
                 'Provide absolute classpath '+key)
@@ -66,7 +70,7 @@ def run(work,cleanup,approved=None,browser=False):
     for name in ['compose.yaml','init.mjs','java.args','package.json','package-lock.json']:
         shutil.copyfile(Path('dev',name),dev/name)
     subprocess.run(['npm','ci','--ignore-scripts','--prefer-offline','--no-audit','--no-fund'],cwd=dev,check=True)
-    subprocess.run(['node','init.mjs',str(offset)],cwd=dev,env=dict(os.environ,QDATA_DEV_QUARTZ='1'),check=True,stdout=subprocess.DEVNULL)
+    subprocess.run(['node','init.mjs',str(offset)],cwd=dev,env=dict(os.environ,QDATA_DEV_QUARTZ='0' if project else '1'),check=True,stdout=subprocess.DEVNULL)
     local=dev/'.local'
     identity=json.loads((local/'identity.json').read_text())
     compose=['docker','compose','-p','qdata-dev-'+identity['instance'],'--env-file','dev/.local/compose.env',
@@ -104,11 +108,16 @@ def run(work,cleanup,approved=None,browser=False):
         except subprocess.CalledProcessError: pass
         time.sleep(1)
     else: raise TimeoutError('MySQL unavailable')
-    sql(Path('sql/mysql/initialization/latest初始化.sql').read_text())
-    sql((local/'02-local.sql').read_text())
-    for path in BASELINE: sql((ROOT/path).read_text())
-    preflight(sql)
-    upgrade(sql)
+    if project:
+        project_data.restore_mysql(cid,project)
+        project_data.migrate(sql,project)
+        sql((local/'02-local.sql').read_text())
+    else:
+        sql(Path('sql/mysql/initialization/latest初始化.sql').read_text())
+        sql((local/'02-local.sql').read_text())
+        for path in BASELINE: sql((ROOT/path).read_text())
+        preflight(sql)
+        upgrade(sql)
     sql("""UPDATE system_config SET config_value='false' WHERE config_key='sys.account.captchaEnabled';
         UPDATE quartz_job SET status='1';
         UPDATE da_datasource SET ip='127.0.0.1',port=1,datasource_config='{}';
@@ -121,8 +130,9 @@ def run(work,cleanup,approved=None,browser=False):
 
     reader=secrets.token_hex(20)
     os.environ.update(QA_LOGIN=identity['login'],QA_CLIENT_SECRET=secrets.token_hex(20))
-    fixtures.seed(sql,port,reader,encrypt(reader),os.environ['QA_CLIENT_SECRET'])
-    fixtures.legacy(sql)
+    if not project:
+        fixtures.seed(sql,port,reader,encrypt(reader),os.environ['QA_CLIENT_SECRET'])
+        fixtures.legacy(sql)
     props=local/'application.properties'
     with props.open('a') as f:
         for key in ('spring.redis.host','spring.data.redis.host','spring.rabbitmq.host','ds.redis.host'):
@@ -153,6 +163,16 @@ def run(work,cleanup,approved=None,browser=False):
 
     stack=Stack(8080+offset,8087+offset)
     subprocess.run(compose+['up','-d','--wait',*services],cwd=work,env=env,check=True)
+    if project:
+        mongo=subprocess.check_output(compose+['ps','-q','mongo'],cwd=work,env=env,text=True).strip()
+        project_data.restore_mongo(mongo,project)
+        for _ in range(120):
+            if b'SYSTEM IS READY' in subprocess.check_output(['docker','logs',dm],stderr=subprocess.STDOUT): break
+            time.sleep(2)
+        else: raise TimeoutError('DM8 did not start')
+        print(project_data.dm_command('restore',project,dm_env))
+        project_checks.accept(sql,stack,start,encrypt,port,dm_env,reader,project)
+        return
     main=start('main')
     admin,guest=stack.roles()
     # Execute both login suites before adding the extra scenario-specific asset.
@@ -231,9 +251,10 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('--approved-model',action='store_true',help='Send a fixed water-level question to the approved HTTPS model')
     parser.add_argument('--browser',action='store_true',help='Restore and exercise the production UI on this same stack')
+    parser.add_argument('--project-backup',type=Path,help='Verify a sealed project backup on disposable databases only')
     args=parser.parse_args()
     approved=final_checks.approved_model() if args.approved_model else None
     from build import compile_apps
     compile_apps()
     with tempfile.TemporaryDirectory(prefix='qdata-rc-') as work, ExitStack() as cleanup:
-        run(Path(work),cleanup,approved,args.browser)
+        run(Path(work),cleanup,approved,args.browser,args.project_backup)

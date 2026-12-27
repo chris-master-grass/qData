@@ -1,0 +1,17 @@
+{
+  "tables": [
+    {"name":"hyd_water_level","label":"水位观测","fields":[
+      {"name":"station_code","label":"测站编码","type":"text"},
+      {"name":"obs_date","label":"观测日期","type":"date"},
+      {"name":"water_level_m","label":"水位（米）","type":"number"}
+    ]},
+    {"name":"hyd_station","label":"水文测站","fields":[
+      {"name":"station_code","label":"测站编码","type":"text"},
+      {"name":"station_name","label":"测站名称","type":"text"},
+      {"name":"basin_code","label":"流域编码","type":"text"},
+      {"name":"river_name","label":"河流名称","type":"text"}
+    ]}
+  ],
+  "edges":[{"id":"station","from":"hyd_water_level","to":"hyd_station",
+    "keys":[{"left":"station_code","right":"station_code"}]}]
+}

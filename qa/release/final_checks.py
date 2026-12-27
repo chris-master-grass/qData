@@ -97,11 +97,16 @@ def check_grades(stack,sql,admin,guest,client):
         body=dict(id=asset,pageNum=1,pageSize=10,filter='',orderBy=[])
         for suffix in ('','/export'):
             response=stack.request('/da/asset/preview'+suffix,token,body)
-            require(response['code']==code and not response.get('data'),'Unexpected asset disclosure')
+            require(response['code']==code and not response.get('data'),f'Asset {asset}{suffix} expected {code}, got {response.get("code")}')
 
     require(current()==baseline and len(baseline)==13,'Binding drift')
     require(sql('SELECT COUNT(*) FROM dg_desensitize_whitelist WHERE del_flag=0')=='0','Unexpected exemption')
     for asset in sorted({r[1] for r in baseline}): restricted(asset,admin,601)
+    if client is None:
+        # The restored project contains no additional duty-contact fixture.
+        restricted(baseline[0][1],guest,403)
+        print('D6 original 13 bindings and four protected assets, preview and export denied')
+        return
     restricted(76,guest,403)
     for table,key in [('dg_data_level',3),('dg_data_category',76),('dg_desensitize_rule',96)]:
         # 96 covers preview and API only. Export has its own NULL rule.

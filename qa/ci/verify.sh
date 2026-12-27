@@ -4,6 +4,7 @@ python3 -B qa/ci/test_scope.py
 python3 -B qa/ci/test_migrations.py
 sha256sum --check qa/ci/fixtures.sha256
 python3 -B qa/release/test_signoff.py
+python3 -B qa/release/test_project_data.py
 mvn -B -DskipTests -Dmaven.test.skip=false -pl qdata-server,qdata-service-quality -am install
 mvn -B -DskipTests -Dmaven.test.skip=false -f qdata-service-ai/pom.xml verify
 tmp=$(mktemp -d)

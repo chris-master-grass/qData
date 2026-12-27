@@ -1,0 +1,57 @@
+2026-12-27 UTC  |  P1-FIX-38 / 39 / 40 / 47
+Application base 907f3d7bf6221e442ada4bb9f61c8f6c55ca1d2b
+Candidate = commit containing this record. No service binaries or migration SQL changed in this batch.
+SHA-256 of git ls-files -s for the 12 changed non-document files
+2131b0662f2e0af3bdd82fb5cc385af55cc64989aa2b3fdd5359ce2977df3174
+
+Build and independent regression
+  Java 41 passed, 0 failed. MySQL and DM8 reference probes passed.
+  Analysis scope restore, 3 valid plans and 19 invalid scopes/plans passed.
+  Python scope 4, migrations 1, signoff 8, backup protection 5 passed. Fixture manifest matched.
+  Production UI built. Node 17 passed, two authenticated suites skipped without a token.
+  Authenticated suites on the running stack 20 passed / 0 failed / 0 skipped.
+  Default fixture extraction checked against base, all 21 SQL batches identical.
+  Release checklist 25 distinct tickets, all evidence paths present, 21 pending and 4 blocked.
+
+FIX-38
+  Fresh install, historical upgrade, replay, rollback guards, downgrade,
+  separate schema restore, eight-table comparison and re-upgrade passed.
+  Local project writers stopped. Backup pre-phase1-20261227T053948Z stays outside Git.
+  Restored 200 MySQL tables, all extended checksums equal before migration.
+  MongoDB one collection, 200000 records, index counts and sorted document digest equal.
+  DM8 selected projection only, 504 station + 500 daily rows compared byte for byte.
+  Local upgrade 18 applied, replay passed. Eight raw totals unchanged.
+  Pre/post 7-column check 0 -> 7, strategy keys 8 -> 20, review table 0 -> 1.
+  D2 collection/header columns 5/2, D5 catalog tables 2, D6 policy views/publication columns 2/10.
+
+FIX-39
+  Source probes 1 ODS 1000, 2 DWD 500, 3 DWS 500, 4 ADS 200, 7 hydrology 999, 8 WATER_TP 504.
+  Two reference views in each database. 20 rules x 2 dialects reconciled.
+  MySQL dedicated reader matched 999 joined rows, denied trace_id. Dataset 3901, 7 fields.
+  Role 3901 has no local members. No added model or public-field decision in the original database.
+
+FIX-40 standard disposable stack
+  D1 five metrics and role switch. D2 acquisition, history, physical inventory, two lineage roots.
+  D3 MySQL 20 rule UI, DM8 two objects / 22 rules / Quartz / workbook, batch ignore 30/30.
+  D4 five browser services, secret rotation, revocation and logs.
+  D5 scoped local SSE, join/field selection, details, conditional metric, trends, history.
+  D6 13 bindings, preview/API mask, export withheld, publication and withdrawal checks.
+  All six service checks passed.
+
+FIX-40 / FIX-47 restored local project
+  D1 dashboard 14/2/2/14/3. Guest denied. D2 41 source entries / 30 physical tables via list API.
+  D6 first extra check failed before policy evaluation because ODS and DWD were absent.
+  Rechecked with isolated ODS/DWD assets 15 and 18 returning 10 rows each.
+  All 13 bindings matched. Assets 1, 3, 4, 16 preview and export 601, guest 403.
+  D3 rule 112 inactive 251 of 504, rule 403 daily mismatch 0 of 999, Mongo reasons present.
+  D5 project 1 dataset 3901, guest and other project denied. SSE/SQL AVG 100.2295035 m.
+  D4 source mapping, approval and release in copy only, 5/6/3 fields.
+  API 9 matched 504 rows across 6 pages and API 10 matched 500 across 5.
+  Daily page sizes 20/20/20/0. Exact station and date, missing station and empty pages passed.
+  API 11 source window empty. Boundary check -30/-29/0/+1, daily means 4.70/4.85, cleanup passed.
+  Browser docs and debug, OAuth parity, revocation/restoration and redacted audit checked for all three.
+
+Local decision HOLD
+  No approved external model test, signed classification or deployment acceptance.
+  Local D5 registered/enabled 0/0. D6 active rules/whitelist 0/0. D4 reviews 0.
+  No new original-user grants. Original IDE processes remain stopped.

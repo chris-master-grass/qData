@@ -2,7 +2,7 @@
 D0-01,D0,基线与分工,基线及七岗分工已登记,待验收,qa/p1/simulation.json,核实岗位及替补
 D0-02,D0,公共契约,14个版本字段及主体策略回归通过,待验收,qa/p2/contracts.json,核对部署授权
 D0-03,D0,合并与联调,四项拦截及两次顺序重验通过,待验收,qa/p3/gate.py,正式分支审批另行办理
-D0-04,D0,最终发布验收,独立验收通过。正式条件不齐，建议暂缓发布,受阻,qa/release/FINAL.md,获准端点、分级审批及目标环境签收
+D0-04,D0,最终发布验收,原库18步升级和独立副本六模块联调通过。正式条件不齐，建议暂缓发布,受阻,qa/release/FINAL.md,获准端点、分级审批及目标环境签收
 D1-01,D1,五项统计,管理员对账和访客拒绝通过,待验收,qa/release/smoke.py,业务核对统计口径
 D1-02,D1,异常与趋势,权限变化及调用增量一致,待验收,qa/dashboard/metrics.test.mjs,业务签收
 D2-01,D2,版本列表,单版本与来源筛选通过,待验收,qa/p4/version.test.mjs,部署页面验收
@@ -11,13 +11,13 @@ D2-03,D2,差异与定版,新增一列定版不漂移,待验收,qa/release/smoke.
 D2-04,D2,调度与检索,Worker四任务各两次成功和Quartz路径通过,待验收,qa/p4/SchedulerProbe.java,现场网络与独立Quartz库
 D3-01,D3,单字段规则,四种新增策略双库回归,待验收,qa/data-quality/SingleFieldProbe.java,业务确认阈值
 D3-02,D3,记录级规则,四种新增策略双库回归,待验收,qa/p2/RecordProbe.java,业务确认规则
-D3-03,D3,异常与参照,四种新增策略双库回归,待验收,qa/p3/ReferenceProbe.java,业务确认参照范围
+D3-03,D3,异常与参照,双库参考视图及任务对账通过,待验收,qa/release/project_checks.py,业务确认参照范围
 D3-04,D3,调度与报告,40组双库检查及跨库恢复通过,待验收,qa/release/quality.py,操作员页面复核
-D4-01,D4,三个旧接口,精确筛选分页和30天边界通过,待验收,qa/release/smoke.py,部署环境核对
+D4-01,D4,三个旧接口,副本504站和500条日报逐行匹配，30天窗口通过,待验收,qa/release/project_checks.py,部署环境核对
 D4-02,D4,输出策略,缺审核拒绝和按场景脱敏通过,待验收,qa/p3/OutputProbe.java,正式审核映射
 D4-03,D4,应用鉴权与调用,OAuth撤权限流和异步对账通过,待验收,qa/release/integration.py,现场网关策略
 D5-01,D5,新对话,无模型会话入口通过,待验收,qa/p3/browser/check.cjs,部署页面复核
-D5-02,D5,只读问答,回环SSE和只读查询通过,受阻,qa/release/live.py,待批准模型端点
+D5-02,D5,只读问答,7列读权限、关联查询和副本回环SSE均值对账通过,受阻,qa/release/project_checks.py,待批准模型端点
 D5-03,D5,会话与图表,追问断线去重历史和导出通过,待验收,qa/p3/HistoryProbe.java,批准端点复测
 D5-04,D5,授权与关联,模型列表与执行授权一致，撤权和恢复通过,受阻,qa/release/final_checks.py,目标端点和项目授权复测
 D6-01,D6,分类与分级,13条逐项核对，7条待细分及6条退回重分类,受阻,qa/release/fields.csv,业务分级签字
