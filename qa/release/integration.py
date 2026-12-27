@@ -40,11 +40,15 @@ def collect(sql, stack, admin):
     table=int(sql("SELECT id FROM mc_table WHERE task_id=75 AND table_name='water_observation'"))
     require(size=='4' and stack.request('/mc/table/toggle',admin,dict(id=table,status='1'))['code']==200,
             'Initial release failed')
+    sql(f"UPDATE mc_column SET business_definition='站点测报' WHERE table_id={table}")
+    identities=f"SELECT id,column_name,business_definition FROM mc_column WHERE table_id={table} AND column_name<>'duty_contact' AND del_flag=0 ORDER BY id"
+    original=sql(identities)
     sql("""ALTER TABLE basin.water_observation ADD COLUMN duty_contact VARCHAR(32) COMMENT '值守电话';
         UPDATE basin.water_observation SET duty_contact='025-55580126'""")
     require(deliver(881)==200 and snapshot()==[first,'4'],'Replay collected later schema')
     require(deliver(882)==200,'Next workflow failed')
     second,size=snapshot()
+    require(len(original.splitlines())==4 and sql(identities)==original,'Field identity or annotations lost')
     require(second!=first and deliver(882)==200 and sql(
         'SELECT COUNT(*) FROM mc_task_instance WHERE task_id=75')=='2','Duplicate workflow')
     print('P1-FIX-28 OK invalid keys, partial failure, concurrent retry, replay and next workflow')

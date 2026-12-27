@@ -61,6 +61,10 @@ public class DsApiDO extends BaseEntity {
     @TableField(exist = false)
     private String catName;
 
+    // List hint only. Execution always requires a separate runtime policy decision.
+    @com.baomidou.mybatisplus.annotation.TableField(exist = false)
+    private Integer missingReview;
+
     /** API service name */
     private String name;
 

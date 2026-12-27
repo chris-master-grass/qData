@@ -140,6 +140,10 @@ class AccessProbe {
             org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
                 new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(actor,null));
             api.setParams(new HashMap<>(Map.of("obs_date","2026-12-01")));
+            // The previous fixture declared wizard mode for a reviewed SQL script.
+            // A mismatched service type must be rejected even with the same version.
+            try {preview.serviceTesting(api);throw new AssertionError();} catch(ServiceException denied){assert denied.getCode()==403;}
+            api.setApiServiceType(api.getExecuteConfig().getApiServiceType());
             assert ((List<?>)preview.serviceTesting(api)).size()==3;
             assert !redis.hasKey(key);
             jdbc.update("UPDATE ds_output_review SET enabled=0 WHERE api_id=13");

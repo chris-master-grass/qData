@@ -1,6 +1,6 @@
 # 第一阶段发布验收
 
-最新结论见 [D0-04 发布决策](./FINAL.md)。[逐字段复核清单](./fields.csv)保留了原始分类和状态，未执行审批或授权变更。
+最新结论见[第一阶段最终收尾与实际环境交付](./第一阶段最终收尾与实际环境交付.md)。[D0-04 发布决策](./FINAL.md)包含签收包操作。[逐字段复核清单](./fields.csv)保留了原始分类和状态，未执行审批或授权变更。
 
 在 qData 仓库根目录使用独立工作副本、JDK 17、Maven、Node 22、Python 3.10+ 和 Docker Compose v2。每个入口以非零状态表示失败。不要打开 shell 跟踪或发布原始 Maven、应用日志。运行前核对本机时区和端口，限流对账避开业务日切。
 
@@ -10,6 +10,8 @@
 
 | 命令 | 检查范围 |
 |---|---|
+| `python3 -B qa/release/handover.py` | 只读复核本机交付时点的源登记、快照、两轮采集、规则、任务与资产 |
+| `python3 -Bu qa/release/live.py --browser --handover-backup "$AFTER"` | 空容器还原交付后备份，校验初始化复跑无变化，隔离所有业务连接后以临时身份复核页面和数据 |
 | `bash qa/ci/verify.sh` | 在独立 Git 工作副本执行完整集成检查，包含 Java、AI、Vue、数据库恢复和浏览器验收。安装 Chromium 系统依赖时需要相应的本机权限 |
 | `python3 -Bu qa/release/live.py --browser --project-backup "$BACKUP"` | 按[项目库说明](FIX-38-40-47.md)在空容器恢复停写备份，核对升级、业务参照、问数、受限字段和三个水文 API。须提供本地 DM8 镜像 |
 | `python3 -Bu qa/release/live.py --browser` | 同一环境恢复后运行六模块回归和 Chromium 检查。设置 QDATA_DM_IMAGE 后还会启动独立达梦库，验证双对象质量任务及定时报告。先构建 qdata-ui 生产包，在 qa/release/browser 目录执行 `npm ci` 和 `npx playwright install chromium` |

@@ -1015,13 +1015,21 @@ public class McTaskServiceImpl extends ServiceImpl<McTaskMapper, McTaskDO> imple
             return null;
         }
 
+        McDbRespVO match = null;
         for (McDbRespVO resp : mcDbByTaskId) {
-            if (Objects.equals(resp.getIp(), datasource.getIp()) && Objects.equals(resp.getPort(), datasource.getPort() == null ? null : datasource.getPort()
-                                                                                                                                         .intValue()) && Objects.equals(resp.getDatasourceConfig(), datasource.getDatasourceConfig()) && Objects.equals(resp.getDbType(), datasource.getDatasourceType()) && Objects.equals(resp.getDbName(), dbScope.getDbName()) && Objects.equals(resp.getSchemaName(), dbScope.getSchemaName())) {
-                return resp;
+            if (!Objects.equals(resp.getDatasourceId(), datasource.getId())
+                    || !Objects.equals(resp.getDbName(), dbScope.getDbName())
+                    || !Objects.equals(resp.getSchemaName(), dbScope.getSchemaName())) continue;
+            // A connection edit is not a new catalog. Require an explicit, verified rebind.
+            if (match != null || !Objects.equals(resp.getIp(), datasource.getIp())
+                    || !Objects.equals(resp.getPort(), datasource.getPort() == null ? null : datasource.getPort().intValue())
+                    || !Objects.equals(resp.getDatasourceConfig(), datasource.getDatasourceConfig())
+                    || !Objects.equals(resp.getDbType(), datasource.getDatasourceType())) {
+                throw new IllegalStateException("采集库登记重复或连接已变更，请核对数据源和库范围后重新绑定");
             }
+            match = resp;
         }
-        return null;
+        return match;
     }
 
     private DbQueryContext createDbQueryForScope(DaDatasourceRespDTO datasource, McDbSaveReqVO dbScope, McTaskRespVO task, McTaskInstanceDO instance) {
@@ -1281,6 +1289,7 @@ public class McTaskServiceImpl extends ServiceImpl<McTaskMapper, McTaskDO> imple
             return new TableProcessResult(0L, 0L, 1L, new ArrayList<>());
         }
         table.setColumnCount((long) columnReqDTOS.size());
+        Map<String, McColumnRespVO> previous = new HashMap<>();
         if (matched != null) {
 
             safeLog(instanceId, taskId, MessageUtils.messageEn("mc.log.table.exist", table.getTableName()));
@@ -1313,7 +1322,10 @@ public class McTaskServiceImpl extends ServiceImpl<McTaskMapper, McTaskDO> imple
                 if (mcTableService.updateMcTable(table) != 1) throw new IllegalStateException("Table changed");
                 safeLog(instanceId, taskId, MessageUtils.messageEn("mc.log.table.updated", table.getTableName()));
 
-                removeMcColumn(table, instance, dbScope);
+                for (McColumnRespVO field : mcColumnRespDTOList) {
+                    if (previous.put(field.getColumnName(), field) != null)
+                        throw new IllegalStateException("Duplicate stored field");
+                }
             } else {
                 // Old releases had no expected field count. Re-observe once under the table lock,
                 // preserving live column IDs, structural version and any existing release pointer.
@@ -1358,7 +1370,7 @@ public class McTaskServiceImpl extends ServiceImpl<McTaskMapper, McTaskDO> imple
             columnReqDTO.setTbPartitionKey(table.getPartitionKey());
         }
 
-        List<McColumnDO> saved = mcColumnService.createMcColumnList(columnReqDTOS);
+        List<McColumnDO> saved = syncColumns(table, columnReqDTOS, previous);
         if (saved.size() != columns.size() || saved.stream().anyMatch(c -> c.getId() == null
                 || !mcTableLogId.equals(c.getMcTableLogId()))) throw new IllegalStateException("Incomplete field set");
         mcColumnLogService.createMcColumnLog(saved);
@@ -1374,12 +1386,48 @@ public class McTaskServiceImpl extends ServiceImpl<McTaskMapper, McTaskDO> imple
     }
 
 
-    private void removeMcColumn(McTableSaveReqVO table, McTaskInstanceDO instance, McDbSaveReqVO dbScope) {
-
-        McColumnRespVO createReqVO = new McColumnRespVO();
-        createReqVO.setTaskId(table.getTaskId());
-        createReqVO.setTableId(table.getId());
-        mcColumnService.removeMcColumn(createReqVO);
+    // Called inside the locked table transaction. Only the collector-owned structural values
+    // may change. Preserve field identity, business annotations and classification on refresh.
+    private List<McColumnDO> syncColumns(McTableSaveReqVO table, List<McColumnSaveReqVO> fields,
+                                         Map<String, McColumnRespVO> previous) {
+        List<McColumnDO> saved = new ArrayList<>();
+        List<McColumnSaveReqVO> added = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (McColumnSaveReqVO field : fields) {
+            if (!seen.add(field.getColumnName())) throw new IllegalStateException("Duplicate observed field");
+            McColumnRespVO old = previous.remove(field.getColumnName());
+            if (old == null) {
+                added.add(field);
+                continue;
+            }
+            int count = mcColumnMapper.update(null, com.baomidou.mybatisplus.core.toolkit.Wrappers.lambdaUpdate(McColumnDO.class)
+                    .eq(McColumnDO::getId, old.getId())
+                    .eq(McColumnDO::getTableId, table.getId())
+                    .eq(McColumnDO::getTaskId, table.getTaskId())
+                    .set(McColumnDO::getColumnComment, field.getColumnComment())
+                    .set(McColumnDO::getColumnType, field.getColumnType())
+                    .set(McColumnDO::getColumnLength, field.getColumnLength())
+                    .set(McColumnDO::getColumnPrecision, field.getColumnPrecision())
+                    .set(McColumnDO::getColumnScale, field.getColumnScale())
+                    .set(McColumnDO::getDefaultValue, field.getDefaultValue())
+                    .set(McColumnDO::getPkFlag, field.getPkFlag())
+                    .set(McColumnDO::getFkFlag, field.getFkFlag())
+                    .set(McColumnDO::getNullableFlag, field.getNullableFlag())
+                    .set(McColumnDO::getVersion, field.getVersion()));
+            if (count != 1) throw new IllegalStateException("Column changed concurrently");
+            McColumnDO row = BeanUtils.toBean(field, McColumnDO.class);
+            row.setId(old.getId());
+            saved.add(row);
+        }
+        if (!previous.isEmpty()) {
+            int removed = mcColumnMapper.delete(com.baomidou.mybatisplus.core.toolkit.Wrappers.lambdaQuery(McColumnDO.class)
+                    .eq(McColumnDO::getTableId, table.getId())
+                    .eq(McColumnDO::getTaskId, table.getTaskId())
+                    .in(McColumnDO::getId, previous.values().stream().map(McColumnRespVO::getId).collect(Collectors.toList())));
+            if (removed != previous.size()) throw new IllegalStateException("Incomplete field removal");
+        }
+        if (!added.isEmpty()) saved.addAll(mcColumnService.createMcColumnList(added));
+        return saved;
     }
 
     private boolean isTableUpdated(McTableSaveReqVO reqTable, McTableRespVO respTable, List<McColumnSaveReqVO> reqColumns, List<McColumnRespVO> respColumns) {

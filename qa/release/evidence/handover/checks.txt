@@ -1,0 +1,198 @@
+2026-12-27 UTC  local project / phase 1 / baseline d688e7f39ac6c632aa92edacbc346fe7f71c958e
+Candidate is the commit that adds this evidence directory.
+No external model, field approval, real client grant or deployment signature.
+
+[build and gates]
+JUnit qdata-module-att-biz
+[         3 tests successful      ]
+[         0 tests failed          ]
+JUnit qdata-module-dpp-biz
+[         2 tests successful      ]
+[         0 tests failed          ]
+JUnit qdata-module-ds-biz
+[         9 tests successful      ]
+[         0 tests failed          ]
+JUnit qdata-module-mc-biz
+[         5 tests successful      ]
+[         0 tests failed          ]
+JUnit qdata-module-system-biz
+[         3 tests successful      ]
+[         0 tests failed          ]
+JUnit qdata-service-quality
+[        19 tests successful      ]
+[         0 tests failed          ]
+Ran 4 tests in 2.588s
+Ran 1 test in 0.027s
+Ran 8 tests in 0.049s
+Ran 5 tests in 0.006s
+# tests 19
+# pass 17
+# fail 0
+# skipped 2
+Offline UI tests above. Authenticated stack below.
+# tests 20
+# pass 20
+# fail 0
+# skipped 0
+✓ built in 1m 39s
+scope D3 dashboard 4d4d8c0 blocked
+scope D1 dashboard 4d4d8c0 blocked
+scope D1 broken 4d4d8c0 accepted
+build blocked invalid JS
+scope D1 dashboard 4d4d8c0 accepted
+scope D3 quality 4d4d8c0 accepted
+scope D1 dashboard 4d4d8c0 accepted
+integrated dashboard 7de3025
+scope D3 quality 7de3025 accepted
+integrated quality 6b6595c
+scope D1 overlap 6b6595c blocked
+blocked duplicate menu 6812 already used by a
+batch menu changes {}
+FIX-01 check, upgrade, replay, drift refusal OK
+fresh installation, eighteen steps, replay and downgrade OK
+historical upgrade, replay, stop before destructive rollback and eight-table comparison OK
+restore into separate schema, eight-table comparison and re-upgrade OK
+
+[local, before handover]
+Source 1 ODS.ODS_HYD_WATER_LEVEL 1000
+Source 2 DWD.DWD_WATER_LEVEL_CLEAN_STD 500
+Source 3 DWS.DWS_WATER_LEVEL_DAILY_AGG 500
+Source 4 ADS.ADS_BASIN_WATER_MONTH_REPORT_WIDE_FULL 200
+Source 7 hydrology.hyd_water_level 999
+Source 8 WATER_TP.STATION 504
+FIX-39 reader join matched and restricted column denied
+DM8 check OK, 504 stations and 500 daily rows
+FIX-38 MongoDB sorted document digests match
+
+[local, after handover]
+D0.release_columns	7
+D2.collection_columns	5
+D5.catalog_tables	2
+D2.header_columns	2
+D6.scoped_views	2
+D6.publication_columns	10
+D0.strategy_keys	20
+D0.review_table	1
+D5.registered	0
+D5.enabled	0
+D6.levels_pending	5
+D6.categories	12
+D6.bindings	13
+D6.enabled_bindings	7
+D6.pending_category_16	7
+D6.active_rules	0
+D6.active_whitelist	0
+Quality OK 20 x 2
+D1/D2/D5/D6 local baseline OK
+Inventory OK 41 source rows, 30 physical tables, 14 assets, 9 columns, 3 pages, positive months
+instance task status total successful added removed changed
+6	1	9	8	8	0	0	8
+7	2	9	11	11	0	0	11
+8	3	9	4	4	0	0	4
+9	4	9	7	7	0	0	7
+10	5	9	11	11	0	0	0
+11	1	9	8	8	0	0	0
+12	2	9	11	11	0	0	0
+13	3	9	4	4	0	0	0
+14	4	9	7	7	0	0	0
+15	5	9	11	11	0	0	0
+Application ports 8080, 8083 and 8087 on loopback. UI 32001 and captcha via proxy returned 200.
+Anonymous MC, DPP, DS and DA list requests returned business code 401. AI model list empty.
+Approved DS reviews, active AI models and role 3901 members all zero.
+
+[isolated post-handover restore]
+FIX-38 MySQL restored and checked 207 tables
+applied migrations 18
+catalogs 5
+live tables 41
+live fields 332
+original field links 332
+complete snapshots 41 332
+repeated collections 5 10 82 30
+rules by dimension 1 5 2 3 3 7 4 4 5 1
+quality objects 6 3
+task dimensions 7 7
+delivery profiles 14
+FIX-38 MongoDB restored and checked 1 collections
+Three unreviewed API definitions marked in production UI
+Delivered copy dashboard, snapshots, quality tasks, service reviews and 14 profiles OK
+
+[isolated pre-upgrade restore]
+D6 original 13 bindings and four protected assets, preview and export denied
+FIX-40 D1 five totals, D2 41 source entries and 30 physical tables, D6 13 bindings OK
+FIX-39 D3 DM8 251/504 inactive, MySQL 999/999 daily matches, Mongo reasons OK
+FIX-39 D5 project, role, deny guest, catalog join and source average OK 100.2295035
+FIX-47 approved and published in copy 9 5 fields
+FIX-47 approved and published in copy 10 6 fields
+FIX-47 approved and published in copy 11 3 fields
+FIX-47 API 9 matched 504 rows across 6 pages plus empty, exact and missing
+FIX-47 API 10 matched 500 rows across 5 pages plus empty, exact and missing
+FIX-47 API 11 current window empty; dates -30/-29/0/+1 and averages 4.70/4.85 verified
+FIX-47 browser documentation and debug OK 9
+FIX-47 browser documentation and debug OK 10
+FIX-47 browser documentation and debug OK 11
+FIX-47 three application revocations, restorations, request IDs and policy versions OK
+FIX-40 project copy six-module acceptance passed
+
+[isolated service stack]
+D1 and role switching OK, five metric states and four list permissions
+A4 OAuth and async dashboard OK, 60 successes, 403 and 429, 180 rows
+P1-FIX-28 OK invalid keys, partial failure, concurrent retry, replay and next workflow
+D2 snapshot comparison OK
+D1 and role switching OK, five metric states and four list permissions
+D2 snapshot comparison OK
+P1-FIX-28 OK replay after main service restart
+D3 asset and report 90, four checks, one MongoDB exception OK
+D4 OAuth 9/10/11/13 OK, pages 20/20/20/0, 30-day averages 3 and 3.25
+D6 preview and API masked, export withheld
+FIX-10 restored JDBC schedules, automatic collection, 90-point report and pause OK 8 721
+D6 preview and API masked, export withheld
+D6 13 bindings preserved, four restricted assets, guest, level/category/rule revocation and recovery OK
+D5 scoped SSE, station A 3 m, B 8 m, guest denied
+D5 model list, project switch, disabled model, changed URL, revoked grant and restoration OK
+P1-FIX-41 OK latest collection, task and schedule, distinct sources and endpoint privacy
+P1-FIX-43/48 both roots, seven nodes, six directed edges, source and project isolation OK
+P1-FIX-49 guest configuration, publication and withdrawal denied
+P1-FIX-45 ignore 12, duplicate, mixed reports, partial rollback, overlapping batches and retry 18/18 OK
+FIX-20 verified report, stored exceptions and workbook 723 58/80
+FIX-20 verified report, stored exceptions and workbook 724 80/80
+FIX-20 verified report, stored exceptions and workbook 723 58/80
+FIX-21 published 青溪闸门状态查询 78
+FIX-21 published 青溪闸门分区查询 79
+FIX-21 old credential and token rejected, new credential accepted
+FIX-21 9 docs, debug, OAuth and log verified
+FIX-21 10 docs, debug, OAuth and log verified
+FIX-21 11 docs, debug, OAuth and log verified
+FIX-21 78 docs, debug, OAuth and log verified
+FIX-21 79 docs, debug, OAuth and log verified
+FIX-21 revoked service rejected; other grants unaffected
+P1-FIX-43/48 metadata and asset graph rendered
+P1-FIX-49 validation, publication, withdrawal, reuse and concurrent changes OK
+P1-FIX-45 UI selected only pending issues, confirmed 12 and verified 30/30
+P1-FIX-44 DM8 two objects, 22 rules, edit, Quartz, anomalies and workbook OK 725
+Model route: local SSE
+All six service checks passed
+P4 OK FIX-06 intent failure, lost acknowledgement, commit recovery, conflict, replay and ignore guard
+P4 OK remark, ignore two, repair one, duplicate rollback, constraint rollback, stale rejection
+
+[backup manifest SHA-256]
+pre-handover-20261227T062147Z 0c7b102f0fd7f5302f7773baa23d9241bd91b1d7ddf591e011d6440ef9bcb268
+handover-20261227T064022Z f92aeeb57b7d1290eed500a10c6667492d9eb9f7d1a5e428a49045a98d90666b
+
+[separate qa/p4/run.py regression, including its own 70-call window]
+P4 OK original preview and catalog tests on loopback, 14 assets, month filter and unknown column rejected
+P4 OK FIX-02 catalog failure, null and empty catalog distinguished
+P4 OK FIX-03 legacy baseline, rollback, replay, stable ids and repin
+Release A preserved during B, repin B, incomplete rejected
+Priority, scene, window, fallback and value checks passed
+P4 OK preview 1/3/4/16 missing rule, valid exemption, ordinary user, expired, export
+Output OK 9/10/11/12, 400 rows, 8 resolutions for 8 requests, user exemptions, workbook and denial
+P4 OK remark, ignore two, repair one, duplicate rollback, constraint rollback, stale rejection
+P4 OK callbacks 1-4, Quartz 5 manual, paused, timed failure, retry
+P4 OK 2 objects x 2 rules, manual and Quartz 80.00, warning count 0 to 1
+Access OK 62 successes, 6 forbidden, 1 unavailable, 1 throttled, 186 shared rows
+Follow-up MAX A=4 B=8, delta reconstruction, chart, duplicate replay OK
+P4 OK 2026-12-01 平均水位，B 站 乙区 8 米 timeout retry, replay, export, revocation
+Observation checks passed: 2026-12-01 平均水位，A 站 3 米，B 站 8 米
+History OK owner, other project, other user, paired deletion
+Report OK 7402, 10 checks, 2 exceptions, 80.00, failed state cleared

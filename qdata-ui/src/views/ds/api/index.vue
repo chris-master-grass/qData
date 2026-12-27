@@ -127,7 +127,7 @@
                 }}</span>
               </template>
             </el-table-column>
-            <el-table-column v-if="getColumnVisibility(10)" :label="td('common.texts.status')" align="center" prop="status" width="80">
+            <el-table-column v-if="getColumnVisibility(10)" :label="td('common.texts.status')" align="center" prop="status" width="125">
               <template #header>
                 <div class="justify-center">
                   <span style="margin-right: 5px;">{{td('common.texts.status')}}</span>
@@ -141,6 +141,9 @@
               <template #default="scope">
                 <el-switch v-hasPermi="['ds:api:edit']" v-model="scope.row.status" active-color="#13ce66" inactive-color="#ff4949" active-value="1"
                   inactive-value="0" @change="handleStatusChange(scope.row)" />
+                <div v-if="scope.row.missingReview === 1">
+                  <el-tag type="warning" size="small">待字段审核</el-tag>
+                </div>
               </template>
             </el-table-column>
             <el-table-column v-if="getColumnVisibility(11)" :label="td('common.texts.remark')" width="200" align="left" prop="remark"

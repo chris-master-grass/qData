@@ -58,6 +58,15 @@ public interface DsApiMapper extends BaseMapperX<DsApiDO> {
         MPJLambdaWrapper<DsApiDO> lambdaWrapper = new MPJLambdaWrapper();
         lambdaWrapper.selectAll(DsApiDO.class)
                 .select("t2.NAME AS catName")
+                .select("CASE WHEN t.api_service_type IN ('1','2') AND 1 <> (SELECT COUNT(*) "
+                        + "FROM ds_output_review r WHERE r.api_id=t.id AND r.enabled=1 AND r.reviewer_id>0 "
+                        + "AND r.approved_at<=NOW() AND BINARY t.api_version=BINARY r.api_version "
+                        + "AND BINARY t.config_json=BINARY r.config_snapshot "
+                        + "AND BINARY COALESCE(t.req_params,'[]')=BINARY r.request_snapshot "
+                        + "AND BINARY t.res_params=BINARY r.response_snapshot "
+                        + "AND CAST(r.source_id AS CHAR)=JSON_UNQUOTE(JSON_EXTRACT("
+                        + "IF(JSON_VALID(t.config_json),t.config_json,'{}'),'$.sourceId'))) "
+                        + "THEN 1 ELSE 0 END AS missingReview")
                 .leftJoin("ATT_API_CAT t2 on t.CAT_CODE = t2.CODE AND t2.DEL_FLAG = '0'")
                 .between(reqVO.getParamByKey("beginCreateTime") != null && reqVO.getParamByKey("endCreateTime") != null,
                         DsApiDO::getCreateTime,

@@ -78,6 +78,7 @@ public class SnapshotProbe {
         setField(history,"mcTableLogMapper",session.getMapper(McTableLogMapper.class));
         setField(collector,"mcTableMapper",session.getMapper(McTableMapper.class));
         setField(collector,"mcDbMapper",dbs);
+        setField(collector,"mcColumnMapper",session.getMapper(McColumnMapper.class));
         var instanceLogs=mock(IMcTaskInstanceLogService.class);
         setField(collector,"mcTaskInstanceLogService",instanceLogs);
         setField(collector,"redisService",mock(IRedisService.class));
@@ -104,7 +105,11 @@ public class SnapshotProbe {
         setField(tables,"snapshotMapper",session.getMapper(McTableLogMapper.class));
         collect(8601,first);
         transaction.execute(status -> tables.toggle(9101L,"1"));
+        jdbc.update("UPDATE mc_column SET business_definition='站点编码' WHERE column_name='station_code'");
+        String initialIds = jdbc.queryForObject("SELECT GROUP_CONCAT(id ORDER BY id) FROM mc_column",String.class);
         collect(8602,changed);
+        assert initialIds.equals(jdbc.queryForObject("SELECT GROUP_CONCAT(id ORDER BY id) FROM mc_column WHERE del_flag=0 AND column_name<>'quality_flag'",String.class));
+        assert "站点编码".equals(jdbc.queryForObject("SELECT business_definition FROM mc_column WHERE del_flag=0 AND column_name='station_code'",String.class));
         assert jdbc.queryForObject("SELECT released_log_id FROM mc_table WHERE status='1'",Long.class)==71001L;
         assert jdbc.queryForObject("SELECT released_version FROM mc_table",Integer.class)==1;
         collect(8603,changed);
@@ -123,6 +128,8 @@ public class SnapshotProbe {
             collect(8604,first);
             collect(8604,first);
             assert count("mc_table_log")==3 && count("mc_column_log")==10;
+            assert count("mc_column")==3 && initialIds.equals(jdbc.queryForObject(
+                    "SELECT GROUP_CONCAT(id ORDER BY id) FROM mc_column WHERE del_flag=0",String.class));
             status.setRollbackOnly();
             return null;
         });

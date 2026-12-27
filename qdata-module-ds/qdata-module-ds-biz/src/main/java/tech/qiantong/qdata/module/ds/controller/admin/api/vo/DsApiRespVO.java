@@ -54,6 +54,9 @@ public class DsApiRespVO implements Serializable {
     @Schema(description = "类目名称", example = "")
     private String catName;
 
+    // List hint only. Execution always requires a separate runtime policy decision.
+    private Integer missingReview;
+
     @Excel(name = "API服务名称")
     @Schema(description = "API服务名称", example = "")
     private String name;

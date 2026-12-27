@@ -46,10 +46,10 @@ def restore(cid,sql):
     print('FIX-23 qdata restored before restart, counts and migrations verified')
 
 
-def run(work,cleanup,approved=None,browser=False,project=None):
+def run(work,cleanup,approved=None,browser=False,project=None,delivered=False):
     if project:
         import project_data, project_checks
-        require(not approved and browser and os.environ.get('QDATA_DM_IMAGE'),'Project copy requires local DM8 and browser')
+        require(not approved and browser and (delivered or os.environ.get('QDATA_DM_IMAGE')),'Project copy requires local DM8 and browser')
         project_data.check(project)
     for key,_,_ in APPS.values():
         require(os.environ.get(key) and all(Path(p).is_absolute() for p in os.environ[key].split(os.pathsep)),
@@ -80,7 +80,7 @@ def run(work,cleanup,approved=None,browser=False,project=None):
     services=['--no-deps','redis','rabbit','graph','mongo']
     subprocess.run(compose+['up','-d',*services],cwd=work,env=env,check=True)
     dm=None
-    if browser and os.environ.get('QDATA_DM_IMAGE'):
+    if browser and not delivered and os.environ.get('QDATA_DM_IMAGE'):
         import reference_live
         dm_env=dict(env,SYSDBA_PWD='Qd7'+secrets.token_hex(12),SYSAUDITOR_PWD='Qt9'+secrets.token_hex(12),
                     REPORT_PASSWORD='Qx8'+secrets.token_hex(12))
@@ -110,7 +110,14 @@ def run(work,cleanup,approved=None,browser=False,project=None):
     else: raise TimeoutError('MySQL unavailable')
     if project:
         project_data.restore_mysql(cid,project)
-        project_data.migrate(sql,project)
+        if delivered:
+            import handover
+            handover.verify(sql)
+            before=project_data.checksums(sql)
+            sql(Path('qa/release/handover.sql').read_text())
+            require(before==project_data.checksums(sql),'Handover replay changed data')
+        else:
+            project_data.migrate(sql,project)
         sql((local/'02-local.sql').read_text())
     else:
         sql(Path('sql/mysql/initialization/latest初始化.sql').read_text())
@@ -166,6 +173,11 @@ def run(work,cleanup,approved=None,browser=False,project=None):
     if project:
         mongo=subprocess.check_output(compose+['ps','-q','mongo'],cwd=work,env=env,text=True).strip()
         project_data.restore_mongo(mongo,project)
+        if delivered:
+            sql('DELETE FROM system_role_menu WHERE role_id=7; DELETE FROM att_project_user_rel WHERE user_id=2;')
+            start('main')
+            handover.check_copy(stack)
+            return
         for _ in range(120):
             if b'SYSTEM IS READY' in subprocess.check_output(['docker','logs',dm],stderr=subprocess.STDOUT): break
             time.sleep(2)
@@ -251,10 +263,12 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('--approved-model',action='store_true',help='Send a fixed water-level question to the approved HTTPS model')
     parser.add_argument('--browser',action='store_true',help='Restore and exercise the production UI on this same stack')
-    parser.add_argument('--project-backup',type=Path,help='Verify a sealed project backup on disposable databases only')
+    backups=parser.add_mutually_exclusive_group()
+    backups.add_argument('--handover-backup',type=Path,help='Verify the sealed post-handover copy and UI')
+    backups.add_argument('--project-backup',type=Path,help='Verify a sealed project backup on disposable databases only')
     args=parser.parse_args()
     approved=final_checks.approved_model() if args.approved_model else None
     from build import compile_apps
     compile_apps()
     with tempfile.TemporaryDirectory(prefix='qdata-rc-') as work, ExitStack() as cleanup:
-        run(Path(work),cleanup,approved,args.browser,args.project_backup)
+        run(Path(work),cleanup,approved,args.browser,args.project_backup or args.handover_backup,bool(args.handover_backup))

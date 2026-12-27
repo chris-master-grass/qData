@@ -69,12 +69,24 @@ WHERE b.del_flag=0 ORDER BY b.id;""")
         expected.append(list(map(str,[b['id'],b['asset'],b['column'],b['field'],b['category'],name,
                                       sample['originalLevels'][str(level)],int(b['originalEnabled'])])))
     assert rows==expected,'Binding snapshot changed, review the proposals again'
-    assert query('MySql',"""SELECT type,COUNT(*) FROM dpp_etl_task WHERE project_id=1 AND project_code='152317790975712' AND del_flag='0' AND status NOT IN ('-2','-3') AND type IN ('1','3','4') GROUP BY type ORDER BY type;
+    inventory = query('MySql',"""SELECT type,COUNT(*) FROM dpp_etl_task WHERE project_id=1 AND project_code='152317790975712' AND del_flag='0' AND status NOT IN ('-2','-3') AND type IN ('1','3','4') GROUP BY type ORDER BY type;
 SELECT COUNT(*) FROM da_asset WHERE del_flag='0';
 SELECT COUNT(*) FROM ds_api WHERE del_flag='0';
-SELECT t.status,l.id,l.version,COUNT(c.id) FROM mc_table t JOIN mc_table_log l ON t.id=l.table_id AND t.db_id=l.db_id AND t.datasource_id=l.datasource_id LEFT JOIN mc_column_log c ON c.table_id=l.id AND c.del_flag='0' WHERE t.id=32 AND t.del_flag='0' AND l.del_flag='0' GROUP BY t.status,l.id,l.version;
-SELECT COUNT(*) FROM ai_model WHERE valid_flag='1' AND del_flag='0';""")==[
-        ['1','14'],['3','2'],['4','2'],['14'],['3'],['0','32','V2026.07.241121','9'],['0']]
+SELECT t.status,l.id,l.version,COUNT(c.id) FROM mc_table t JOIN mc_table_log l ON t.id=l.table_id AND t.db_id=l.db_id AND t.datasource_id=l.datasource_id LEFT JOIN mc_column_log c ON c.table_id=l.id AND c.del_flag='0' WHERE t.id=32 AND t.del_flag='0' AND l.del_flag='0' GROUP BY t.status,l.id,l.version ORDER BY l.id;
+SELECT COUNT(*) FROM ai_model WHERE valid_flag='1' AND del_flag='0';""")
+    assert inventory[:5] == [['1','14'],['3','2'],['4','2'],['14'],['3']], 'Dashboard totals'
+    assert inventory[-1] == ['0'], 'An active model requires an approved test profile'
+    versions = inventory[5:-1]
+    assert versions[0] == ['0','32','V2026.07.241121','9'], 'Original table 32 log changed'
+    # The handover preserves legacy history and adds a verified observation with a generated version.
+    assert len(versions) in (1,2), 'Unexpected table 32 history'
+    if len(versions) == 2:
+        status, log, version, count = versions[1]
+        assert status=='0' and int(log)>32 and re.fullmatch(r'V[0-9.]+',version) and count=='9'
+        assert query('MySql',f"""SELECT l.snapshot_size,COUNT(DISTINCT c.id) FROM mc_table_log l
+            JOIN mc_column_log f ON f.table_id=l.id AND f.del_flag=0
+            JOIN mc_column c ON c.id=f.column_id AND c.table_id=l.table_id AND c.del_flag=0
+            WHERE l.id={int(log)} AND l.table_id=32 GROUP BY l.snapshot_size;""")==[['9','9']]
     print('D1/D2/D5/D6 local baseline OK')
 
 if __name__=='__main__':

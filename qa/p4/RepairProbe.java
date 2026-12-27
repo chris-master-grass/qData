@@ -55,7 +55,6 @@ class RepairProbe {
         var error=new CheckErrorData(); error.setId("c");
         when(mongo.findOne(any(Query.class),eq(CheckErrorData.class))).thenReturn(error);
         when(mongo.updateFirst(any(Query.class),any(Update.class),eq(CheckErrorData.class))).thenReturn(UpdateResult.acknowledged(1,1L,null));
-        when(mongo.updateMulti(any(Query.class),any(Update.class),eq(CheckErrorData.class))).thenReturn(UpdateResult.acknowledged(2,2L,null));
         var req=new CheckErrorDataReqDTO();
         req.setReportId("9");req.setId("a");req.setDatasourceId(3L);req.setTableName("gauge_review");
         req.setUpdateType("2");req.setRemark("现场复核探头标定");
@@ -63,10 +62,22 @@ class RepairProbe {
         req.setUpdateType("3");req.setErrorDataId(List.of("a","a"));
         assert !executor.updateErrorData(req);
         req.setErrorDataId(List.of("a","b"));
-        when(mongo.count(any(Query.class),eq(CheckErrorData.class))).thenReturn(1L,2L);
-        assert !executor.updateErrorData(req);
         verify(mongo,never()).updateMulti(any(Query.class),any(Update.class),eq(CheckErrorData.class));
+        // The batch now claims pending documents atomically. A partial claim cannot mark
+        // any record ignored and has to release its own token before the next attempt.
+        var one = UpdateResult.acknowledged(1,1L,null);
+        var both = UpdateResult.acknowledged(2,2L,null);
+        when(mongo.updateMulti(any(Query.class),any(Update.class),eq(CheckErrorData.class)))
+                .thenReturn(one,UpdateResult.acknowledged(0,0L,null),one,both,both,both);
+        assert !executor.updateErrorData(req);
+        var ops = org.mockito.ArgumentCaptor.forClass(Update.class);
+        verify(mongo,times(3)).updateMulti(any(Query.class),ops.capture(),eq(CheckErrorData.class));
+        var changes = ops.getAllValues();
+        assert changes.get(0).modifies("ignore_batch");
+        assert changes.get(1).getUpdateObject().get("$set",org.bson.Document.class).getInteger("repair")==0;
+        assert changes.get(2).getUpdateObject().containsKey("$unset");
         assert executor.updateErrorData(req);
+        verify(mongo,times(6)).updateMulti(any(Query.class),any(Update.class),eq(CheckErrorData.class));
         req.setUpdateType("1");
         for(int i:new int[]{2,1}) {
             error.setDataJsonStr("{\"site\":"+i+",\"depth_m\":"+(14-i)+"}");
